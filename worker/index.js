@@ -1511,6 +1511,41 @@ app.get('/api/link/episodes/:cue_hash/inspect', async (c, next) => {
     ? await _getSeriesMinedCardsFromTurso(c, userId, epRecord.series)
     : [];
 
+  const knownSet = new Set(minedWords.map(w => String(w || '').trim()).filter(Boolean));
+  for (const mc of minedCards) {
+    if (mc.expression) knownSet.add(mc.expression);
+  }
+  const grammarFilterMap = new Map();
+  try {
+    const txInsp = await executeTursoTransaction(c, [
+      { sql: `SELECT word FROM user_known_words WHERE user_id = ? AND status = 'known'`, args: [userId] },
+      { sql: `SELECT json_extract(payload, '$.expression'), json_extract(payload, '$.deinflected_text') FROM user_op_log WHERE user_id = ? AND op_type IN ('card_save', 'save_card') LIMIT 5000`, args: [userId] },
+      { sql: `SELECT point_id, mastery_level FROM grammar_reviews WHERE user_id = ?`, args: [userId] },
+    ]);
+    for (const r of (txInsp?.[0]?.rows || [])) {
+      const w = String(_cellVal(r[0], '') || '').trim();
+      if (w) knownSet.add(w);
+    }
+    for (const r of (txInsp?.[1]?.rows || [])) {
+      const e1 = String(_cellVal(r[0], '') || '').trim();
+      const e2 = String(_cellVal(r[1], '') || '').trim();
+      if (e1) knownSet.add(e1);
+      if (e2) knownSet.add(e2);
+    }
+    for (const r of (txInsp?.[2]?.rows || [])) {
+      const pid = String(_cellVal(r[0], '') || '').trim();
+      const ml = Number(_cellVal(r[1], 0) || 0);
+      if (pid) grammarFilterMap.set(pid, ml);
+    }
+  } catch (_) {}
+
+  const filterGrammarList = (list) => (Array.isArray(list) ? list : []).filter((gp) => {
+    const key = String(gp?.pattern_key || gp?.point || gp?.display || '').trim();
+    const pt = String(gp?.point || gp?.display || '').trim();
+    const ml = grammarFilterMap.get(key) ?? grammarFilterMap.get(pt);
+    return ml === undefined || (ml >= 0 && ml < 80);
+  });
+
   const hasAnnotatedTokens = Array.isArray(cues) && cues.some(q => Array.isArray(q?.tokens) && q.tokens.length > 0);
 
   // If cues exist without tokens, try Render once for full Sudachi analysis; fall back to Turso response if Render fails
@@ -1526,39 +1561,18 @@ app.get('/api/link/episodes/:cue_hash/inspect', async (c, next) => {
       const rRes = await fetch(targetUrl, { method: 'GET', headers: hdrs, signal: AbortSignal.timeout(7000) });
       if (rRes.ok) {
         const rData = await rRes.json();
-        if (rData && rData.cues_available) return c.json(rData);
+        if (rData && rData.cues_available) {
+          if (Array.isArray(rData.missed_words)) {
+            rData.missed_words = rData.missed_words.filter(mw => !knownSet.has(String(mw?.word || '').trim()));
+          }
+          if (Array.isArray(rData.grammar_points)) {
+            rData.grammar_points = filterGrammarList(rData.grammar_points);
+          }
+          return c.json(rData);
+        }
       }
     } catch (_) {}
   }
-
-  const knownSet = new Set(minedWords.map(w => String(w || '').trim()).filter(Boolean));
-  for (const mc of minedCards) {
-    if (mc.expression) knownSet.add(mc.expression);
-  }
-  try {
-    const kwRes = await queryTurso(
-      c,
-      `SELECT word FROM user_known_words WHERE user_id = ? AND status = 'known'`,
-      [userId]
-    );
-    for (const r of (kwRes?.rows || [])) {
-      const w = String(_cellVal(r[0], '') || '').trim();
-      if (w) knownSet.add(w);
-    }
-  } catch (_) {}
-  try {
-    const allCardRes = await queryTurso(
-      c,
-      `SELECT json_extract(payload, '$.expression'), json_extract(payload, '$.deinflected_text') FROM user_op_log WHERE user_id = ? AND op_type IN ('card_save', 'save_card') LIMIT 5000`,
-      [userId]
-    );
-    for (const r of (allCardRes?.rows || [])) {
-      const e1 = String(_cellVal(r[0], '') || '').trim();
-      const e2 = String(_cellVal(r[1], '') || '').trim();
-      if (e1) knownSet.add(e1);
-      if (e2) knownSet.add(e2);
-    }
-  } catch (_) {}
 
   const levelCounts = { N5: 0, N4: 0, N3: 0, N2: 0, N1: 0, Unranked: 0 };
   const allWordsMap = new Map();
@@ -1667,7 +1681,7 @@ app.get('/api/link/episodes/:cue_hash/inspect', async (c, next) => {
     },
     missed_words: missedWords,
     all_words: allWords,
-    grammar_points: Array.isArray(grammarPoints) ? grammarPoints : [],
+    grammar_points: filterGrammarList(grammarPoints),
     mined_cards: minedCards,
     target_learner_level: learnerLevel,
     cues_available: cuesAvailable,
@@ -2559,6 +2573,7 @@ app.get('/api/user/progress/pull', async (c, next) => {
     { sql: `SELECT kanji_char, mastery_flags, accuracy_percent, review_count, last_practiced_at FROM user_kanji_progress WHERE user_id = ?`, args: [userId] },
     { sql: `SELECT anki_deck, learner_level, prefs_json, updated_at FROM user_preferences WHERE user_id = ? LIMIT 1`, args: [userId] },
     { sql: `SELECT point_id, mastery_level, consecutive_correct, last_studied_at FROM user_grammar_progress WHERE user_id = ?`, args: [userId] },
+    { sql: `SELECT point_id, mastery_level, consecutive_correct, last_studied_at FROM grammar_reviews WHERE user_id = ? AND mastery_level >= 0`, args: [userId] },
   ]);
 
   const knownWords = (txRes?.[0]?.rows || []).map(r => ({
@@ -2587,12 +2602,26 @@ app.get('/api/user/progress/pull', async (c, next) => {
     updated_at: Number(_cellVal(prefRow[3], 0) || 0),
   } : null;
 
-  const grammarProgress = (txRes?.[3]?.rows || []).map(r => ({
-    point_id: String(_cellVal(r[0], '') || '').trim(),
-    mastery_level: Number(_cellVal(r[1], 0) || 0),
-    consecutive_correct: Number(_cellVal(r[2], 0) || 0),
-    last_studied_at: Number(_cellVal(r[3], 0) || 0),
-  })).filter(x => x.point_id);
+  const grammarMap = new Map();
+  for (const rowList of [txRes?.[3]?.rows || [], txRes?.[4]?.rows || []]) {
+    for (const r of rowList) {
+      const pid = String(_cellVal(r[0], '') || '').trim();
+      if (!pid) continue;
+      const ml = Number(_cellVal(r[1], 0) || 0);
+      const cc = Number(_cellVal(r[2], 0) || 0);
+      const ls = Number(_cellVal(r[3], 0) || 0);
+      const prev = grammarMap.get(pid);
+      if (!prev || ml > prev.mastery_level || cc > prev.consecutive_correct) {
+        grammarMap.set(pid, {
+          point_id: pid,
+          mastery_level: Math.max(prev?.mastery_level || 0, ml),
+          consecutive_correct: Math.max(prev?.consecutive_correct || 0, cc),
+          last_studied_at: Math.max(prev?.last_studied_at || 0, ls),
+        });
+      }
+    }
+  }
+  const grammarProgress = Array.from(grammarMap.values());
 
   return c.json({
     ok: true,
@@ -2648,35 +2677,236 @@ async function _fetchRenderJsonCached(c, ttlSeconds = 300) {
   return res;
 }
 
-app.get('/api/vocab/inventory', async (c, next) => {
-  if (!c.env?.TURSO_DATABASE_URL) return next();
-  const auth = await authenticateRequest(c);
-  if (!auth.authenticated || !auth.user?.sub) return next();
-  const userId = auth.user.sub;
-
-  const [renderResp, kwRes] = await Promise.all([
-    _fetchRenderJsonCached(c, 300),
-    initTursoSchema(c).then(() => queryTurso(c, `SELECT word, status FROM user_known_words WHERE user_id = ?`, [userId])).catch(() => null),
+async function _getUserVocabOverlay(c, userId) {
+  await initTursoSchema(c);
+  const [kwRes, opRes] = await Promise.all([
+    queryTurso(c, `SELECT word, status FROM user_known_words WHERE user_id = ?`, [userId]).catch(() => null),
+    queryTurso(c, `SELECT json_extract(payload, '$.expression'), json_extract(payload, '$.deinflected_text') FROM user_op_log WHERE user_id = ? AND op_type IN ('card_save', 'save_card') LIMIT 5000`, [userId]).catch(() => null),
   ]);
-  if (!renderResp.ok) return renderResp;
-  const data = await renderResp.json().catch(() => null);
-  if (!data || typeof data !== 'object') return next();
-
   const knownMap = new Map();
   for (const r of (kwRes?.rows || [])) {
     const w = String(_cellVal(r[0], '') || '').trim();
     const st = String(_cellVal(r[1], 'known') || 'known').trim().toLowerCase();
     if (w) knownMap.set(w, st);
   }
-  if (knownMap.size > 0 && Array.isArray(data.items)) {
+  const minedSet = new Set();
+  for (const r of (opRes?.rows || [])) {
+    const e1 = String(_cellVal(r[0], '') || '').trim();
+    const e2 = String(_cellVal(r[1], '') || '').trim();
+    if (e1) minedSet.add(e1);
+    if (e2) minedSet.add(e2);
+  }
+  return { knownMap, minedSet };
+}
+
+function _resolveOverlayWordState(expr, reading, knownMap, minedSet, fallbackState = 'unseen') {
+  const e = String(expr || '').trim();
+  const r = String(reading || '').trim();
+  const matched = (e && knownMap.get(e)) || (r && knownMap.get(r));
+  if (matched) return matched;
+  if ((e && minedSet.has(e)) || (r && minedSet.has(r))) return 'learning';
+  return fallbackState || 'unseen';
+}
+
+app.get('/api/vocab/inventory', async (c, next) => {
+  if (!c.env?.TURSO_DATABASE_URL) return next();
+  const auth = await authenticateRequest(c);
+  if (!auth.authenticated || !auth.user?.sub) return next();
+  const userId = auth.user.sub;
+
+  const [renderResp, overlay] = await Promise.all([
+    _fetchRenderJsonCached(c, 300),
+    _getUserVocabOverlay(c, userId).catch(() => ({ knownMap: new Map(), minedSet: new Set() })),
+  ]);
+  if (!renderResp.ok) return renderResp;
+  const data = await renderResp.json().catch(() => null);
+  if (!data || typeof data !== 'object') return next();
+
+  const { knownMap, minedSet } = overlay;
+  if ((knownMap.size > 0 || minedSet.size > 0) && Array.isArray(data.items)) {
     for (const item of data.items) {
       const expr = String(item?.expression || item?.word || '').trim();
       const reading = String(item?.reading || '').trim();
-      const matched = (expr && knownMap.get(expr)) || (reading && knownMap.get(reading));
-      if (matched) {
-        item.state = matched;
+      item.state = _resolveOverlayWordState(expr, reading, knownMap, minedSet, item.state);
+      if ((expr && minedSet.has(expr)) || (reading && minedSet.has(reading))) {
+        item.is_mined = true;
       }
     }
+  }
+  return c.json(data);
+});
+
+app.get('/api/vocab-practice/transitive-pairs', async (c, next) => {
+  if (!c.env?.TURSO_DATABASE_URL) return next();
+  const auth = await authenticateRequest(c);
+  if (!auth.authenticated || !auth.user?.sub) return next();
+  const userId = auth.user.sub;
+
+  const [renderResp, overlay] = await Promise.all([
+    _fetchRenderJsonCached(c, 300),
+    _getUserVocabOverlay(c, userId).catch(() => ({ knownMap: new Map(), minedSet: new Set() })),
+  ]);
+  if (!renderResp.ok) return renderResp;
+  const data = await renderResp.json().catch(() => null);
+  if (!data || typeof data !== 'object') return next();
+
+  const { knownMap, minedSet } = overlay;
+  const masteryFilter = String(c.req.query('mastery') || '').trim().toLowerCase();
+  if (Array.isArray(data.pairs)) {
+    const summaryCounts = { both_known: 0, half_known: 0, learning: 0, unseen: 0 };
+    const filtered = [];
+    for (const pair of data.pairs) {
+      const vt = pair?.transitive;
+      const vi = pair?.intransitive;
+      if (vt) {
+        vt.state = _resolveOverlayWordState(vt.expression, vt.reading, knownMap, minedSet, vt.state);
+        if (minedSet.has(String(vt.expression || '').trim())) vt.is_mined = true;
+      }
+      if (vi) {
+        vi.state = _resolveOverlayWordState(vi.expression, vi.reading, knownMap, minedSet, vi.state);
+        if (minedSet.has(String(vi.expression || '').trim())) vi.is_mined = true;
+      }
+      const vtState = vt?.state || 'unseen';
+      const viState = vi?.state || 'unseen';
+      if (vtState === 'known' && viState === 'known') pair.pair_mastery = 'both_known';
+      else if (vtState === 'known' || viState === 'known') pair.pair_mastery = 'half_known';
+      else if (vtState === 'learning' || viState === 'learning' || vt?.is_mined || vi?.is_mined) pair.pair_mastery = 'learning';
+      else pair.pair_mastery = 'unseen';
+
+      summaryCounts[pair.pair_mastery] = (summaryCounts[pair.pair_mastery] || 0) + 1;
+      if (!masteryFilter || masteryFilter === 'all' || pair.pair_mastery === masteryFilter) {
+        filtered.push(pair);
+      }
+    }
+    data.pairs = filtered;
+    data.total = filtered.length;
+    if (data.summary && typeof data.summary === 'object') {
+      data.summary = {
+        ...data.summary,
+        ...summaryCounts,
+      };
+    }
+  }
+  return c.json(data);
+});
+
+app.get('/api/vocab-practice/keigo', async (c, next) => {
+  if (!c.env?.TURSO_DATABASE_URL) return next();
+  const auth = await authenticateRequest(c);
+  if (!auth.authenticated || !auth.user?.sub) return next();
+  const userId = auth.user.sub;
+
+  const [renderResp, overlay] = await Promise.all([
+    _fetchRenderJsonCached(c, 300),
+    _getUserVocabOverlay(c, userId).catch(() => ({ knownMap: new Map(), minedSet: new Set() })),
+  ]);
+  if (!renderResp.ok) return renderResp;
+  const data = await renderResp.json().catch(() => null);
+  if (!data || typeof data !== 'object') return next();
+
+  const { knownMap, minedSet } = overlay;
+  if (Array.isArray(data.items)) {
+    let mastered = 0;
+    let learning = 0;
+    let unseen = 0;
+    for (const trio of data.items) {
+      for (const key of ['sonkeigo', 'kenjougo', 'teineigo']) {
+        const f = trio?.[key];
+        if (f) {
+          f.state = _resolveOverlayWordState(f.expression, f.reading, knownMap, minedSet, f.state);
+          if (minedSet.has(String(f.expression || '').trim())) f.is_mined = true;
+        }
+      }
+      const sonState = trio?.sonkeigo?.state || 'unseen';
+      const kenState = trio?.kenjougo?.state || 'unseen';
+      if (sonState === 'known' && kenState === 'known') {
+        trio.mastery_status = 'mastered';
+        mastered += 1;
+      } else if (
+        sonState === 'known' || kenState === 'known' ||
+        sonState === 'learning' || kenState === 'learning' ||
+        trio?.sonkeigo?.is_mined || trio?.kenjougo?.is_mined
+      ) {
+        trio.mastery_status = 'learning';
+        learning += 1;
+      } else {
+        trio.mastery_status = 'unseen';
+        unseen += 1;
+      }
+    }
+    if (data.summary && typeof data.summary === 'object') {
+      data.summary = {
+        ...data.summary,
+        total_trios: data.items.length,
+        mastered,
+        learning,
+        unseen,
+      };
+    }
+  }
+  return c.json(data);
+});
+
+app.get('/api/vocab-practice/gap-breakdown', async (c, next) => {
+  if (!c.env?.TURSO_DATABASE_URL) return next();
+  const auth = await authenticateRequest(c);
+  if (!auth.authenticated || !auth.user?.sub) return next();
+  const userId = auth.user.sub;
+
+  const [renderResp, overlay] = await Promise.all([
+    _fetchRenderJsonCached(c, 300),
+    _getUserVocabOverlay(c, userId).catch(() => ({ knownMap: new Map(), minedSet: new Set() })),
+  ]);
+  if (!renderResp.ok) return renderResp;
+  const data = await renderResp.json().catch(() => null);
+  if (!data || typeof data !== 'object') return next();
+
+  const { knownMap, minedSet } = overlay;
+  if (data.breakdown && typeof data.breakdown === 'object') {
+    const newCounts = {};
+    let totalGaps = 0;
+    for (const [cat, arr] of Object.entries(data.breakdown)) {
+      const list = Array.isArray(arr) ? arr : [];
+      const filtered = [];
+      for (const g of list) {
+        const expr = String(g?.expression || '').trim();
+        const st = _resolveOverlayWordState(expr, g?.reading, knownMap, minedSet, g?.state || 'unseen');
+        if (st === 'known' || minedSet.has(expr)) continue;
+        if (st !== 'unseen') g.state = st;
+        filtered.push(g);
+      }
+      data.breakdown[cat] = filtered;
+      newCounts[cat] = filtered.length;
+      totalGaps += filtered.length;
+    }
+    data.counts = newCounts;
+    data.total_gaps = totalGaps;
+  }
+  return c.json(data);
+});
+
+app.get('/api/vocab/gaps', async (c, next) => {
+  if (!c.env?.TURSO_DATABASE_URL) return next();
+  const auth = await authenticateRequest(c);
+  if (!auth.authenticated || !auth.user?.sub) return next();
+  const userId = auth.user.sub;
+
+  const [renderResp, overlay] = await Promise.all([
+    _fetchRenderJsonCached(c, 300),
+    _getUserVocabOverlay(c, userId).catch(() => ({ knownMap: new Map(), minedSet: new Set() })),
+  ]);
+  if (!renderResp.ok) return renderResp;
+  const data = await renderResp.json().catch(() => null);
+  if (!data || typeof data !== 'object') return next();
+
+  const { knownMap, minedSet } = overlay;
+  if (Array.isArray(data.gaps)) {
+    data.gaps = data.gaps.filter((g) => {
+      const expr = String(g?.expression || '').trim();
+      const st = _resolveOverlayWordState(expr, g?.reading, knownMap, minedSet, 'unseen');
+      return st !== 'known' && !minedSet.has(expr);
+    });
+    data.total_gaps = data.gaps.length;
   }
   return c.json(data);
 });
@@ -2687,6 +2917,10 @@ function _overlayGrammarList(list, grMap) {
     const key = String(p?.pattern_key || p?.point_id || '').trim();
     if (!key || !grMap.has(key)) continue;
     const g = grMap.get(key);
+    if (g.mastery_level < 0) {
+      p.status = 'ignored';
+      continue;
+    }
     p.mastery_score = g.mastery_level > 1 ? g.mastery_level / 100 : g.mastery_level;
     p.drill_count = Math.max(Number(p.drill_count || 0), g.consecutive_correct);
     p.status = g.mastery_level >= 80 ? 'mastered' : (g.mastery_level > 0 || g.consecutive_correct > 0) ? 'learning' : p.status;
@@ -2695,15 +2929,25 @@ function _overlayGrammarList(list, grMap) {
 
 async function _getGrammarReviewMap(c, userId) {
   await initTursoSchema(c);
-  const res = await queryTurso(c, `SELECT point_id, mastery_level, consecutive_correct FROM grammar_reviews WHERE user_id = ?`, [userId]);
+  const [grRes, ugpRes] = await Promise.all([
+    queryTurso(c, `SELECT point_id, mastery_level, consecutive_correct FROM grammar_reviews WHERE user_id = ?`, [userId]).catch(() => null),
+    queryTurso(c, `SELECT point_id, mastery_level, consecutive_correct FROM user_grammar_progress WHERE user_id = ?`, [userId]).catch(() => null),
+  ]);
   const map = new Map();
-  for (const r of (res?.rows || [])) {
-    const pid = String(_cellVal(r[0], '') || '').trim();
-    if (!pid) continue;
-    map.set(pid, {
-      mastery_level: Number(_cellVal(r[1], 0) || 0),
-      consecutive_correct: Number(_cellVal(r[2], 0) || 0),
-    });
+  for (const rows of [ugpRes?.rows || [], grRes?.rows || []]) {
+    for (const r of rows) {
+      const pid = String(_cellVal(r[0], '') || '').trim();
+      if (!pid) continue;
+      const ml = Number(_cellVal(r[1], 0) || 0);
+      const cc = Number(_cellVal(r[2], 0) || 0);
+      const prev = map.get(pid);
+      if (!prev || ml < 0 || ml > prev.mastery_level || cc > prev.consecutive_correct) {
+        map.set(pid, {
+          mastery_level: ml < 0 ? -1 : Math.max(prev?.mastery_level || 0, ml),
+          consecutive_correct: Math.max(prev?.consecutive_correct || 0, cc),
+        });
+      }
+    }
   }
   return map;
 }
@@ -2769,19 +3013,35 @@ app.patch('/api/grammar/points/:patternKey', async (c, next) => {
   const patternKey = decodeURIComponent(c.req.param('patternKey') || '').trim();
   const body = await c.req.json().catch(() => ({}));
   const status = String(body?.status || 'learning').trim().toLowerCase();
-  const rawScore = Number(body?.mastery_score ?? (status === 'mastered' || status === 'known' ? 1.0 : 0.5));
-  const masteryLevel = rawScore <= 1.0 ? Math.round(rawScore * 100) : Math.round(rawScore);
+  const rawScore = status === 'ignored'
+    ? -1
+    : Number(body?.mastery_score ?? (status === 'mastered' || status === 'known' ? 1.0 : 0.5));
+  const masteryLevel = rawScore < 0 ? -1 : (rawScore <= 1.0 ? Math.round(rawScore * 100) : Math.round(rawScore));
   const drillCount = Number(body?.drill_count || 1);
+  const nowTs = Date.now();
   await initTursoSchema(c);
-  await queryTurso(c, `
-    INSERT INTO grammar_reviews (user_id, point_id, mastery_level, consecutive_correct, last_studied_at)
-    VALUES (?, ?, ?, ?, ?)
-    ON CONFLICT (user_id, point_id) DO UPDATE SET
-      mastery_level = excluded.mastery_level,
-      consecutive_correct = MAX(grammar_reviews.consecutive_correct, excluded.consecutive_correct),
-      last_studied_at = excluded.last_studied_at
-  `, [auth.user.sub, patternKey, masteryLevel, drillCount, Date.now()]);
-  return c.json({ ok: true, pattern_key: patternKey, status, mastery_score: masteryLevel / 100 });
+  const ops = [
+    queryTurso(c, `
+      INSERT INTO grammar_reviews (user_id, point_id, mastery_level, consecutive_correct, last_studied_at)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (user_id, point_id) DO UPDATE SET
+        mastery_level = excluded.mastery_level,
+        consecutive_correct = MAX(grammar_reviews.consecutive_correct, excluded.consecutive_correct),
+        last_studied_at = excluded.last_studied_at
+    `, [auth.user.sub, patternKey, masteryLevel, drillCount, nowTs]),
+  ];
+  if (masteryLevel >= 0) {
+    ops.push(queryTurso(c, `
+      INSERT INTO user_grammar_progress (user_id, point_id, mastery_level, consecutive_correct, last_studied_at)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (user_id, point_id) DO UPDATE SET
+        mastery_level = MAX(user_grammar_progress.mastery_level, excluded.mastery_level),
+        consecutive_correct = MAX(user_grammar_progress.consecutive_correct, excluded.consecutive_correct),
+        last_studied_at = excluded.last_studied_at
+    `, [auth.user.sub, patternKey, masteryLevel, drillCount, nowTs]).catch(() => null));
+  }
+  await Promise.all(ops);
+  return c.json({ ok: true, pattern_key: patternKey, status, mastery_score: masteryLevel < 0 ? 0 : masteryLevel / 100 });
 });
 
 app.post('/api/grammar/drills/verify', async (c, next) => {

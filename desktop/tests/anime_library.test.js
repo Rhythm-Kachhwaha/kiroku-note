@@ -483,3 +483,44 @@ test('Anime Library: treats different seasons as separate posters and resolves C
     'Must pick the most recently watched episode link'
   );
 });
+
+test('Anime Library: handleReviewAction updates episodeInspectorCache live for known and mined items', async () => {
+  const { AnimeView } = await import('../src/ui/views/anime.js');
+
+  const inspectorMock = {
+    episode_record: { hash: 'ep_live_hash', title: 'K-ON! Ep 1', mined: 0 },
+    difficulty: { overall_level: 'N5', target_learner_level: 'N3', unique_words_count: 10 },
+    missed_words: [
+      { word: '軽音部', reading: 'けいおんぶ', meaning: 'light music club', frequency: 5, jlpt: 'N3' },
+      { word: '部室', reading: 'ぶしつ', meaning: 'clubroom', frequency: 3, jlpt: 'N3' },
+    ],
+    all_words: [
+      { word: '軽音部', reading: 'けいおんぶ', meaning: 'light music club', frequency: 5, jlpt: 'N3' },
+      { word: '部室', reading: 'ぶしつ', meaning: 'clubroom', frequency: 3, jlpt: 'N3' },
+    ],
+    grammar_points: [
+      { point: '〜てはいけない', pattern_key: 'てはいけない', jlpt: 'N4', occurrences: 2, meaning: 'must not' },
+    ],
+    mined_cards: [],
+  };
+
+  const view = new AnimeView(null, {
+    apiClient: {
+      request: async () => ({ ok: true }),
+      markKnownWord: async () => ({ ok: true }),
+      saveAndSyncCard: async (p) => ({ id: 101, ...p }),
+      getSeriesCards: async () => [],
+    },
+  });
+  view.episodeInspectorCache.set('ep_live_hash', inspectorMock);
+
+  await view.startReviewSession('all', 'ep_live_hash');
+  await view.handleReviewAction('known'); // 軽音部 -> known
+  await view.handleReviewAction('mine');  // 部室 -> mined
+  await view.handleReviewAction('known'); // 〜てはいけない -> dumped grammar
+
+  const updated = view.episodeInspectorCache.get('ep_live_hash');
+  assert.equal(updated.missed_words.length, 0, 'Both reviewed words must be removed from missed_words live');
+  assert.equal(updated.grammar_points.length, 0, 'Reviewed grammar point must be removed from grammar_points live');
+  assert.equal(updated.mined_cards.length, 1, 'Mined word must be added to mined_cards live');
+});

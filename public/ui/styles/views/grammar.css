@@ -1890,7 +1890,7 @@
 }
 
 .roadmap-stage-metrics {
-  color: #000000;
+  color: var(--pure-black);
   font-weight: 700;
 }
 
@@ -1898,7 +1898,7 @@
   margin: 0;
   font-family: var(--font-sans);
   font-size: 0.95rem;
-  color: #000000;
+  color: var(--pure-black);
   font-weight: 600;
   line-height: 1.55;
 }
@@ -2047,7 +2047,7 @@
   font-family: var(--font-sans);
   font-size: 0.94rem;
   font-weight: 600;
-  color: #000000;
+  color: var(--pure-black);
   line-height: 1.45;
 }
 
@@ -2062,7 +2062,7 @@
   font-size: 0.78rem;
   font-family: var(--font-mono);
   font-weight: 800;
-  color: #000000;
+  color: var(--pure-black);
   background: var(--architectural-cream);
   border: 1.5px solid var(--tactile-stroke);
   border-radius: var(--radius-xs);
@@ -2071,7 +2071,7 @@
 }
 
 .roadmap-chip-arrow {
-  color: #000000;
+  color: var(--pure-black);
   display: inline-flex;
   align-items: center;
 }
@@ -2208,7 +2208,7 @@
 }
 
 .explanation-paragraph {
-  color: #000000 !important;
+  color: var(--pure-black) !important;
   font-weight: 600 !important;
   line-height: 1.7 !important;
   margin: 0 0 0.55rem 0 !important;
@@ -2220,12 +2220,12 @@
 .point-meaning-box strong,
 .breakdown-editorial-header strong {
   font-weight: 800 !important;
-  color: #000000 !important;
+  color: var(--pure-black) !important;
   letter-spacing: 0.01em;
 }
 
 .breakdown-editorial-header .explanation-paragraph {
-  color: #000000 !important;
+  color: var(--pure-black) !important;
   font-size: 1.04rem !important;
   font-weight: 600 !important;
   line-height: 1.7 !important;
@@ -2273,7 +2273,7 @@
 }
 
 .breakdown-empty-note {
-  color: #000000;
+  color: var(--pure-black);
   font-weight: 600;
   font-size: 0.95rem;
 }
@@ -2356,7 +2356,7 @@
 .breakdown-desc-text,
 .grammar-point-card .formation-desc,
 .formation-desc {
-  color: #000000 !important;
+  color: var(--pure-black) !important;
   font-family: var(--font-sans) !important;
   font-weight: 600 !important;
   font-size: 1.02rem !important;
@@ -2367,7 +2367,7 @@
 .grammar-point-card .example-ja,
 .breakdown-example-ja,
 .example-ja {
-  color: #000000 !important;
+  color: var(--pure-black) !important;
   font-family: var(--font-japanese) !important;
   font-weight: 700 !important;
   font-size: 1.25rem !important;
@@ -2378,7 +2378,7 @@
 .grammar-point-card .example-en,
 .breakdown-example-en,
 .example-en {
-  color: #000000 !important;
+  color: var(--pure-black) !important;
   font-family: var(--font-sans) !important;
   font-weight: 600 !important;
   font-size: 1.02rem !important;
@@ -2549,14 +2549,14 @@
 }
 
 .grammar-point-card .usage-col-label {
-  color: #000000 !important;
+  color: var(--pure-black) !important;
   font-weight: 800 !important;
 }
 
 .grammar-point-card .example-ja,
 .grammar-point-card .pitfall-text-trap,
 .grammar-point-card .pitfall-text-fix {
-  color: #000000 !important;
+  color: var(--pure-black) !important;
 }
 
 .grammar-point-card .usage-col {
@@ -2564,7 +2564,7 @@
 }
 
 .grammar-point-card .usage-col-text {
-  color: #000000 !important;
+  color: var(--pure-black) !important;
   font-weight: 600 !important;
   font-size: 0.98rem !important;
 }
@@ -2579,7 +2579,7 @@
 }
 
 .encounter-source-badge {
-  background: #000000;
+  background: var(--pure-black);
   color: var(--warm-paper) !important;
   padding: 0.14rem 0.45rem;
   border-radius: var(--radius-xs);
@@ -2591,7 +2591,7 @@
 
 .encounter-expression-badge {
   background: var(--architectural-cream);
-  color: #000000;
+  color: var(--pure-black);
   border: 1px solid var(--tactile-stroke);
   border-radius: var(--radius-xs);
   padding: 0.1rem 0.45rem;
@@ -2600,7 +2600,7 @@
 }
 
 .encounter-sentence {
-  color: #000000 !important;
+  color: var(--pure-black) !important;
   font-family: var(--font-japanese) !important;
   font-size: 1.25rem !important;
   font-weight: 700 !important;
@@ -2609,7 +2609,7 @@
 }
 
 .encounter-translation {
-  color: #000000 !important;
+  color: var(--pure-black) !important;
   font-family: var(--font-sans) !important;
   font-size: 1.04rem !important;
   font-weight: 600 !important;
@@ -2618,7 +2618,7 @@
 }
 
 .encounter-date {
-  color: #000000 !important;
+  color: var(--pure-black) !important;
   font-size: 0.82rem !important;
   font-weight: 600 !important;
   margin-left: 0.5rem;
@@ -2628,7 +2628,7 @@
   margin-top: 0.65rem;
   padding: 0.55rem 0.8rem;
   background: var(--architectural-cream-light);
-  color: #000000 !important;
+  color: var(--pure-black) !important;
   border: 1.5px solid var(--tactile-stroke);
   border-radius: var(--radius-xs);
   font-size: 1rem;
@@ -2637,7 +2637,7 @@
 }
 
 .breakdown-inner-card .contrast-badge-this {
-  color: #000000 !important;
+  color: var(--pure-black) !important;
   background: var(--architectural-cream);
   border: 1.5px solid var(--tactile-stroke);
   border-radius: var(--radius-xs);
@@ -2666,20 +2666,20 @@
 
 .breakdown-inner-card .usage-col {
   background: var(--architectural-cream-light);
-  color: #000000;
+  color: var(--pure-black);
   border: 1.5px solid var(--tactile-stroke);
   border-radius: var(--radius-xs);
   padding: 0.75rem 0.9rem;
 }
 
 .breakdown-inner-card .usage-col-label {
-  color: #000000 !important;
+  color: var(--pure-black) !important;
   font-weight: 800 !important;
   font-size: 0.84rem;
 }
 
 .breakdown-inner-card .usage-col-text {
-  color: #000000 !important;
+  color: var(--pure-black) !important;
   font-weight: 600 !important;
   font-size: 0.98rem !important;
   line-height: 1.6;
@@ -2688,7 +2688,7 @@
 
 .breakdown-inner-card .pitfall-text-trap,
 .breakdown-inner-card .pitfall-text-fix {
-  color: #000000 !important;
+  color: var(--pure-black) !important;
   font-size: 1.02rem !important;
   font-weight: 600 !important;
   line-height: 1.65;
@@ -2696,7 +2696,7 @@
 }
 
 .breakdown-encounter-expr {
-  color: #000000 !important;
+  color: var(--pure-black) !important;
   background: var(--architectural-cream);
   border: 1px solid var(--tactile-stroke);
   border-radius: var(--radius-xs);
@@ -2706,7 +2706,7 @@
 }
 
 .breakdown-encounter-date {
-  color: #000000 !important;
+  color: var(--pure-black) !important;
   font-size: 0.82rem !important;
   font-weight: 600 !important;
 }

@@ -1221,6 +1221,7 @@ export function injectTheaterIntoWatch() {
       const stateCard = watchWrapper.querySelector('.watch-state-card');
       if (stateCard) {
         const btn = document.createElement('button');
+        if (typeof btn?.addEventListener !== 'function') return;
         btn.id = 'watch-theater-open-btn';
         btn.type = 'button';
         btn.className = 'watch-ctrl-btn';
@@ -1248,10 +1249,12 @@ export function injectTheaterIntoWatch() {
   };
 
   inject();
-  const observer = new MutationObserver(inject);
-  const target = document.getElementById('vocab-watch-container');
-  if (target) {
-    observer.observe(target, { childList: true, subtree: true });
+  if (typeof MutationObserver !== 'undefined') {
+    const observer = new MutationObserver(inject);
+    const target = document.getElementById('vocab-watch-container');
+    if (target) {
+      observer.observe(target, { childList: true, subtree: true });
+    }
   }
 }
 

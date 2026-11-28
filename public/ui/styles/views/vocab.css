@@ -625,7 +625,7 @@
 }
 
 #btn-toggle-known:hover {
-  background: var(--surface-container-high, #2a2a28);
+  background: var(--surface-container-high);
   border-color: var(--gold);
   color: var(--gold);
   transform: translateY(-1px);
@@ -3669,7 +3669,7 @@
   margin-top: 0.45rem;
   font-size: 0.92rem;
   line-height: 1.45;
-  color: var(--slate-muted, #555);
+  color: var(--slate-muted);
   font-weight: 600;
 }
 

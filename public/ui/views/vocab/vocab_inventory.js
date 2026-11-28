@@ -1420,9 +1420,11 @@ export class VocabInventoryComponent {
         if (x.expression === expression) { x.state = newState; refreshLoanwords = true; }
       });
       (this.transitivePairs || []).forEach((pair) => {
-        if (pair.transitive?.expression === expression) { pair.transitive.state = newState; refreshTransitive = true; }
-        if (pair.intransitive?.expression === expression) { pair.intransitive.state = newState; refreshTransitive = true; }
-        if (refreshTransitive) {
+        let matched = false;
+        if (pair.transitive?.expression === expression) { pair.transitive.state = newState; matched = true; }
+        if (pair.intransitive?.expression === expression) { pair.intransitive.state = newState; matched = true; }
+        if (matched) {
+          refreshTransitive = true;
           const vtKnown = pair.transitive?.state === 'known';
           const viKnown = pair.intransitive?.state === 'known';
           const anyLearning = pair.transitive?.state === 'learning' || pair.intransitive?.state === 'learning';
@@ -1430,9 +1432,11 @@ export class VocabInventoryComponent {
         }
       });
       (this.keigoItems || []).forEach((trio) => {
-        if (trio.sonkeigo?.expression === expression) { trio.sonkeigo.state = newState; refreshKeigo = true; }
-        if (trio.kenjougo?.expression === expression) { trio.kenjougo.state = newState; refreshKeigo = true; }
-        if (refreshKeigo) {
+        let matched = false;
+        if (trio.sonkeigo?.expression === expression) { trio.sonkeigo.state = newState; matched = true; }
+        if (trio.kenjougo?.expression === expression) { trio.kenjougo.state = newState; matched = true; }
+        if (matched) {
+          refreshKeigo = true;
           const sonKnown = trio.sonkeigo?.state === 'known';
           const kenKnown = trio.kenjougo?.state === 'known';
           const anyLearning = trio.sonkeigo?.state === 'learning' || trio.kenjougo?.state === 'learning';
@@ -1447,11 +1451,18 @@ export class VocabInventoryComponent {
         });
       }
 
-      if (refreshAdverbs) this.renderAdverbsShelf();
-      if (refreshOnom) this.renderOnomatopoeiaShelf();
-      if (refreshAdj) this.renderAdjectivesShelf();
-      if (refreshVerbs) this.renderVerbsShelf();
-      if (refreshLoanwords) this.renderLoanwordsShelf();
+      const targetLvl = this.learnerLevel || 'N4';
+      const syncShelfLocalCache = (catKey, list) => {
+        if (typeof localStorage === 'undefined' || !Array.isArray(list)) return;
+        try {
+          localStorage.setItem(`kiroku:vocab-shelf:${catKey}:${targetLvl}`, JSON.stringify(list.slice(0, 600)));
+        } catch (_) {}
+      };
+      if (refreshAdverbs) { syncShelfLocalCache('adverb', this._cachedAdverbs); this.renderAdverbsShelf(); }
+      if (refreshOnom) { syncShelfLocalCache('onomatopoeia', this._cachedOnomatopoeia); this.renderOnomatopoeiaShelf(); }
+      if (refreshAdj) { syncShelfLocalCache('adjective', this._cachedAdjectives); this.renderAdjectivesShelf(); }
+      if (refreshVerbs) { syncShelfLocalCache('verb', this._cachedVerbs); this.renderVerbsShelf(); }
+      if (refreshLoanwords) { syncShelfLocalCache('katakana_loanword', this._cachedLoanwords); this.renderLoanwordsShelf(); }
       if (refreshTransitive) this.renderTransitivePairsHub();
       if (refreshKeigo) this.renderKeigoShelf();
       if (refreshGaps) this.renderGapsShelf();

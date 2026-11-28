@@ -92,6 +92,60 @@ test('S22 & S23: Worker overlays Turso user_known_words on /api/vocab/inventory 
       }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     }
 
+    if (u.includes('render.example.invalid/api/vocab-practice/transitive-pairs')) {
+      return new Response(JSON.stringify({
+        pairs: [
+          {
+            id: 'tp_1',
+            level: 'N4',
+            pattern: 'e_aru',
+            english_concept: 'open',
+            transitive: { expression: 'もう', reading: 'もう', meaning: 'open', state: 'unseen', is_mined: false },
+            intransitive: { expression: '開く', reading: 'あく', meaning: 'open', state: 'unseen', is_mined: false },
+            pair_mastery: 'unseen',
+          },
+        ],
+        total: 1,
+        summary: { total_pairs: 1, both_known: 0, half_known: 0, learning: 0, unseen: 1, level_counts: { N4: 1 } },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+
+    if (u.includes('render.example.invalid/api/vocab-practice/keigo')) {
+      return new Response(JSON.stringify({
+        items: [
+          {
+            id: 'kg_1',
+            level: 'N4',
+            sonkeigo: { expression: 'もう', reading: 'もう', meaning: 'say', state: 'unseen', is_mined: false },
+            kenjougo: { expression: 'まっすぐ', reading: 'まっすぐ', meaning: 'say', state: 'unseen', is_mined: false },
+            mastery_status: 'unseen',
+          },
+        ],
+        total: 1,
+        summary: { total: 1, mastered: 0, learning: 0, unseen: 1 },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+
+    if (u.includes('render.example.invalid/api/vocab-practice/gap-breakdown')) {
+      return new Response(JSON.stringify({
+        level: 'N4',
+        total_gaps: 3,
+        counts: { adverb: 2, noun: 1, katakana_loanword: 0, verb: 0, adjective: 0 },
+        breakdown: {
+          adverb: [
+            { expression: 'もう', reading: 'もう', meaning: 'already', jlpt_level: 'N4', category: 'adverb' },
+            { expression: 'あまり', reading: 'あまり', meaning: 'not very', jlpt_level: 'N4', category: 'adverb' },
+          ],
+          noun: [
+            { expression: 'まっすぐ', reading: 'まっすぐ', meaning: 'straight', jlpt_level: 'N4', category: 'noun' },
+          ],
+          katakana_loanword: [],
+          verb: [],
+          adjective: [],
+        },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+
     return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
   };
 
@@ -124,6 +178,35 @@ test('S22 & S23: Worker overlays Turso user_known_words on /api/vocab/inventory 
     }), env);
     assert.equal(patchRes.status, 200);
     assert.ok(tursoWrites.length >= 1, 'PATCH /api/grammar/points/:key should upsert grammar_reviews in Turso');
+
+    // Curated shelves: /api/vocab-practice/transitive-pairs overlays user_known_words
+    const tpRes = await workerApp.fetch(new Request('https://kiroku.example/api/vocab-practice/transitive-pairs', {
+      headers: { Authorization: `Bearer ${token}` },
+    }), env);
+    assert.equal(tpRes.status, 200);
+    const tpData = await tpRes.json();
+    assert.equal(tpData.pairs[0].transitive.state, 'known');
+    assert.equal(tpData.pairs[0].pair_mastery, 'half_known');
+    assert.equal(tpData.summary.half_known, 1);
+
+    // Curated shelves: /api/vocab-practice/keigo overlays user_known_words
+    const kgRes = await workerApp.fetch(new Request('https://kiroku.example/api/vocab-practice/keigo', {
+      headers: { Authorization: `Bearer ${token}` },
+    }), env);
+    assert.equal(kgRes.status, 200);
+    const kgData = await kgRes.json();
+    assert.equal(kgData.items[0].sonkeigo.state, 'known');
+    assert.equal(kgData.items[0].kenjougo.state, 'learning');
+    assert.equal(kgData.items[0].mastery_status, 'learning');
+
+    // Curated shelves: /api/vocab-practice/gap-breakdown excludes known words from Turso
+    const gbRes = await workerApp.fetch(new Request('https://kiroku.example/api/vocab-practice/gap-breakdown?level=N4', {
+      headers: { Authorization: `Bearer ${token}` },
+    }), env);
+    assert.equal(gbRes.status, 200);
+    const gbData = await gbRes.json();
+    assert.equal(gbData.counts.adverb, 1, 'known word もう must be excluded from gap-breakdown');
+    assert.equal(gbData.total_gaps, 2);
   } finally {
     globalThis.fetch = originalFetch;
   }

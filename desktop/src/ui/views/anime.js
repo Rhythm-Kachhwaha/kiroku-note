@@ -712,12 +712,16 @@ export class AnimeView {
     if (targetEp && targetEp.hash) {
       const lvl = this.learnerLevel || 'N3';
       const inspCacheKey = `kiroku:anime-insp:${targetEp.hash}:${lvl}`;
+      let hadCachedInsp = false;
       if (!this.episodeInspectorCache.has(targetEp.hash) && typeof localStorage !== 'undefined') {
         try {
           const cachedInsp = localStorage.getItem(inspCacheKey);
           if (cachedInsp) {
             const parsedInsp = JSON.parse(cachedInsp);
-            if (parsedInsp) this.episodeInspectorCache.set(targetEp.hash, parsedInsp);
+            if (parsedInsp) {
+              this.episodeInspectorCache.set(targetEp.hash, parsedInsp);
+              hadCachedInsp = true;
+            }
           }
         } catch (_) {}
       }
@@ -726,7 +730,7 @@ export class AnimeView {
       } catch (e) {
         // primer optional fallback
       }
-      if (!this.episodeInspectorCache.has(targetEp.hash)) {
+      if (!this.episodeInspectorCache.has(targetEp.hash) || hadCachedInsp) {
         if (!this._inFlightInspectors) this._inFlightInspectors = new Map();
         const fetchPromise = this.apiClient.getEpisodeInspector(targetEp.hash, lvl).then(data => {
           this._inFlightInspectors.delete(targetEp.hash);
@@ -2668,9 +2672,75 @@ export class AnimeView {
   }
 
   closeReviewSession() {
+    const epHash = this.reviewSession?.epHash || null;
     this._detachReviewKeyboardListener();
     this.reviewSession = null;
     this._updateReviewOverlay();
+    if (epHash) {
+      this._refreshLiveInspectorAfterReview(epHash);
+    }
+  }
+
+  _refreshLiveInspectorAfterReview(epHash) {
+    if (!epHash || !this.container) return;
+    if (this.expandedEpisodeHash === epHash && this.episodeInspectorCache.has(epHash)) {
+      const epGroup = this.container.querySelector(`.anime-episode-row[data-hash="${epHash}"]`)?.closest('.anime-episode-group');
+      if (epGroup) {
+        const ep = (this.selectedSeries?.episodes || []).find(e => e.hash === epHash) || { hash: epHash };
+        const data = this.episodeInspectorCache.get(epHash);
+        const currentDrawer = epGroup.querySelector('.anime-inline-inspector');
+        const finalHtml = this._renderInlineEpisodeInspector(ep, data, false);
+        if (currentDrawer) currentDrawer.outerHTML = finalHtml;
+      }
+    }
+    this._updateDetailSubtabContent();
+  }
+
+  _syncReviewResultToCache(epHash, item, action) {
+    if (!item) return;
+    const insp = epHash ? this.episodeInspectorCache.get(epHash) : null;
+    if (insp) {
+      if (item.type === 'vocab') {
+        if (Array.isArray(insp.missed_words)) {
+          insp.missed_words = insp.missed_words.filter(w => w.word !== item.word);
+        }
+        if (action === 'mine') {
+          if (!Array.isArray(insp.mined_cards)) insp.mined_cards = [];
+          if (!insp.mined_cards.some(c => c.expression === item.word)) {
+            insp.mined_cards.unshift({
+              expression: item.word,
+              reading: item.reading || '',
+              meaning: item.meaning || '',
+            });
+          }
+          if (insp.episode_record) {
+            insp.episode_record.mined = (insp.episode_record.mined || 0) + 1;
+          }
+        }
+      } else if (item.type === 'grammar') {
+        if (Array.isArray(insp.grammar_points)) {
+          insp.grammar_points = insp.grammar_points.filter(
+            g => g.point !== item.word && g.pattern_key !== item.pattern_key
+          );
+        }
+      }
+      if (typeof localStorage !== 'undefined') {
+        try {
+          const lvl = this.learnerLevel || 'N3';
+          localStorage.setItem(`kiroku:anime-insp:${epHash}:${lvl}`, JSON.stringify(insp));
+        } catch (_) {}
+      }
+    }
+    if (this.selectedEpisodePrimer) {
+      if (item.type === 'vocab' && Array.isArray(this.selectedEpisodePrimer.gap_words)) {
+        this.selectedEpisodePrimer.gap_words = this.selectedEpisodePrimer.gap_words.filter(w => w.word !== item.word);
+      } else if (item.type === 'grammar' && Array.isArray(this.selectedEpisodePrimer.grammar_points)) {
+        this.selectedEpisodePrimer.grammar_points = this.selectedEpisodePrimer.grammar_points.filter(
+          g => g.display !== item.word && g.pattern_key !== item.pattern_key
+        );
+      }
+    }
+    this._refreshLiveInspectorAfterReview(epHash);
   }
 
   async handleReviewAction(action) {
@@ -2691,6 +2761,7 @@ export class AnimeView {
         this.dumpGrammarPoint(item.word, item.pattern_key);
       }
       session.knownCount++;
+      this._syncReviewResultToCache(session.epHash, item, 'known');
     } else if (action === 'mine') {
       const seriesName = this.selectedSeries?.series || 'Anime';
       getUniversalAnkiDeck().then((targetDeck) => {
@@ -2735,6 +2806,7 @@ export class AnimeView {
         if (ep) ep.mined = (ep.mined || 0) + 1;
       }
       session.minedCount++;
+      this._syncReviewResultToCache(session.epHash, item, 'mine');
     }
 
     session.currentIndex++;

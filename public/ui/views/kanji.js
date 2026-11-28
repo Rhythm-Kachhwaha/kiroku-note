@@ -1371,7 +1371,7 @@ export class KanjiView {
             renderBrowseGrid(cached.kanji, cached.total ?? cached.kanji.length, cached.seenMap || {}, this.knownWordsSet || new Set());
           }
         }
-      } catch (_) {}
+      } catch (err) { console.debug('[Kanji] Storage cache notice:', err); }
     }
 
     if (!hasCachedBrowse) {
@@ -1408,7 +1408,7 @@ export class KanjiView {
       if (typeof localStorage !== 'undefined' && kanjiList.length > 0) {
         try {
           localStorage.setItem(browseCacheKey, JSON.stringify({ kanji: kanjiList, total: totalKanji, seenMap }));
-        } catch (_) {}
+        } catch (err) { console.debug('[Kanji] Storage cache notice:', err); }
       }
 
       renderBrowseGrid(kanjiList, totalKanji, seenMap, knownWords);
@@ -1507,7 +1507,7 @@ export class KanjiView {
             listEl.innerHTML = cached.items.slice(0, 50).map((it) => this.renderListRow(it)).join('');
           }
         }
-      } catch (_) {}
+      } catch (err) { console.debug('[Kanji] Storage cache notice:', err); }
     }
 
     if (!append && !hasCachedList && listEl && this.listItems.length === 0) {
@@ -1547,7 +1547,7 @@ export class KanjiView {
       if (!append && typeof localStorage !== 'undefined' && items.length > 0) {
         try {
           localStorage.setItem(listCacheKey, JSON.stringify({ items: items.slice(0, 100), total: this.listTotalCount }));
-        } catch (_) {}
+        } catch (err) { console.debug('[Kanji] Storage cache notice:', err); }
       }
 
       if (!append) {
@@ -2060,6 +2060,21 @@ export class KanjiView {
           : `${char} (Click to mark known)`;
       }
     });
+    this.container.querySelectorAll('.kanji-squircle-card').forEach((card) => {
+      if (card.dataset.char === char) {
+        card.classList.toggle('is-mastered', isKnown);
+        const charSpan = card.querySelector('.kanji-char');
+        if (charSpan) charSpan.classList.toggle('text-gold', isKnown);
+        const fill = card.querySelector('.kanji-progress-fill');
+        if (fill) {
+          fill.classList.toggle('is-mastered', isKnown);
+          fill.style.width = isKnown ? '100%' : '0%';
+        }
+        if (isKnown) {
+          card.title = `${char} (Mastered)`;
+        }
+      }
+    });
   }
 
   async handleKanjiReviewAction(action, compoundPayload = null) {
@@ -2166,7 +2181,7 @@ export class KanjiView {
         } else {
           await apiClient.saveCard(kanjiCard);
         }
-        apiClient.markKnownWord(item.character).catch(() => {});
+        await apiClient.markKnownWord(item.character).catch(() => {});
         this.knownWordsSet.add(item.character);
         this._syncKanjiKnownInDom(item.character, true);
         sess.minedCount += 1;

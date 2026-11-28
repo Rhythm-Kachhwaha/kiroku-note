@@ -342,3 +342,35 @@ test('Kanji View: Flashcard Review Mode supports JLPT review, reveal flow, known
   assert.ok(cssContent.includes('.kanji-review-glyph') && cssContent.includes('.kanji-review-compound-pill'));
 });
 
+test('Kanji View: _syncKanjiKnownInDom updates both list view and grid view cards live', async () => {
+  const { KanjiView } = await import('../src/ui/views/kanji.js');
+  const view = new KanjiView();
+
+  const listClasses = new Set(['kanji-list-char']);
+  const gridClasses = new Set(['kanji-squircle-card']);
+  const charClasses = new Set(['kanji-char']);
+  const fillClasses = new Set(['kanji-progress-fill']);
+  const fillEl = { classList: { toggle: (c, f) => f ? fillClasses.add(c) : fillClasses.delete(c) }, style: { width: '0%' } };
+  const charSpan = { classList: { toggle: (c, f) => f ? charClasses.add(c) : charClasses.delete(c) } };
+  const gridEl = {
+    dataset: { char: '漢' },
+    title: '漢 (カン)',
+    classList: { toggle: (c, f) => f ? gridClasses.add(c) : gridClasses.delete(c) },
+    querySelector: (sel) => (sel === '.kanji-char' ? charSpan : sel === '.kanji-progress-fill' ? fillEl : null),
+  };
+  const listEl = {
+    dataset: { char: '漢' },
+    title: '漢',
+    classList: { toggle: (c, f) => f ? listClasses.add(c) : listClasses.delete(c) },
+  };
+  view.container = {
+    querySelectorAll: (sel) => (sel === '.kanji-list-char' ? [listEl] : sel === '.kanji-squircle-card' ? [gridEl] : []),
+  };
+
+  view._syncKanjiKnownInDom('漢', true);
+  assert.ok(listClasses.has('is-known'), 'List item must get is-known');
+  assert.ok(gridClasses.has('is-mastered'), 'Grid card must get is-mastered');
+  assert.ok(charClasses.has('text-gold'), 'Grid char must get text-gold');
+  assert.equal(fillEl.style.width, '100%', 'Grid progress bar must fill to 100%');
+});
+
