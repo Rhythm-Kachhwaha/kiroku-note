@@ -166,3 +166,89 @@ def test_auxiliary_suffixes_stay_separable(sudachi):
         ("し", "する"),
         ("なさい", "なさる"),
     ]
+
+
+def test_audit_regressions_fixed(sudachi):
+    """Regression tests for tokenizer blind-audit issues (no bogus compounds, slang, auxiliaries, lemmas)."""
+    # 1. Generic formal nouns must not merge into bogus compounds like こと気
+    m_ki = merge_morphemes(sudachi.tokenize("そんなこと気にするな"))
+    surfaces_ki = [m.surface for m in m_ki]
+    assert "こと気" not in surfaces_ki
+    assert "こと" in surfaces_ki and "気" in surfaces_ki
+
+    # 2. Honorific kinship readings & lemmas
+    m_haha = merge_morphemes(sudachi.tokenize("お母さんのご飯"))
+    assert m_haha[0].surface == "お母さん"
+    assert m_haha[0].reading == "オカアサン"
+
+    m_ane = merge_morphemes(sudachi.tokenize("お姉ちゃんにお願いする"))
+    assert m_ane[0].surface == "お姉ちゃん"
+    assert m_ane[0].lemma == "お姉ちゃん"
+    assert m_ane[0].reading == "オネエチャン"
+
+    # 3. 勉強していた must not be a hardcoded Noun
+    m_study = merge_morphemes(sudachi.tokenize("日本語を勉強していた"))
+    assert "勉強していた" not in [m.surface for m in m_study]
+
+    # 4. Obligation いけない must not rewrite to いく
+    m_ikenai = merge_morphemes(sudachi.tokenize("行かなきゃいけない"))
+    assert [(m.surface, m.lemma) for m in m_ikenai] == [
+        ("行かなきゃ", "行く"),
+        ("いけない", "いけない"),
+    ]
+
+    # 5. Archaic ずる -> じる and causative-split lemmas
+    m_believe = merge_morphemes(sudachi.tokenize("そんなの信じられない"))
+    assert any(m.lemma == "信じる" for m in m_believe)
+
+    m_drink = merge_morphemes(sudachi.tokenize("お酒を飲まされた"))
+    assert any(m.lemma == "飲む" for m in m_drink)
+
+    # 6. 〜なくちゃ merges onto the verb
+    m_naku = merge_morphemes(sudachi.tokenize("もう帰らなくちゃ"))
+    assert ("帰らなくちゃ", "帰る") in [(m.surface, m.lemma) for m in m_naku]
+
+    # 7. Colloquial e-row slang elongations
+    m_slang = merge_morphemes(sudachi.tokenize("すげーやべー痛てー"))
+    slang_pairs = [(m.surface, m.lemma) for m in m_slang]
+    assert ("やべー", "やばい") in slang_pairs
+    assert ("痛てー", "痛い") in slang_pairs
+
+    # 8. Compound particles のかい / んかい
+    m_q = merge_morphemes(sudachi.tokenize("行くのかい？行くんかい"))
+    q_surfaces = [m.surface for m in m_q]
+    assert "のかい" in q_surfaces
+    assert "んかい" in q_surfaces
+
+    # 9. Auxiliary verbs ていく / てみる / てしまう
+    for sent, exp in [
+        ("歩いていく", ("歩いていく", "歩く")),
+        ("食べてみる", ("食べてみる", "食べる")),
+        ("落としてしまう", ("落としてしまう", "落とす")),
+    ]:
+        res = merge_morphemes(sudachi.tokenize(sent))
+        assert exp in [(m.surface, m.lemma) for m in res], f"Expected {exp} in {res}"
+
+    # 10. 先に should be 副詞, not 名詞
+    m_saki = merge_morphemes(sudachi.tokenize("先に読んどく"))
+    assert m_saki[0].surface == "先に"
+    assert m_saki[0].pos[0] == "副詞"
+
+    # 11. Re-audit fixes: 痛てー reading/POS, やべー POS, なんで, 待ってよぉ, 忘れないで, てか, のかな
+    assert ("痛てー", "痛い", "イテー", "形容詞") in [(m.surface, m.lemma, m.reading, m.pos[0]) for m in m_slang]
+    assert ("やべー", "やばい", "ヤベー", "形容詞") in [(m.surface, m.lemma, m.reading, m.pos[0]) for m in m_slang]
+
+    m_nande = merge_morphemes(sudachi.tokenize("なんでそんなこと言うの"))
+    assert (m_nande[0].surface, m_nande[0].lemma, m_nande[0].pos[0]) == ("なんで", "何で", "副詞")
+
+    m_matte = merge_morphemes(sudachi.tokenize("待ってよぉ"))
+    assert [m.surface for m in m_matte] == ["待って", "よぉ"]
+
+    m_naide = merge_morphemes(sudachi.tokenize("忘れないで"))
+    assert [(m.surface, m.lemma) for m in m_naide] == [("忘れないで", "忘れる")]
+
+    m_teka = merge_morphemes(sudachi.tokenize("てか、どうしたの？"))
+    assert m_teka[0].surface == "てか"
+
+    m_nokana = merge_morphemes(sudachi.tokenize("言っちゃっていいのかな"))
+    assert "のかな" in [m.surface for m in m_nokana]

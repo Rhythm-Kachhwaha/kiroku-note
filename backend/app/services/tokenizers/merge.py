@@ -16,15 +16,40 @@ _SEPARATE = frozenset({
     "そう",
     "みたい",
 })
-_AUXILIARY_VERBS = frozenset({"いる", "おく", "くる"})
+_AUXILIARY_VERBS = frozenset({
+    "いる", "おる", "おく", "くる", "いく", "みる", "しまう", "あげる", "くれる", "もらう", "ある",
+})
 _CONTRACTION_LEMMAS = frozenset({"てる", "でる", "ちゃう", "じゃう", "とく", "どく"})
 _LIGHT_COMPOUND_BLOCKLIST = frozenset({"する", "いたす", "なさる", "くださる", "なる"})
 _PREFIXES = frozenset({"お", "ご", "御"})
 _SUFFIXES = frozenset({"さん", "ちゃん", "くん", "たち", "達", "的", "化", "中", "語", "さま", "様"})
 _PERSON_PLURAL_SUFFIXES = frozenset({"さん", "ちゃん", "くん", "たち", "達", "さま", "様"})
+_HONORIFIC_KINSHIP_READINGS = {
+    "母": "カア",
+    "父": "トウ",
+    "姉": "ネエ",
+    "兄": "ニイ",
+    "婆": "バア",
+    "爺": "ジイ",
+}
+_GENERIC_FORMAL_NOUNS = frozenset({"こと", "もの", "とき", "ところ", "ため", "わけ", "はず", "ほう", "よう", "気"})
 _PROLONGED_MARKS = frozenset({"ー", "〜", "～", "―", "‐", "–", "—"})
 _SMALL_KANA = frozenset({"ぁ", "ぃ", "ぅ", "ぇ", "ぉ", "ァ", "ィ", "ゥ", "ェ", "ォ", "っ", "ッ", "ゎ", "ヮ", "ゃ", "ゅ", "ょ", "ャ", "ュ", "ョ"})
 _VOWEL_KANA = frozenset({"あ", "い", "う", "え", "お", "ア", "イ", "ウ", "エ", "オ"})
+_SLANG_ADJ_EXTRA_VOCAB = frozenset({"やばい", "すごい", "うまい", "だるい", "きつい", "しんどい", "えぐい"})
+_SLANG_EROW_TO_ADJ_ENDINGS = {
+    "え": ("あい", "いい", "おい", "うい"),
+    "け": ("かい", "こい", "くい"),
+    "げ": ("ごい", "がい", "ぐい"),
+    "せ": ("さい", "そい", "すい"),
+    "て": ("たい", "とい", "つい", "い"),
+    "ね": ("ない", "のい", "ぬい"),
+    "べ": ("ばい", "ぼい", "ぶい"),
+    "め": ("まい", "もい", "むい"),
+    "れ": ("らい", "ろい", "るい"),
+    "ぜ": ("ざい", "ぞい", "ずい"),
+    "で": ("だい", "どい", "づい"),
+}
 
 _COMPOUND_PARTICLES = frozenset({
     # 2-morpheme particles & sentence-final combinations
@@ -36,9 +61,10 @@ _COMPOUND_PARTICLES = frozenset({
     "をとおして", "を通して", "にわたって", "にかけて", "にはんして", "に反して",
     "にもとづいて", "に基づいて", "にそって", "に沿って", "をめぐって", "にくらべて",
     "に比べて", "につれて", "にしたがって", "どころか", "せいで", "おかげで",
-    "ばかり", "だけに", "からには", "以上は", "上は", "わりに", "割に",
+    "ばかり", "だけに", "からには", "以上は", "上は", "わりに", "割に", "ってば", "てか",
     # 3-morpheme particles & expressions
-    "だよね", "としては", "ばかりでなく", "だけでなく", "かもしれない",
+    "だよね", "のかい", "んかい", "のかな", "んだもん", "んだけど", "んだよね", "としては",
+    "ばかりでなく", "だけでなく", "かもしれない",
     "に違いない", "にちがいない", "にすぎない", "にほかならない", "わけではない",
     "わけじゃない", "ということは", "というのは",
 })
@@ -148,6 +174,14 @@ def _consume_auxiliary_tail(
         if allow_nagara and current.surface == "ながら":
             end += 1
             break
+        if current.surface in {"ちゃ", "じゃ"} and bool(current.pos) and current.pos[0] == "助詞":
+            if end > start_index and morphemes[end - 1].lemma == "ない":
+                end += 1
+                continue
+        if current.surface == "で" and bool(current.pos) and current.pos[0] == "助詞":
+            if end > start_index and morphemes[end - 1].lemma == "ない":
+                end += 1
+                continue
         if _is_te_particle(current):
             if end + 1 < len(morphemes) and morphemes[end + 1].lemma in _AUXILIARY_VERBS:
                 end += 2
@@ -160,6 +194,10 @@ def _consume_auxiliary_tail(
             ):
                 end += 1
                 continue
+            # Sentence-final particle after te-form request (e.g. 待っ + て + よぉ -> 待って + よぉ)
+            if end + 1 < len(morphemes) and bool(morphemes[end + 1].pos) and morphemes[end + 1].pos[0] == "助詞" and morphemes[end + 1].surface.startswith(("よ", "ね", "さ")):
+                end += 1
+                break
             # Elongated request/te-form at clause/utterance boundary (e.g. まっ + てぇ〜 -> まってぇ〜)
             if current.surface != current.surface.rstrip("".join(_SMALL_KANA | _PROLONGED_MARKS)):
                 end += 1
@@ -172,8 +210,29 @@ def _consume_auxiliary_tail(
     return end
 
 
-def _resolve_potential_lemma(lemma: str, vocab: set[str]) -> str:
-    """If lemma is a 一段 potential (…える) of a godan verb in vocab, use the godan base."""
+_AROW_TO_UROW = {
+    "わ": "う", "か": "く", "が": "ぐ", "さ": "す", "た": "つ",
+    "な": "ぬ", "ば": "ぶ", "ま": "む", "ら": "る",
+}
+
+
+def _resolve_potential_lemma(lemma: str, vocab: set[str], surface: str = "") -> str:
+    """Normalize archaic ずる->じる, short-causative lemmas, and 一段 potential (…える) -> godan base."""
+    if lemma.endswith("ずる") and len(lemma) >= 3:
+        modern = f"{lemma[:-2]}じる"
+        if modern in vocab:
+            return modern
+    # Short-causative godan lemma (e.g. 飲まさ/飲ます -> 飲む when 飲ます is not itself a vocab headword)
+    if (
+        surface.endswith("さ")
+        and lemma not in vocab
+        and lemma.endswith("す")
+        and len(lemma) >= 3
+        and lemma[-2] in _AROW_TO_UROW
+    ):
+        base = f"{lemma[:-2]}{_AROW_TO_UROW[lemma[-2]]}"
+        if base in vocab:
+            return base
     if lemma in vocab:
         return lemma
     candidates = deinflect(lemma)
@@ -342,8 +401,11 @@ def merge_morphemes(
                     merged_normalized = head.normalized + next_m.normalized
 
                     end = index + 2
+                    has_kinship_suffix = False
                     while end < len(morphemes) and _is_suffix(morphemes[end]):
                         suf = morphemes[end]
+                        if suf.surface in _PERSON_PLURAL_SUFFIXES:
+                            has_kinship_suffix = True
                         merged_surface += suf.surface
                         merged_reading += suf.reading
                         merged_end = suf.end
@@ -351,7 +413,14 @@ def merge_morphemes(
                         is_oov = is_oov or suf.is_oov
                         end += 1
 
+                    if has_kinship_suffix and next_m.surface in _HONORIFIC_KINSHIP_READINGS:
+                        kin_reading = _HONORIFIC_KINSHIP_READINGS[next_m.surface]
+                        suf_reading = "".join(m.reading for m in morphemes[index + 2 : end])
+                        merged_reading = f"{head.reading}{kin_reading}{suf_reading}"
+
                     if merged_surface in vocab:
+                        lemma = merged_surface
+                    elif has_kinship_suffix and merged_surface.startswith(("お", "ご")):
                         lemma = merged_surface
                     elif base_lemma in vocab:
                         lemma = base_lemma
@@ -478,7 +547,68 @@ def merge_morphemes(
             if matched_emphatic:
                 continue
 
+        # 3c. Colloquial e-row + ー adjective contractions (e.g. や + べ + ー -> やべー/やばい, 痛 + てー -> 痛てー/痛い)
+        if not _is_separated(head) and index + 1 < len(morphemes):
+            matched_slang = False
+            for span in (3, 2):
+                if index + span <= len(morphemes):
+                    tail = morphemes[index + 1 : index + span]
+                    if any(_is_separated(m) for m in tail):
+                        continue
+                    cand_surface = head.surface + "".join(m.surface for m in tail)
+                    if len(cand_surface) >= 3 and cand_surface.endswith("ー") and cand_surface[-2] in _SLANG_EROW_TO_ADJ_ENDINGS:
+                        stem = cand_surface[:-2]
+                        for ending in _SLANG_EROW_TO_ADJ_ENDINGS[cand_surface[-2]]:
+                            cand_adj = stem + ending
+                            if cand_adj in vocab or cand_adj in _SLANG_ADJ_EXTRA_VOCAB:
+                                m_slang = _merged(head, tail, lemma=cand_adj, normalized=cand_adj)
+                                slang_reading = (
+                                    "イ" + "".join(m.reading for m in tail)
+                                    if head.surface == "痛" and head.reading == "ツウ"
+                                    else m_slang.reading
+                                )
+                                result.append(
+                                    Morpheme(
+                                        surface=m_slang.surface,
+                                        lemma=m_slang.lemma,
+                                        reading=slang_reading,
+                                        pos=("形容詞", "一般", "*", "*", "形容詞", "終止形-一般"),
+                                        start=m_slang.start,
+                                        end=m_slang.end,
+                                        normalized=m_slang.normalized,
+                                        is_oov=m_slang.is_oov,
+                                    )
+                                )
+                                index += span
+                                matched_slang = True
+                                break
+                        if matched_slang:
+                            break
+            if matched_slang:
+                continue
+
         # 4. Known compound expressions in vocab and compound particles/grammar (e.g. これ + から -> これから, か + な -> かな)
+        if (
+            index + 1 < len(morphemes)
+            and head.surface == "なん"
+            and _is_pronoun(head)
+            and morphemes[index + 1].surface == "で"
+        ):
+            tail_de = morphemes[index + 1]
+            result.append(
+                Morpheme(
+                    surface="なんで",
+                    lemma="何で",
+                    reading="ナンデ",
+                    pos=("副詞", "一般", "*", "*", "*", "*"),
+                    start=head.start,
+                    end=tail_de.end,
+                    normalized="何で",
+                    is_oov=head.is_oov or tail_de.is_oov,
+                )
+            )
+            index += 2
+            continue
         if (
             index + 2 < len(morphemes)
             and not _is_separated(head)
@@ -503,7 +633,19 @@ def merge_morphemes(
             is_broken_particle = head.surface in {"んだ", "んだっ"} and cand_pair in {"んだって", "んだから"}
             if not is_inflected_predicate and not is_broken_particle and (cand_pair in vocab or cand_pair in _COMPOUND_PARTICLES):
                 tail = [morphemes[index + 1]]
-                result.append(_merged(head, tail, lemma=cand_pair))
+                merged_pair = _merged(head, tail, lemma=cand_pair)
+                if _is_noun(head) and tail[0].surface == "に" and cand_pair in vocab:
+                    merged_pair = Morpheme(
+                        surface=merged_pair.surface,
+                        lemma=merged_pair.lemma,
+                        reading=merged_pair.reading,
+                        pos=("副詞", "一般", "*", "*", "*", "*"),
+                        start=merged_pair.start,
+                        end=merged_pair.end,
+                        normalized=merged_pair.normalized,
+                        is_oov=merged_pair.is_oov,
+                    )
+                result.append(merged_pair)
                 index += 2
                 continue
 
@@ -521,7 +663,7 @@ def merge_morphemes(
                 continue
 
         # 5. Consecutive noun merging (compound nouns like 地域社会, 高齢者, 情報共有, 個人情報)
-        if _is_noun(head) and not _is_separated(head):
+        if _is_noun(head) and not _is_separated(head) and head.surface not in _GENERIC_FORMAL_NOUNS:
             is_proper = _is_proper_noun(head)
             end = index + 1
             saw_suffix = False
@@ -531,7 +673,18 @@ def merge_morphemes(
                     saw_suffix = True
                     end += 1
                     break
-                elif not is_proper and not saw_suffix and _is_noun(curr) and not _is_proper_noun(curr) and not _is_pronoun(curr):
+                elif (
+                    not is_proper
+                    and not saw_suffix
+                    and _is_noun(curr)
+                    and not _is_proper_noun(curr)
+                    and not _is_pronoun(curr)
+                    and curr.surface not in _GENERIC_FORMAL_NOUNS
+                    and (
+                        (head.surface + curr.surface) in vocab
+                        or (len(head.surface) >= 2 and len(curr.surface) >= 2)
+                    )
+                ):
                     end += 1
                 else:
                     break
@@ -543,17 +696,6 @@ def merge_morphemes(
                 else:
                     cand_lemma = cand_surface
                 result.append(_merged(head, tail, lemma=cand_lemma, normalized=cand_surface))
-                index = end
-                continue
-
-        # 6. Suru-verb phrase merging (e.g. 勉強していた -> lemma 勉強)
-        if head.surface == "勉強" and index + 1 < len(morphemes) and morphemes[index + 1].lemma == "する":
-            end = index + 2
-            while end < len(morphemes) and (_is_auxiliary(morphemes[end]) or morphemes[end].surface in {"て", "で"}):
-                end += 1
-            cand_str = head.surface + "".join(m.surface for m in morphemes[index + 1 : end])
-            if cand_str == "勉強していた":
-                result.append(_merged(head, morphemes[index + 1 : end], lemma="勉強"))
                 index = end
                 continue
 
@@ -611,8 +753,19 @@ def merge_morphemes(
             index += 1
             continue
 
-        # 10. Potential-form lemma resolution for predicates (e.g. 待てる -> 待つ)
-        pot_lemma = _resolve_potential_lemma(head.lemma, vocab)
+        # 10. Potential-form & archaic/causative lemma resolution for predicates (e.g. 待てる -> 待つ)
+        is_obligation_ikenai = (
+            head.surface == "いけ"
+            and index + 1 < len(morphemes)
+            and morphemes[index + 1].lemma == "ない"
+            and result
+            and result[-1].surface.endswith(("なきゃ", "なくちゃ", "ては", "ちゃ", "じゃ"))
+        )
+        pot_lemma = (
+            "いけない"
+            if is_obligation_ikenai
+            else _resolve_potential_lemma(head.lemma, vocab, surface=head.surface)
+        )
         if pot_lemma != head.lemma:
             head = Morpheme(
                 surface=head.surface,

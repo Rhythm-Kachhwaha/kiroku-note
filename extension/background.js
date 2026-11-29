@@ -1452,7 +1452,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           const tokResp = await fetch("http://127.0.0.1:21828/api/tokenize", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ text, mode: "C" }),
+            body: JSON.stringify({ text, mode: "C", merge: true }),
             signal: AbortSignal.timeout(1500)
           });
           if (tokResp.ok) {
@@ -1474,7 +1474,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           const cloudResp = await fetch(`${CLOUD_WORKER_URL}/api/tokenize`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ text, mode: "C" }),
+            body: JSON.stringify({ text, mode: "C", merge: true }),
             signal: AbortSignal.timeout(8000)
           });
           if (cloudResp.ok) {

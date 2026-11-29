@@ -74,3 +74,16 @@ def test_tokenize_all_required_keys_present():
         assert isinstance(token["part_of_speech"], list)
         assert isinstance(token["surface"], str)
 
+
+def test_tokenize_merge_flag_unifies_manga_and_anime():
+    res_raw = client.post("/api/tokenize", json={"text": "まだ寝てる", "mode": "C", "merge": False})
+    assert res_raw.status_code == 200
+    assert [t["surface"] for t in res_raw.json()["tokens"]] == ["まだ", "寝", "てる"]
+
+    res_merged = client.post("/api/tokenize", json={"text": "まだ寝てる", "mode": "C", "merge": True})
+    assert res_merged.status_code == 200
+    tokens = res_merged.json()["tokens"]
+    assert [t["surface"] for t in tokens] == ["まだ", "寝てる"]
+    assert tokens[1]["dictionary_form"] == "寝る"
+    assert tokens[1]["merged"] is True
+

@@ -276,11 +276,12 @@ const sessionTokenizeCache = new Map();
 export const webAPI = {
   isDesktop: false,
   isPWA: true,
-  tokenize: async (text, mode = 'C') => {
+  tokenize: async (text, mode = 'C', options = {}) => {
     if (!text || typeof text !== 'string') return { tokens: [] };
     const trimmed = text.trim();
     if (!trimmed) return { tokens: [] };
-    const cacheKey = `${mode}:${trimmed}`;
+    const merge = Boolean(options?.merge);
+    const cacheKey = `${mode}:${merge ? 'm' : 'r'}:${trimmed}`;
     if (sessionTokenizeCache.has(cacheKey)) {
       return sessionTokenizeCache.get(cacheKey);
     }
@@ -305,7 +306,7 @@ export const webAPI = {
       const res = await dispatchFetch('/api/tokenize', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: { text: trimmed, mode }
+        body: merge ? { text: trimmed, mode, merge: true } : { text: trimmed, mode }
       });
       const payload = (res && res.data && Array.isArray(res.data.tokens)) ? res.data : res;
       if (payload && Array.isArray(payload.tokens)) {

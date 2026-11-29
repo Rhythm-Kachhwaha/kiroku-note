@@ -4385,8 +4385,10 @@ export class MangaView {
 
   _normalizeJapaneseOcrSpacing(text) {
     if (!text || typeof text !== 'string') return '';
-    // Strip OCR-inserted whitespace between Japanese characters (hiragana, katakana, kanji, fullwidth/CJK punctuation)
-    return text.replace(/([\u3000-\u303f\u3040-\u309f\u30a0-\u30ff\u4e00-\u9faf\uff01-\uff60])\s+(?=[\u3000-\u303f\u3040-\u309f\u30a0-\u30ff\u4e00-\u9faf\uff01-\uff60])/g, '$1');
+    // Strip OCR-inserted whitespace between Japanese characters and adjacent ASCII digits/letters
+    return text
+      .replace(/([\u3000-\u303f\u3040-\u309f\u30a0-\u30ff\u4e00-\u9faf\uff01-\uff60])\s+(?=[\u3000-\u303f\u3040-\u309f\u30a0-\u30ff\u4e00-\u9faf\uff01-\uff600-9A-Za-z])/g, '$1')
+      .replace(/([0-9A-Za-z])\s+(?=[\u3000-\u303f\u3040-\u309f\u30a0-\u30ff\u4e00-\u9faf\uff01-\uff60])/g, '$1');
   }
 
   _mergeMangaTokens(tokens) {
@@ -4408,6 +4410,8 @@ export class MangaView {
       const pos0 = cur.pos || '';
       const pos1 = next?.pos || '';
       const pos2 = next2?.pos || '';
+      const primaryPos0 = pos0.split(',')[0].trim();
+      const primaryPos1 = pos1.split(',')[0].trim();
 
       if (!s0) continue;
 
@@ -4423,15 +4427,15 @@ export class MangaView {
         continue;
       }
       // なん (代名詞) + で (助詞) -> なんで (何で)
-      if (s0 === 'なん' && pos0.includes('代名詞') && s1 === 'で' && pos1.includes('助詞')) {
-        merged.push({ surface: 'なんで', lemma: '何で', reading: 'なんで', pos: '副詞' });
+      if (s0 === 'なん' && primaryPos0 === '代名詞' && s1 === 'で' && primaryPos1 === '助詞') {
+        merged.push({ surface: 'なんで', lemma: '何で', reading: 'ナンデ', pos: '副詞' });
         i += 1;
         continue;
       }
       // 3-part sentence-final compound particles (e.g. ん+か+い -> んかい, ん+だ+けど -> んだけど)
       if (s1 && s2 && threePartParticles.has(s0 + s1 + s2)) {
         const surf = s0 + s1 + s2;
-        merged.push({ surface: surf, lemma: surf, reading: surf, pos: '助詞' });
+        merged.push({ surface: surf, lemma: surf, reading: (cur.reading || s0) + (next.reading || s1) + (next2.reading || s2), pos: '助詞' });
         i += 2;
         continue;
       }
@@ -4447,18 +4451,18 @@ export class MangaView {
         i += 1;
         continue;
       }
-      // Verb / Adjective + contiguous auxiliary/contraction tail (e.g. 寝+てる, い+てー, 消え+ちゃっ+た, 飲ま+ない)
-      if (pos0.includes('動詞') || pos0.includes('形容詞')) {
+      // Verb / Adjective + contiguous auxiliary/contraction tail (exact POS equality, never substring match)
+      if (primaryPos0 === '動詞' || primaryPos0 === '形容詞') {
         let end = i + 1;
         let combinedSurface = s0;
         let combinedReading = cur.reading || s0;
         while (end < tokens.length) {
           const t = tokens[end];
           const ts = (t.surface || t.text || '').trim();
-          const tPos = t.pos || '';
+          const tPrimaryPos = (t.pos || '').split(',')[0].trim();
           const tLemma = t.lemma || '';
           if (!ts) break;
-          if (tPos.includes('助動詞') || auxTailLemmas.has(tLemma) || teForms.has(ts)) {
+          if (tPrimaryPos === '助動詞' || auxTailLemmas.has(tLemma) || teForms.has(ts)) {
             // Do not swallow だ/です after plain verb if it's a clause boundary unless preceded by ん
             if ((ts === 'だ' || ts === 'です') && !combinedSurface.endsWith('ん')) break;
             combinedSurface += ts;
@@ -4480,8 +4484,8 @@ export class MangaView {
         }
       }
       // Standalone contraction/auxiliary chains (e.g. ちゃっ + た -> ちゃった, ませ + ん -> ません, なかっ + た -> なかった)
-      if (((s0 === 'ちゃっ' || s0 === 'じゃっ') && s1 === 'た' && pos1.includes('助動詞'))
-          || (((s0 === 'ませ' && s1 === 'ん') || (s0 === 'なかっ' && s1 === 'た')) && pos1.includes('助動詞'))) {
+      if (((s0 === 'ちゃっ' || s0 === 'じゃっ') && s1 === 'た' && primaryPos1 === '助動詞')
+          || (((s0 === 'ませ' && s1 === 'ん') || (s0 === 'なかっ' && s1 === 'た')) && primaryPos1 === '助動詞')) {
         merged.push({
           surface: s0 + s1,
           lemma: cur.lemma || (s0 === 'ちゃっ' ? 'ちゃう' : s0 === 'じゃっ' ? 'じゃう' : s0 === 'ませ' ? 'ます' : 'ない'),
@@ -4492,7 +4496,7 @@ export class MangaView {
         continue;
       }
       // Standalone pronoun なん -> lemma 何 so dictionary lookup finds 何 instead of 難
-      if (s0 === 'なん' && pos0.includes('代名詞') && cur.lemma === 'なん') {
+      if (s0 === 'なん' && primaryPos0 === '代名詞' && cur.lemma === 'なん') {
         merged.push({ ...cur, lemma: '何' });
         continue;
       }
@@ -4506,11 +4510,13 @@ export class MangaView {
     const normalizedSentence = this._normalizeJapaneseOcrSpacing(sentence);
     this.recognizedText = normalizedSentence;
 
-    // 1. High-fidelity Morphological Tokenizer (Desktop / Backend SudachiPy)
+    // 1. High-fidelity Morphological Tokenizer (Desktop / Backend SudachiPy + unified merge_morphemes)
     let tokens = [];
+    let backendMerged = false;
     try {
-      const tokRes = await this.apiClient.tokenize(normalizedSentence, 'C');
+      const tokRes = await this.apiClient.tokenize(normalizedSentence, 'C', { merge: true });
       if (tokRes && Array.isArray(tokRes.tokens) && tokRes.tokens.length > 0) {
+        backendMerged = tokRes.tokens.some(t => t.merged === true);
         tokens = tokRes.tokens.map(t => {
           const surface = t.surface || t.surface_form || t.text || '';
           const rawLemma = t.dictionary_form || t.lemma || t.normalized || '';
@@ -4526,19 +4532,22 @@ export class MangaView {
       console.debug('[MangaView] tokenize fallback to annotateText:', tokErr);
     }
 
-    // 2. Fallback to Subtitle Annotator API (Sudachi / OpenJLPT) if tokenize returned empty
+    // 2. Fallback to Subtitle Annotator API (already merged via merge_morphemes) if tokenize returned empty
     if (!tokens || tokens.length === 0) {
       try {
         const annotateRes = await this.apiClient.annotateText(normalizedSentence);
         if (annotateRes && annotateRes.cues && annotateRes.cues[0] && Array.isArray(annotateRes.cues[0].tokens)) {
           tokens = annotateRes.cues[0].tokens;
+          backendMerged = true;
         }
       } catch (err) {
         console.debug('[MangaView] annotateText fallback:', err);
       }
     }
 
-    tokens = this._mergeMangaTokens(tokens);
+    if (!backendMerged) {
+      tokens = this._mergeMangaTokens(tokens);
+    }
     this.recognizedTokens = tokens;
     this.renderSentenceWords(tokens, normalizedSentence);
 

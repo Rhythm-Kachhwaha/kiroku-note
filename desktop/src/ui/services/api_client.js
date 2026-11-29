@@ -736,15 +736,16 @@ export class ApiClient {
   }
 
   // Japanese Morphological Tokenization (Desktop/Sudachi Backend First, Offline Segmenter Fallback)
-  async tokenize(text, mode = 'C') {
+  async tokenize(text, mode = 'C', options = {}) {
     if (!text || typeof text !== 'string') return { tokens: [] };
     const trimmed = text.trim();
     if (!trimmed) return { tokens: [] };
+    const merge = Boolean(options?.merge);
 
     // 1. Try desktopAPI or webAPI tokenize if platform defines it
     if (typeof window !== 'undefined' && window.desktopAPI?.tokenize) {
       try {
-        const res = await window.desktopAPI.tokenize(trimmed, mode);
+        const res = await window.desktopAPI.tokenize(trimmed, mode, options);
         if (res && Array.isArray(res.tokens) && res.tokens.length > 0) return res;
       } catch (_) {}
     }
@@ -753,7 +754,7 @@ export class ApiClient {
     try {
       const apiRes = await this.request('/api/tokenize', {
         method: 'POST',
-        body: { text: trimmed, mode },
+        body: merge ? { text: trimmed, mode, merge: true } : { text: trimmed, mode },
         timeoutMs: 8000
       });
       if (apiRes && Array.isArray(apiRes.tokens) && apiRes.tokens.length > 0) {

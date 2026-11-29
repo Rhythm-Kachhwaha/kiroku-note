@@ -50,11 +50,13 @@ class TokenInfo(BaseModel):
     part_of_speech: list[str]
     inflection_type: str
     inflection_form: str
+    merged: bool = False
 
 
 class TokenizeRequest(BaseModel):
     text: str = Field(..., max_length=5000)
     mode: str = "C"
+    merge: bool = False
 
 
 class TokenizeResponse(BaseModel):
@@ -207,6 +209,39 @@ def tokenize_text(payload: TokenizeRequest) -> TokenizeResponse:
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Tokenization failed: {exc}",
         )
+
+    if payload.merge:
+        from app.services.tokenizers.base import Morpheme
+        from app.services.tokenizers.merge import merge_morphemes
+
+        raw_morphemes = [
+            Morpheme(
+                surface=m.surface(),
+                lemma=m.dictionary_form(),
+                reading=m.reading_form() or "",
+                pos=tuple(m.part_of_speech()),
+                start=m.begin(),
+                end=m.end(),
+                normalized=m.normalized_form(),
+                is_oov=m.is_oov(),
+            )
+            for m in morphemes
+        ]
+        merged_morphemes = merge_morphemes(raw_morphemes)
+        tokens = [
+            TokenInfo(
+                surface=m.surface,
+                normalized=m.normalized or m.lemma,
+                dictionary_form=m.lemma,
+                reading=m.reading or "",
+                part_of_speech=list(m.pos[:4]) if len(m.pos) >= 4 else list(m.pos),
+                inflection_type=m.pos[4] if len(m.pos) > 4 else "*",
+                inflection_form=m.pos[5] if len(m.pos) > 5 else "*",
+                merged=True,
+            )
+            for m in merged_morphemes
+        ]
+        return TokenizeResponse(tokens=tokens)
 
     tokens: list[TokenInfo] = []
     for m in morphemes:

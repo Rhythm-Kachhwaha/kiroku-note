@@ -195,4 +195,20 @@ test('manga_viewer: inspector readability, Furigana label, ruby alignment, and t
   ]);
   assert.deepEqual(mergedDisappear.map(t => t.surface), ['どこか', 'に', '消えちゃった', 'んだけど']);
   assert.equal(mergedDisappear[2].lemma, '消える');
+
+  // Must NOT merge 感動詞 + そう (substring POS bug regression)
+  const mergedInterj = fn([
+    { surface: 'あ', lemma: 'あ', reading: 'ア', pos: '感動詞, 一般' },
+    { surface: 'そう', lemma: 'そう', reading: 'ソウ', pos: '副詞, 一般' },
+    { surface: 'いう', lemma: 'いう', reading: 'イウ', pos: '動詞, 一般' },
+    { surface: 'こと', lemma: 'こと', reading: 'コト', pos: '名詞, 普通名詞' }
+  ]);
+  assert.deepEqual(mergedInterj.map(t => t.surface), ['あ', 'そう', 'いう', 'こと']);
+
+  // OCR spacing normalization around ASCII digits/letters
+  const normStart = content.indexOf('_normalizeJapaneseOcrSpacing(text) {');
+  const normEnd = content.indexOf('_mergeMangaTokens(tokens) {', normStart);
+  const normFn = new Function('text', `const obj = { ${content.slice(normStart, normEnd)} }; return obj._normalizeJapaneseOcrSpacing(text);`);
+  assert.equal(normFn('100 円 で 買 う'), '100円で買う');
+  assert.equal(normFn('Hello World'), 'Hello World');
 });
