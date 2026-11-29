@@ -228,7 +228,7 @@
   .grammar-col-side {
     position: sticky;
     top: 0.75rem;
-    max-height: calc(100vh - 1.5rem);
+    max-height: calc(100vh - var(--chrome-top-height, 0px) - var(--content-padding-bottom, 0px) - 1.5rem);
     overflow-y: auto;
     scrollbar-gutter: stable;
     padding: 0 0.35rem 0.5rem 0;
@@ -2104,7 +2104,7 @@
   cursor: pointer;
   transition: transform var(--duration-fast) var(--spring-snappy),
               box-shadow var(--duration-fast) var(--spring-snappy),
-              border-color var(--duration-fast) var(--ease-out);
+              border-color var(--duration-fast) var(--spring-smooth);
 }
 
 .seen-list-item:hover {

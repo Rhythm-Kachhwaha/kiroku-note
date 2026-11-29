@@ -35,11 +35,19 @@ export class GrammarView {
     this.lastRoadmapScrollY = 0;
     this.activeBreakdownPoint = null;
     this.detailRequestSequence = 0;
+    this.syllabusRequestSequence = 0;
+    this.seenRequestSequence = 0;
+    this.breakdownRequestSequence = 0;
+    this.analyzeRequestSequence = 0;
     this.escListener = null;
     this.searchDebounce = null;
     this._levelListener = null;
     this._authListener = null;
     this._dataChangeListener = null;
+    this._cardsSyncedListener = null;
+    this._isHidden = false;
+    this._updatingMastery = false;
+    this._updatingBreakdownStatus = false;
   }
 
   updateLevelPillsInDom(level) {
@@ -72,41 +80,84 @@ export class GrammarView {
       if (e.detail?.level) {
         this.currentSyllabusLevel = e.detail.level;
         this.updateLevelPillsInDom(e.detail.level);
-        this.loadSyllabus({ level: this.currentSyllabusLevel });
-        this.loadRoadmap(true);
+        if (this.activeSegment === 'syllabus') {
+          this.loadSyllabus({ level: this.currentSyllabusLevel, search: this.currentSyllabusSearch });
+        }
+        if (this.activeSegment === 'roadmap') {
+          this.loadRoadmap(true);
+        } else {
+          this.roadmapFlowData = null;
+          this.roadmapHubsData = null;
+        }
       }
     };
     this._authListener = async () => {
+      this.roadmapFlowData = null;
+      this.roadmapHubsData = null;
+      this.activeGrammarPoint = null;
+      this.activeBreakdownPoint = null;
+      this.activeRoadmapKey = null;
+      if (this.isBreakdownOpen) {
+        this.closeFullBreakdown();
+      }
+      const placeholder = document.getElementById('detail-placeholder');
+      const content = document.getElementById('detail-content');
+      if (placeholder) placeholder.style.display = '';
+      if (content) content.style.display = 'none';
+
       const level = await getUniversalJlptLevel();
+      if (!this.container) return;
       if (level) {
         this.currentSyllabusLevel = level;
         this.updateLevelPillsInDom(level);
       }
-      this.loadSyllabus({ level: this.currentSyllabusLevel });
-      this.loadRoadmap(true);
+      if (this.activeSegment === 'roadmap') {
+        this.loadRoadmap(true);
+      } else if (this.activeSegment === 'syllabus') {
+        this.loadSyllabus({ level: this.currentSyllabusLevel, search: this.currentSyllabusSearch });
+      } else if (this.activeSegment === 'seen') {
+        this.loadSeenEncounters();
+      }
+    };
+    const refreshOnDataChange = () => {
+      if (this.activeSegment === 'roadmap') {
+        this.loadRoadmap(true);
+      } else {
+        this.roadmapFlowData = null;
+        this.roadmapHubsData = null;
+        if (this.activeSegment === 'syllabus') {
+          this.loadSyllabus({ level: this.currentSyllabusLevel, search: this.currentSyllabusSearch });
+        } else if (this.activeSegment === 'seen') {
+          this.loadSeenEncounters();
+        }
+      }
     };
     this._dataChangeListener = () => {
       if (this._suppressNextDataChange) {
         this._suppressNextDataChange = false;
         return;
       }
-      if (this.activeSegment === 'roadmap') {
-        this.loadRoadmap(true);
-      } else if (this.activeSegment === 'syllabus' || this.activeSegment === 'seen') {
-        this.loadSyllabus({ level: this.currentSyllabusLevel });
-      }
+      refreshOnDataChange();
+    };
+    this._cardsSyncedListener = () => {
+      refreshOnDataChange();
     };
     if (typeof window !== 'undefined') {
       window.addEventListener('kiroku:learner-level-changed', this._levelListener);
       window.addEventListener('kiroku:auth-changed', this._authListener);
       window.addEventListener('kiroku:data-changed', this._dataChangeListener);
+      window.addEventListener('kiroku:cards-synced', this._cardsSyncedListener);
     }
 
     if (typeof window !== 'undefined' && window.chrome?.storage?.local) {
       window.chrome.storage.local.get('grammar.currentSyllabusLevel').then((stored) => {
+        if (!this.container) return;
         if (stored && stored['grammar.currentSyllabusLevel'] && stored['grammar.currentSyllabusLevel'] !== this.currentSyllabusLevel) {
           this.currentSyllabusLevel = stored['grammar.currentSyllabusLevel'];
-          this.loadSyllabus({ level: this.currentSyllabusLevel });
+          this.updateLevelPillsInDom(this.currentSyllabusLevel);
+          if (this.activeSegment === 'syllabus') {
+            this.loadSyllabus({ level: this.currentSyllabusLevel, search: this.currentSyllabusSearch });
+          }
         }
       }).catch((err) => console.debug('[Grammar] Resolve stored level error:', err));
     }
@@ -566,7 +617,9 @@ export class GrammarView {
     if (btnPractice) {
       btnPractice.addEventListener('click', () => {
         if (!this.activeGrammarPoint || !this.activeGrammarPoint.pattern_key) return;
-        this.router.navigateToTab('study', { query: `pattern_key=${encodeURIComponent(this.activeGrammarPoint.pattern_key)}` });
+        if (this.router && typeof this.router.navigateToTab === 'function') {
+          this.router.navigateToTab('study', { query: `pattern_key=${encodeURIComponent(this.activeGrammarPoint.pattern_key)}` });
+        }
       });
     }
 
@@ -623,6 +676,7 @@ export class GrammarView {
 
     if (btnClear && inputSentence) {
       btnClear.addEventListener('click', () => {
+        this.analyzeRequestSequence++;
         inputSentence.value = '';
         this.analyzedSpans = [];
         const visualizerCard = document.getElementById('grammar-visualizer-card');
@@ -641,18 +695,21 @@ export class GrammarView {
           return;
         }
 
+        const reqSeq = ++this.analyzeRequestSequence;
         this.clearError();
         btnAnalyze.disabled = true;
         btnAnalyze.classList.add('is-loading');
 
         try {
           const result = await apiClient.analyzeGrammar(text);
+          if (reqSeq !== this.analyzeRequestSequence || !this.container) return;
           if (result && Array.isArray(result.points)) {
             this.renderAnalyzedSentence(text, result.points, result.tokens);
           } else {
             this.renderTokensFlow([text]);
           }
         } catch (err) {
+          if (reqSeq !== this.analyzeRequestSequence || !this.container) return;
           console.error('[Grammar] Analyze failed:', err);
           this.showError('Analysis failed: ' + (err.message || 'Network error'));
         } finally {
@@ -666,10 +723,7 @@ export class GrammarView {
     this.container.querySelectorAll('.btn-example-chip').forEach((btn) => {
       btn.addEventListener('click', () => {
         if (inputSentence) {
-          inputSentence.value = btn.dataset.example;
-          if (charCounter) {
-            charCounter.textContent = `${inputSentence.value.length} chars`;
-          }
+          inputSentence.value = btn.dataset.example || '';
           btnAnalyze?.click();
         }
       });
@@ -679,14 +733,20 @@ export class GrammarView {
     const masteryPills = this.container.querySelectorAll('#mastery-status-group .mastery-pill');
     masteryPills.forEach((pill) => {
       pill.addEventListener('click', async () => {
-        if (!this.activeGrammarPoint || !this.activeGrammarPoint.pattern_key) {
+        if (this._updatingMastery || !this.activeGrammarPoint || !this.activeGrammarPoint.pattern_key) {
           return;
         }
 
+        const targetPoint = this.activeGrammarPoint;
+        const targetKey = targetPoint.pattern_key;
         const newStatus = pill.dataset.status;
+        this._updatingMastery = true;
+        masteryPills.forEach((p) => { p.disabled = true; });
         try {
-          await apiClient.updateGrammarPoint(this.activeGrammarPoint.pattern_key, { status: newStatus });
-          this.activeGrammarPoint.status = newStatus;
+          this._suppressNextDataChange = true;
+          await apiClient.updateGrammarPoint(targetKey, { status: newStatus });
+          if (!this.container || this.activeGrammarPoint !== targetPoint) return;
+          targetPoint.status = newStatus;
 
           const tag = document.getElementById('point-status-tag');
           if (tag) {
@@ -695,12 +755,16 @@ export class GrammarView {
           }
 
           masteryPills.forEach((p) => p.classList.toggle('is-active', p.dataset.status === newStatus));
-          this.updateSyllabusItemStatus(this.activeGrammarPoint.pattern_key, newStatus);
-          this.updateRoadmapChipStatus(this.activeGrammarPoint.pattern_key, newStatus);
+          this.updateSyllabusItemStatus(targetKey, newStatus);
+          this.updateRoadmapChipStatus(targetKey, newStatus);
           this.loadInitialGrammarStats();
         } catch (err) {
+          this._suppressNextDataChange = false;
           console.error('[Grammar] Update mastery failed:', err);
           this.showError('Failed to update status: ' + (err.message || 'Network error'));
+        } finally {
+          this._updatingMastery = false;
+          masteryPills.forEach((p) => { p.disabled = false; });
         }
       });
     });
@@ -749,8 +813,8 @@ export class GrammarView {
     const practiceBtn = this.container.querySelector('#btn-breakdown-practice');
     if (practiceBtn) {
       practiceBtn.addEventListener('click', () => {
-        if (this.activeBreakdownPoint?.pattern_key && this.router && typeof this.router.navigate === 'function') {
-          this.router.navigate(`study?grammar=${encodeURIComponent(this.activeBreakdownPoint.pattern_key)}`);
+        if (this.activeBreakdownPoint?.pattern_key && this.router && typeof this.router.navigateToTab === 'function') {
+          this.router.navigateToTab('study', { query: `pattern_key=${encodeURIComponent(this.activeBreakdownPoint.pattern_key)}` });
         }
       });
     }
@@ -918,8 +982,11 @@ export class GrammarView {
     const summaryEl = document.getElementById('seen-count-summary');
     if (!listEl) return;
 
+    const reqSeq = ++this.seenRequestSequence;
+
     try {
       const data = await apiClient.getGrammarSyllabus({ level: '' });
+      if (reqSeq !== this.seenRequestSequence || !this.container) return;
       const points = Array.isArray(data) ? data : (data.points || data.items || []);
       const seenPoints = points
         .filter((p) => (p.seen_count || 0) > 0)
@@ -946,13 +1013,21 @@ export class GrammarView {
       `).join('');
 
       listEl.querySelectorAll('.seen-list-item').forEach((item) => {
-        item.addEventListener('click', () => {
+        const activate = () => {
           const key = item.dataset.key;
           const target = seenPoints.find((p) => p.pattern_key === key);
           if (target) this.displayGrammarDetail(target);
+        };
+        item.addEventListener('click', activate);
+        item.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            activate();
+          }
         });
       });
     } catch (err) {
+      if (reqSeq !== this.seenRequestSequence || !this.container) return;
       listEl.innerHTML = `<div class="text-sm text-red py-4 text-center">Failed to load card encounters: ${escapeHtml(err.message)}</div>`;
     }
   }
@@ -1107,6 +1182,13 @@ export class GrammarView {
   async displayGrammarDetail(point) {
     const requestSequence = ++this.detailRequestSequence;
     this.activeGrammarPoint = point;
+
+    const colSide = document.getElementById('grammar-col-side');
+    const layoutGrid = document.getElementById('grammar-layout-grid');
+    if (colSide && this.activeSegment !== 'roadmap') {
+      colSide.style.display = '';
+      if (layoutGrid) layoutGrid.classList.remove('is-single-column');
+    }
 
     const placeholder = document.getElementById('detail-placeholder');
     const content = document.getElementById('detail-content');
@@ -1473,6 +1555,7 @@ export class GrammarView {
     const countLabel = document.getElementById('syllabus-count-label');
     if (!listContainer) return;
 
+    const reqSeq = ++this.syllabusRequestSequence;
     listContainer.innerHTML = `<div class="syllabus-empty-state text-sm text-muted py-6 text-center">Loading syllabus points...</div>`;
 
     try {
@@ -1490,6 +1573,8 @@ export class GrammarView {
         points = result?.points || [];
         total = result?.total || points.length;
       }
+
+      if (reqSeq !== this.syllabusRequestSequence || !this.container) return;
 
       if (countLabel) {
         countLabel.textContent = this.onlySeenInCards
@@ -1520,7 +1605,7 @@ export class GrammarView {
       `).join('');
 
       listContainer.querySelectorAll('.syllabus-item').forEach((item) => {
-        item.addEventListener('click', () => {
+        const activate = () => {
           listContainer.querySelectorAll('.syllabus-item').forEach((i) => i.classList.remove('is-selected'));
           item.classList.add('is-selected');
 
@@ -1529,11 +1614,18 @@ export class GrammarView {
           if (found) {
             this.displayGrammarDetail(found);
           }
+        };
+        item.addEventListener('click', activate);
+        item.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            activate();
+          }
         });
       });
 
       // If in syllabus segment and no point is active, auto-select first item
-      if (points.length > 0 && !this.activeGrammarPoint) {
+      if (points.length > 0 && !this.activeGrammarPoint && this.activeSegment === 'syllabus') {
         const firstItem = listContainer.querySelector('.syllabus-item');
         if (firstItem) {
           firstItem.classList.add('is-selected');
@@ -1541,6 +1633,7 @@ export class GrammarView {
         }
       }
     } catch (err) {
+      if (reqSeq !== this.syllabusRequestSequence || !this.container) return;
       console.error('[Grammar] Load syllabus failed:', err);
       listContainer.innerHTML = `<div class="syllabus-empty-state text-sm text-error py-6 text-center">Failed to load syllabus points.</div>`;
       this.showError('Syllabus error: ' + (err.message || 'Network error'));
@@ -1573,7 +1666,7 @@ export class GrammarView {
     const listContainer = document.getElementById('syllabus-list');
     if (!listContainer) return;
 
-    const item = listContainer.querySelector(`[data-key="${patternKey}"]`);
+    const item = listContainer.querySelector(`[data-key="${cssEscape(patternKey)}"]`);
     if (item) {
       const pill = item.querySelector('.syllabus-status-pill');
       if (pill) {
@@ -1791,8 +1884,9 @@ export class GrammarView {
   }
 
   async cycleChipStatus(chipEl, pt) {
-    if (!chipEl || !pt) return;
+    if (!chipEl || !pt || chipEl.dataset.updating === '1') return;
     const key = pt.pattern_key;
+    chipEl.dataset.updating = '1';
 
     let currentStatus = 'new';
     if (chipEl.classList.contains('is-mastered') || pt.pipeline_status === 'mastered') {
@@ -1823,6 +1917,7 @@ export class GrammarView {
     try {
       this._suppressNextDataChange = true;
       await apiClient.updateGrammarPoint(key, { status: nextStatus });
+      if (!this.container) return;
       if (this.activeGrammarPoint && this.activeGrammarPoint.pattern_key === key) {
         this.activeGrammarPoint.status = nextStatus;
         const statusTag = document.getElementById('point-status-tag');
@@ -1834,6 +1929,7 @@ export class GrammarView {
         masteryPills.forEach((p) => p.classList.toggle('is-active', p.dataset.status === nextStatus));
       }
     } catch (err) {
+      this._suppressNextDataChange = false;
       console.error('[Grammar] cycleChipStatus network error:', err);
       chipEl.className = prevClass;
       if (metaEl) metaEl.textContent = prevMeta;
@@ -1844,6 +1940,8 @@ export class GrammarView {
       setTimeout(() => chipEl.classList.remove('is-save-failed'), 1200);
 
       this.showError(`Failed to update '${key}': ${err.message || 'Network error'}`);
+    } finally {
+      delete chipEl.dataset.updating;
     }
   }
 
@@ -1908,7 +2006,7 @@ export class GrammarView {
     }
     const gid = stageCard.dataset.groupId;
     if (gid) {
-      const railItem = this.container?.querySelector(`.roadmap-rail-item[data-group-id="${gid}"]`);
+      const railItem = this.container?.querySelector(`.roadmap-rail-item[data-group-id="${cssEscape(gid)}"]`);
       if (railItem) {
         const railCount = railItem.querySelector('.roadmap-rail-count');
         const railFill = railItem.querySelector('.roadmap-rail-progress-fill');
@@ -1950,7 +2048,7 @@ export class GrammarView {
 
   updateRoadmapChipStatus(patternKey, newStatus) {
     if (!this.container) return;
-    const chips = this.container.querySelectorAll(`.roadmap-point-chip[data-pattern-key="${patternKey}"]`);
+    const chips = this.container.querySelectorAll(`.roadmap-point-chip[data-pattern-key="${cssEscape(patternKey)}"]`);
     chips.forEach((chip) => {
       let matchedPt = null;
       const groups = (this.roadmapFlowData?.chapters || []).concat(this.roadmapHubsData?.hubs || []);
@@ -1999,7 +2097,7 @@ export class GrammarView {
         this.activeRoadmapGroupId = nextEntry.gid;
         this.renderRoadmap();
       }
-      const chipEl = this.container.querySelector(`.roadmap-point-chip[data-pattern-key="${nextEntry.pt.pattern_key}"]`);
+      const chipEl = this.container.querySelector(`.roadmap-point-chip[data-pattern-key="${cssEscape(nextEntry.pt.pattern_key)}"]`);
       if (chipEl) {
         chipEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }
@@ -2008,18 +2106,21 @@ export class GrammarView {
   }
 
   async openFullBreakdown(patternKey, initialPt = null) {
-    const layoutGrid = this.container.querySelector('.grammar-layout-grid');
-    const topControls = this.container.querySelector('.grammar-top-controls');
-    const breakdownView = this.container.querySelector('#grammar-full-breakdown-view');
+    const layoutGrid = this.container?.querySelector('.grammar-layout-grid');
+    const topControls = this.container?.querySelector('.grammar-top-controls');
+    const breakdownView = this.container?.querySelector('#grammar-full-breakdown-view');
     if (!breakdownView) return;
 
+    const reqSeq = ++this.breakdownRequestSequence;
     this.lastRoadmapScrollY = window.scrollY || document.documentElement.scrollTop;
     this.isBreakdownOpen = true;
 
     if (layoutGrid) layoutGrid.style.display = 'none';
     if (topControls) topControls.style.display = 'none';
     breakdownView.style.display = 'block';
-    window.scrollTo({ top: 0, behavior: 'instant' });
+    if (typeof window.scrollTo === 'function') {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
 
     const titleEl = breakdownView.querySelector('#breakdown-pattern-title');
     const meaningEl = breakdownView.querySelector('#breakdown-pattern-meaning');
@@ -2039,25 +2140,28 @@ export class GrammarView {
 
     try {
       const cardData = await apiClient.getGrammarPointCard(patternKey);
+      if (reqSeq !== this.breakdownRequestSequence || !this.isBreakdownOpen || !this.container) return;
       this.renderBreakdownContent(cardData || initialPt || { pattern_key: patternKey });
     } catch (err) {
+      if (reqSeq !== this.breakdownRequestSequence || !this.isBreakdownOpen || !this.container) return;
       console.error('[Grammar] Load point mastery card error:', err);
       this.renderBreakdownContent(initialPt || { pattern_key: patternKey });
     }
   }
 
   closeFullBreakdown() {
-    const layoutGrid = this.container.querySelector('.grammar-layout-grid');
-    const topControls = this.container.querySelector('.grammar-top-controls');
-    const breakdownView = this.container.querySelector('#grammar-full-breakdown-view');
+    this.breakdownRequestSequence++;
+    const layoutGrid = this.container?.querySelector('.grammar-layout-grid');
+    const topControls = this.container?.querySelector('.grammar-top-controls');
+    const breakdownView = this.container?.querySelector('#grammar-full-breakdown-view');
     if (!breakdownView) return;
 
     breakdownView.style.display = 'none';
-    if (layoutGrid) layoutGrid.style.display = 'grid';
-    if (topControls) topControls.style.display = 'block';
+    if (layoutGrid) layoutGrid.style.display = '';
+    if (topControls) topControls.style.display = '';
     this.isBreakdownOpen = false;
 
-    if (typeof this.lastRoadmapScrollY === 'number') {
+    if (typeof this.lastRoadmapScrollY === 'number' && typeof window.scrollTo === 'function') {
       window.scrollTo({ top: this.lastRoadmapScrollY, behavior: 'instant' });
     }
   }
@@ -2083,17 +2187,35 @@ export class GrammarView {
   }
 
   async handleBreakdownStatusUpdate(newStatus) {
-    if (!this.activeBreakdownPoint?.pattern_key) return;
-    const key = this.activeBreakdownPoint.pattern_key;
+    if (this._updatingBreakdownStatus || !this.activeBreakdownPoint?.pattern_key) return;
+    const targetPoint = this.activeBreakdownPoint;
+    const key = targetPoint.pattern_key;
+    const prevStatus = targetPoint.status || 'new';
+    this._updatingBreakdownStatus = true;
+
+    const reviseBtn = this.container?.querySelector('#btn-breakdown-revise');
+    const masteredBtn = this.container?.querySelector('#btn-breakdown-mastered');
+    if (reviseBtn) reviseBtn.disabled = true;
+    if (masteredBtn) masteredBtn.disabled = true;
+
     try {
       this.updateBreakdownStatusUi(newStatus);
       this._suppressNextDataChange = true;
       await apiClient.updateGrammarPoint(key, { status: newStatus });
-      this.activeBreakdownPoint.status = newStatus;
+      if (!this.container || this.activeBreakdownPoint !== targetPoint) return;
+      targetPoint.status = newStatus;
       this.updateRoadmapChipStatus(key, newStatus);
     } catch (err) {
+      this._suppressNextDataChange = false;
+      if (this.container && this.activeBreakdownPoint === targetPoint) {
+        this.updateBreakdownStatusUi(prevStatus);
+      }
       console.error('[Grammar] Breakdown status update error:', err);
       this.showError(`Failed to update status: ${err.message || 'Network error'}`);
+    } finally {
+      this._updatingBreakdownStatus = false;
+      if (reviseBtn) reviseBtn.disabled = false;
+      if (masteredBtn) masteredBtn.disabled = false;
     }
   }
 
@@ -2281,6 +2403,7 @@ export class GrammarView {
   }
 
   onHide() {
+    this._isHidden = true;
     if (this.escListener) {
       window.removeEventListener('keydown', this.escListener);
       this.escListener = null;
@@ -2294,6 +2417,9 @@ export class GrammarView {
     if (this._dataChangeListener && typeof window !== 'undefined') {
       window.removeEventListener('kiroku:data-changed', this._dataChangeListener);
     }
+    if (this._cardsSyncedListener && typeof window !== 'undefined') {
+      window.removeEventListener('kiroku:cards-synced', this._cardsSyncedListener);
+    }
     if (this.searchDebounce) {
       clearTimeout(this.searchDebounce);
       this.searchDebounce = null;
@@ -2301,6 +2427,8 @@ export class GrammarView {
   }
 
   onShow() {
+    const wasHidden = this._isHidden;
+    this._isHidden = false;
     if (!this.escListener) {
       this.escListener = (e) => {
         if (e.key === 'Escape' && this.isBreakdownOpen) {
@@ -2310,30 +2438,76 @@ export class GrammarView {
       window.addEventListener('keydown', this.escListener);
     }
     if (this._levelListener && typeof window !== 'undefined') {
+      window.removeEventListener('kiroku:learner-level-changed', this._levelListener);
       window.addEventListener('kiroku:learner-level-changed', this._levelListener);
     }
     if (this._authListener && typeof window !== 'undefined') {
+      window.removeEventListener('kiroku:auth-changed', this._authListener);
       window.addEventListener('kiroku:auth-changed', this._authListener);
     }
     if (this._dataChangeListener && typeof window !== 'undefined') {
+      window.removeEventListener('kiroku:data-changed', this._dataChangeListener);
       window.addEventListener('kiroku:data-changed', this._dataChangeListener);
+    }
+    if (this._cardsSyncedListener && typeof window !== 'undefined') {
+      window.removeEventListener('kiroku:cards-synced', this._cardsSyncedListener);
+      window.addEventListener('kiroku:cards-synced', this._cardsSyncedListener);
+    }
+
+    if (wasHidden) {
+      getUniversalJlptLevel().then((level) => {
+        if (!this.container || this._isHidden) return;
+        if (level && level !== this.currentSyllabusLevel) {
+          this.currentSyllabusLevel = level;
+          this.updateLevelPillsInDom(level);
+          if (this.activeSegment === 'syllabus') {
+            this.loadSyllabus({ level: this.currentSyllabusLevel, search: this.currentSyllabusSearch });
+          } else if (this.activeSegment === 'roadmap') {
+            this.loadRoadmap(true);
+          }
+        }
+      }).catch((err) => console.debug('[Grammar] onShow level sync error:', err));
+
+      if (this.activeSegment === 'seen') {
+        this.loadSeenEncounters();
+      }
     }
   }
 
   unmount() {
     this.onHide();
+    this.detailRequestSequence++;
+    this.syllabusRequestSequence++;
+    this.seenRequestSequence++;
+    this.breakdownRequestSequence++;
+    this.analyzeRequestSequence++;
+    this.analyzedTokens = [];
     this.analyzedSpans = [];
+    this.roadmapFlowData = null;
+    this.roadmapHubsData = null;
+    this.activeGrammarPoint = null;
+    this.activeBreakdownPoint = null;
     this.isBreakdownOpen = false;
     this._levelListener = null;
     this._authListener = null;
     this._dataChangeListener = null;
+    this._cardsSyncedListener = null;
     if (this.container) {
       this.container.innerHTML = '';
+      this.container = null;
     }
   }
 }
 
 const TOKENS_DIAGNOSTIC_KEY = 'grammar.tokensDiagnosticOpen';
+
+function cssEscape(value) {
+  const str = String(value ?? '');
+  if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
+    return CSS.escape(str);
+  }
+  return str.replace(/["\\]/g, '\\$&');
+}
 
 function readSessionFlag(key) {
   try {
