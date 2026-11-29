@@ -142,3 +142,57 @@ test('manga_viewer: manga.js supports 2-page spread prebaked OCR coordinate synt
   assert.ok(content.includes('rightBubbles'), 'must resolve right page bubbles');
   assert.ok(content.includes('leftBubbles'), 'must resolve left page bubbles');
 });
+
+test('manga_viewer: inspector readability, Furigana label, ruby alignment, and tokenizer merging', () => {
+  const content = fs.readFileSync(mangaJsPath, 'utf8');
+  const css = fs.readFileSync(mangaCssPath, 'utf8');
+
+  // UI cleanup: Furigana text instead of kanji, no Edit button, no Tap word to lookup hint
+  assert.ok(content.includes('<span>Furigana</span>'), 'must label furigana toggle as Furigana');
+  assert.equal(content.includes('振仮名'), false, 'must not use kanji for furigana toggle');
+  assert.equal(content.includes('Tap word to lookup'), false, 'must remove Tap word to lookup hint');
+  assert.equal(content.includes('id="btn-edit-sentence"'), false, 'must remove Edit sentence button');
+
+  // CSS readability & ruby alignment
+  assert.ok(css.includes('display: ruby-text;'), 'ruby rt must use ruby-text so kanji stays on baseline');
+  assert.ok(css.includes('.manga-mine-btn.is-mined:disabled'), 'mined save button must keep full opacity and high contrast');
+  assert.ok(css.includes('.manga-sidebar-cream-card .text-muted') && css.includes('!important'), 'cream card text-muted must override global !important');
+
+  // Tokenizer merging behavior
+  const mergeStart = content.indexOf('_mergeMangaTokens(tokens) {');
+  const mergeEnd = content.indexOf('async processRecognizedSentence', mergeStart);
+  assert.ok(mergeStart !== -1 && mergeEnd !== -1, 'must find _mergeMangaTokens method');
+  const mergeBody = content.slice(mergeStart, mergeEnd);
+  const fn = new Function('tokens', `const obj = { ${mergeBody} }; return obj._mergeMangaTokens(tokens);`);
+
+  const mergedSleep = fn([
+    { surface: 'まだ', lemma: 'まだ', reading: 'マダ', pos: '副詞' },
+    { surface: '寝', lemma: '寝る', reading: 'ネ', pos: '動詞' },
+    { surface: 'てる', lemma: 'てる', reading: 'テル', pos: '助動詞' }
+  ]);
+  assert.deepEqual(mergedSleep.map(t => t.surface), ['まだ', '寝てる']);
+  assert.equal(mergedSleep[1].lemma, '寝る');
+
+  const mergedDrink = fn([
+    { surface: 'まだ', lemma: 'まだ', reading: 'マダ', pos: '副詞' },
+    { surface: '飲む', lemma: '飲む', reading: 'ノム', pos: '動詞' },
+    { surface: 'ん', lemma: 'ん', reading: 'ン', pos: '助詞' },
+    { surface: 'か', lemma: 'か', reading: 'カ', pos: '助詞' },
+    { surface: 'い', lemma: 'い', reading: 'イ', pos: '助詞' }
+  ]);
+  assert.deepEqual(mergedDrink.map(t => t.surface), ['まだ', '飲む', 'んかい']);
+
+  const mergedDisappear = fn([
+    { surface: 'どこ', lemma: 'どこ', reading: 'ドコ', pos: '代名詞' },
+    { surface: 'か', lemma: 'か', reading: 'カ', pos: '助詞' },
+    { surface: 'に', lemma: 'に', reading: 'ニ', pos: '助詞' },
+    { surface: '消え', lemma: '消える', reading: 'キエ', pos: '動詞' },
+    { surface: 'ちゃっ', lemma: 'ちゃう', reading: 'チャッ', pos: '助動詞' },
+    { surface: 'た', lemma: 'た', reading: 'タ', pos: '助動詞' },
+    { surface: 'ん', lemma: 'ん', reading: 'ン', pos: '助詞' },
+    { surface: 'だ', lemma: 'だ', reading: 'ダ', pos: '助動詞' },
+    { surface: 'けど', lemma: 'けど', reading: 'ケド', pos: '助詞' }
+  ]);
+  assert.deepEqual(mergedDisappear.map(t => t.surface), ['どこか', 'に', '消えちゃった', 'んだけど']);
+  assert.equal(mergedDisappear[2].lemma, '消える');
+});

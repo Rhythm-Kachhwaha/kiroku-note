@@ -746,7 +746,11 @@ body.manga-fullscreen-active #view-container {
 }
 
 .manga-sidebar-cream-card .text-muted {
-  color: rgba(0, 0, 0, 0.65);
+  color: rgba(20, 19, 17, 0.72) !important;
+}
+
+.manga-sidebar-cream-card .text-gold {
+  color: var(--vermilion-active);
 }
 
 .manga-sidebar-cream-card .manga-definition-row,
@@ -1209,7 +1213,7 @@ body.manga-fullscreen-active #view-container {
 
 .manga-sentence-words-flow {
   font-size: 1.05rem;
-  line-height: 1.7;
+  line-height: 2.1;
   color: var(--architectural-cream);
   word-break: break-word;
   min-height: 2.2rem;
@@ -1506,10 +1510,17 @@ body.manga-fullscreen-active #view-container {
   gap: 0.45rem;
 }
 
-.manga-mine-btn.is-mined {
-  background: var(--ink-surface);
-  border-color: var(--gold);
-  color: var(--gold);
+.manga-mine-btn.is-mined,
+.manga-mine-btn.is-mined:disabled {
+  opacity: 1;
+  background-color: var(--ink-black);
+  border-color: var(--jade);
+  color: var(--jade);
+  cursor: default;
+}
+
+.manga-mine-btn.is-mined svg {
+  display: none;
 }
 
 /* Definitions List */
@@ -2138,15 +2149,24 @@ body.manga-fullscreen-active #view-container {
   align-items: center;
 }
 
+.manga-ruby {
+  display: ruby;
+  ruby-position: over;
+}
+
 .manga-ruby-rt {
   font-size: 0.62em;
-  color: var(--text-muted);
+  color: var(--paper-muted);
   user-select: none;
   line-height: 1;
-  display: block;
+  display: ruby-text;
   font-family: var(--font-japanese);
   font-weight: normal;
   text-align: center;
+}
+
+.manga-clickable-word.is-active .manga-ruby-rt {
+  color: var(--warm-paper);
 }
 
 .manga-sentence-words-flow.hide-furigana .manga-ruby-rt,
