@@ -84,7 +84,63 @@ export class AnimeView {
     this.syncProgressText = '';
     this._isSilentSync = false;
     this._syncHideTimer = null;
+    this._syncIdleTimer = null;
     this._autoSyncTimer = null;
+    this._retryTimer = null;
+    this._activePopoverCleanup = null;
+    this._activeConfirmCleanup = null;
+    this._inFlightInspectors = new Map();
+    this._inFlightPrimers = new Map();
+    this._activePrimerHash = null;
+    this._delegatedKeyHandler = null;
+  }
+
+  _setBoundedCache(cacheMap, key, value, maxSize = 30) {
+    if (!cacheMap || !key) return;
+    if (cacheMap.has(key)) {
+      cacheMap.delete(key);
+    } else if (cacheMap.size >= maxSize) {
+      const oldestKey = cacheMap.keys().next().value;
+      if (oldestKey !== undefined) cacheMap.delete(oldestKey);
+    }
+    cacheMap.set(key, value);
+  }
+
+  _safeStorageSet(key, value) {
+    if (typeof localStorage === 'undefined' || !key) return;
+    try {
+      localStorage.setItem(key, value);
+    } catch (err) {
+      if (err && (err.name === 'QuotaExceededError' || err.code === 22)) {
+        try {
+          const evictable = [];
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k && (k.startsWith('kiroku:anime-insp:') || k.startsWith('kiroku:anime-cards:'))) {
+              evictable.push(k);
+            }
+          }
+          for (const k of evictable.slice(0, Math.max(4, Math.ceil(evictable.length / 2)))) {
+            localStorage.removeItem(k);
+          }
+          localStorage.setItem(key, value);
+        } catch (_) {}
+      }
+    }
+  }
+
+  _openExternalUrl(url) {
+    if (!url || typeof url !== 'string' || !/^https?:\/\//i.test(url.trim())) return false;
+    const cleanUrl = url.trim();
+    if (typeof window !== 'undefined' && window.desktopAPI?.openExternal) {
+      window.desktopAPI.openExternal(cleanUrl);
+      return true;
+    }
+    if (typeof window !== 'undefined' && typeof window.open === 'function') {
+      window.open(cleanUrl, '_blank', 'noopener,noreferrer');
+      return true;
+    }
+    return false;
   }
 
   getSeriesTitle(item, lang = this.titleLang) {
@@ -120,6 +176,15 @@ export class AnimeView {
         }
         if (!existing.poster_url && ep.poster_url) existing.poster_url = ep.poster_url;
         if (!existing.title && ep.title) existing.title = ep.title;
+        if (!existing.source_url && ep.source_url) existing.source_url = ep.source_url;
+        if (!existing.url && ep.url) existing.url = ep.url;
+        if (!existing.watch_url && ep.watch_url) existing.watch_url = ep.watch_url;
+        if (!existing.page_url && ep.page_url) existing.page_url = ep.page_url;
+        const incomingTs = Number(ep.last_watched_at || 0);
+        if (incomingTs > Number(existing.last_watched_at || 0)) {
+          existing.last_watched_at = incomingTs;
+        }
+        if (!existing.ts && ep.ts) existing.ts = ep.ts;
       }
     }
     curEps.sort((a, b) => (Number(a.episode_number || 0) - Number(b.episode_number || 0)));
@@ -201,6 +266,11 @@ export class AnimeView {
       } else {
         // Reconcile and preserve metadata
         if (!found.poster_url && item.poster_url) found.poster_url = item.poster_url;
+        if (!found.source_url && item.source_url) found.source_url = item.source_url;
+        const itemWatchedAt = Number(item.last_watched_at || 0);
+        if (itemWatchedAt > Number(found.last_watched_at || 0)) {
+          found.last_watched_at = itemWatchedAt;
+        }
         if (!found.synopsis && item.synopsis) found.synopsis = item.synopsis;
         if (item.synopsis && found.synopsis && item.synopsis.length > found.synopsis.length) {
           found.synopsis = item.synopsis;
@@ -295,6 +365,10 @@ export class AnimeView {
   }
 
   async fetchWatchHistory() {
+    if (this._retryTimer) {
+      clearTimeout(this._retryTimer);
+      this._retryTimer = null;
+    }
     this.isLoading = true;
     if (!this.seriesList || this.seriesList.length === 0) {
       this.loadState = 'loading';
@@ -304,11 +378,7 @@ export class AnimeView {
       this.seriesList = this.deduplicateSeriesList(Array.isArray(data) ? data : []);
       this.loadState = this.seriesList.length > 0 ? 'success' : 'empty';
       this.loadErrorMessage = '';
-      try {
-        if (typeof localStorage !== 'undefined') {
-          localStorage.setItem('kiroku_anime_series_cache', JSON.stringify(this.seriesList));
-        }
-      } catch (_) {}
+      this._safeStorageSet('kiroku_anime_series_cache', JSON.stringify(this.seriesList));
       try {
         const sess = await this.apiClient.request('/api/link/sessions');
         this.recentSessions = Array.isArray(sess) ? sess : [];
@@ -331,10 +401,10 @@ export class AnimeView {
       } else if (status === 502 || status === 504 || status === 0) {
         this.loadState = 'waking_up';
         this.loadErrorMessage = 'Loading Anime Library...';
-        if (!this._retryTimer) {
+        if (!this._retryTimer && this.container) {
           this._retryTimer = setTimeout(() => {
             this._retryTimer = null;
-            this.fetchWatchHistory();
+            if (this.container) this.fetchWatchHistory();
           }, 4500);
         }
       } else {
@@ -343,7 +413,7 @@ export class AnimeView {
       }
     } finally {
       this.isLoading = false;
-      if (this.selectedSeries) {
+      if (!this.container || this.selectedSeries) {
         // Do not clobber the active Series Detail / Episode Inspector DOM on background refresh
         return;
       }
@@ -741,13 +811,23 @@ export class AnimeView {
   }
 
   async openSeriesDetail(seriesObj, sourceRect = null) {
+    if (!seriesObj) return;
+    const targetSeriesName = seriesObj.series;
     this.selectedSeries = seriesObj;
     this.seriesDetailTab = 'episodes';
     this.selectedEpisodePrimer = null;
     this.seriesCards = [];
+    this.expandedEpisodeHash = null;
+    this.loadingInspectorHash = null;
+    this.wordsExpanded = false;
+    this.primerLoading = false;
+    this.primerStatusText = '';
+    this.primerError = '';
+    this.primerQuizState = {};
+    this._activePrimerHash = null;
 
     // Hydrate cached series cards & episode inspector for instant render
-    const cardsCacheKey = `kiroku:anime-cards:${seriesObj.series}`;
+    const cardsCacheKey = `kiroku:anime-cards:${targetSeriesName}`;
     if (typeof localStorage !== 'undefined') {
       try {
         const cachedCards = localStorage.getItem(cardsCacheKey);
@@ -763,13 +843,13 @@ export class AnimeView {
 
     // Fetch mined cards for this series
     try {
-      const freshCards = await this.apiClient.getSeriesCards(seriesObj.series);
+      const freshCards = await this.apiClient.getSeriesCards(targetSeriesName);
+      if (!this.selectedSeries || this.selectedSeries.series !== targetSeriesName) return;
       this.seriesCards = Array.isArray(freshCards) ? freshCards : [];
-      if (typeof localStorage !== 'undefined') {
-        try { localStorage.setItem(cardsCacheKey, JSON.stringify(this.seriesCards)); } catch (_) {}
-      }
+      this._safeStorageSet(cardsCacheKey, JSON.stringify(this.seriesCards));
       this._refreshContinueWatchingButton();
     } catch (e) {
+      if (!this.selectedSeries || this.selectedSeries.series !== targetSeriesName) return;
       console.warn('[AnimeView] Failed to load cards for series:', e);
       if (!Array.isArray(this.seriesCards)) this.seriesCards = [];
     }
@@ -792,27 +872,27 @@ export class AnimeView {
           if (cachedInsp) {
             const parsedInsp = JSON.parse(cachedInsp);
             if (parsedInsp) {
-              this.episodeInspectorCache.set(targetEp.hash, parsedInsp);
+              this._setBoundedCache(this.episodeInspectorCache, targetEp.hash, parsedInsp, 30);
               hadCachedInsp = true;
             }
           }
         } catch (_) {}
       }
       try {
-        this.selectedEpisodePrimer = await this.apiClient.getEpisodePrimer(targetEp.hash);
+        const primer = await this.apiClient.getEpisodePrimer(targetEp.hash);
+        if (!this.selectedSeries || this.selectedSeries.series !== targetSeriesName) return;
+        this.selectedEpisodePrimer = primer;
       } catch (e) {
-        // primer optional fallback
+        if (!this.selectedSeries || this.selectedSeries.series !== targetSeriesName) return;
       }
       if (!this.episodeInspectorCache.has(targetEp.hash) || hadCachedInsp) {
         if (!this._inFlightInspectors) this._inFlightInspectors = new Map();
         const fetchPromise = this.apiClient.getEpisodeInspector(targetEp.hash, lvl).then(data => {
           this._inFlightInspectors.delete(targetEp.hash);
           if (data) {
-            this.episodeInspectorCache.set(targetEp.hash, data);
-            if (typeof localStorage !== 'undefined') {
-              try { localStorage.setItem(inspCacheKey, JSON.stringify(data)); } catch (_) {}
-            }
-            if (this.expandedEpisodeHash === targetEp.hash && this.container) {
+            this._setBoundedCache(this.episodeInspectorCache, targetEp.hash, data, 30);
+            this._safeStorageSet(inspCacheKey, JSON.stringify(data));
+            if (this.expandedEpisodeHash === targetEp.hash && this.selectedSeries?.series === targetSeriesName && this.container) {
               const epGroup = this.container.querySelector(`.anime-episode-row[data-hash="${targetEp.hash}"]`)?.closest('.anime-episode-group');
               if (epGroup) {
                 const currentDrawer = epGroup.querySelector('.anime-inline-inspector');
@@ -831,6 +911,7 @@ export class AnimeView {
       }
     }
 
+    if (!this.selectedSeries || this.selectedSeries.series !== targetSeriesName) return;
     this._updateDetailSubtabContent();
   }
 
@@ -843,22 +924,39 @@ export class AnimeView {
       const tb = Number(b?.last_watched_at || 0) || (b?.ts ? Date.parse(b.ts) || 0 : 0);
       return tb - ta;
     });
+    let bestEpUrl = '';
+    let bestEpTs = -1;
     for (const ep of eps) {
       const cand = ep?.source_url || ep?.url || ep?.watch_url || ep?.page_url || '';
-      if (isHttpUrl(cand)) return cand.trim();
+      if (isHttpUrl(cand)) {
+        bestEpUrl = cand.trim();
+        bestEpTs = Number(ep?.last_watched_at || 0) || (ep?.ts ? Date.parse(ep.ts) || 0 : 0);
+        break;
+      }
     }
-    if (isHttpUrl(seriesObj.source_url)) {
-      return seriesObj.source_url.trim();
-    }
+
+    let bestSessUrl = '';
+    let bestSessTs = -1;
     const targetSeriesName = (seriesObj.series || '').trim().toLowerCase();
     if (targetSeriesName && Array.isArray(this.recentSessions)) {
       for (const sess of this.recentSessions) {
         if ((sess?.series || '').trim().toLowerCase() === targetSeriesName) {
           const cand = sess?.source_url || sess?.url || sess?.page_url || '';
-          if (isHttpUrl(cand)) return cand.trim();
+          const sTs = Number(sess?.last_watched_at || 0) || (sess?.ts ? Date.parse(sess.ts) || 0 : 0);
+          if (isHttpUrl(cand) && sTs >= bestSessTs) {
+            bestSessUrl = cand.trim();
+            bestSessTs = sTs;
+          }
         }
       }
     }
+
+    if (bestSessUrl && bestSessTs > bestEpTs) return bestSessUrl;
+    if (bestEpUrl) return bestEpUrl;
+    if (isHttpUrl(seriesObj.source_url)) {
+      return seriesObj.source_url.trim();
+    }
+    if (bestSessUrl) return bestSessUrl;
     if (Array.isArray(this.seriesCards)) {
       for (const card of this.seriesCards) {
         if (isHttpUrl(card?.source_url)) return card.source_url.trim();
@@ -1865,26 +1963,36 @@ export class AnimeView {
       }
       const data = await fetchPromise;
       this._inFlightInspectors.delete(hash);
-      if (data) this.episodeInspectorCache.set(hash, data);
+      if (data) {
+        this._setBoundedCache(this.episodeInspectorCache, hash, data, 30);
+        const lvl = this.learnerLevel || 'N3';
+        this._safeStorageSet(`kiroku:anime-insp:${hash}:${lvl}`, JSON.stringify(data));
+      }
 
-      if (this.expandedEpisodeHash === hash) {
+      if (this.expandedEpisodeHash === hash && this.selectedSeries && this.container) {
         this.loadingInspectorHash = null;
-        if (inspectBtn) inspectBtn.textContent = 'Collapse';
-        const currentDrawer = epGroup.querySelector('.anime-inline-inspector');
+        const liveRow = this.container.querySelector(`.anime-episode-row[data-hash="${hash}"]`);
+        const liveGroup = liveRow?.closest('.anime-episode-group');
+        const liveBtn = liveRow?.querySelector('.ep-inspect-toggle-btn');
+        if (liveBtn) liveBtn.textContent = 'Collapse';
+        const currentDrawer = liveGroup?.querySelector('.anime-inline-inspector');
         const finalHtml = this._renderInlineEpisodeInspector(ep, data, false);
         if (currentDrawer) {
           currentDrawer.outerHTML = finalHtml;
-        } else {
-          epGroup.insertAdjacentHTML('beforeend', finalHtml);
+        } else if (liveGroup) {
+          liveGroup.insertAdjacentHTML('beforeend', finalHtml);
         }
       }
     } catch (err) {
       this._inFlightInspectors.delete(hash);
       this.loadingInspectorHash = null;
       console.warn('[AnimeView] Failed to load episode inspection:', err);
-      if (this.expandedEpisodeHash === hash) {
-        if (inspectBtn) inspectBtn.textContent = 'Analytics';
-        const currentDrawer = epGroup.querySelector('.anime-inline-inspector');
+      if (this.expandedEpisodeHash === hash && this.selectedSeries && this.container) {
+        const liveRow = this.container.querySelector(`.anime-episode-row[data-hash="${hash}"]`);
+        const liveGroup = liveRow?.closest('.anime-episode-group');
+        const liveBtn = liveRow?.querySelector('.ep-inspect-toggle-btn');
+        if (liveBtn) liveBtn.textContent = 'Analytics';
+        const currentDrawer = liveGroup?.querySelector('.anime-inline-inspector');
         if (currentDrawer) {
           currentDrawer.innerHTML = `
             <div class="inspector-empty-text" style="padding: 1.5rem; text-align: center; color: var(--text-muted);">
@@ -1900,8 +2008,10 @@ export class AnimeView {
     if (!this.container || typeof this.container.addEventListener !== 'function') return;
     if (this._delegatedContainer === this.container && this._delegatedClickHandler) return;
 
-    if (this._delegatedContainer && this._delegatedClickHandler && typeof this._delegatedContainer.removeEventListener === 'function') {
-      this._delegatedContainer.removeEventListener('click', this._delegatedClickHandler);
+    if (this._delegatedContainer && typeof this._delegatedContainer.removeEventListener === 'function') {
+      if (this._delegatedClickHandler) this._delegatedContainer.removeEventListener('click', this._delegatedClickHandler);
+      if (this._delegatedChangeHandler) this._delegatedContainer.removeEventListener('change', this._delegatedChangeHandler);
+      if (this._delegatedKeyHandler) this._delegatedContainer.removeEventListener('keydown', this._delegatedKeyHandler);
     }
 
     this._delegatedContainer = this.container;
@@ -2142,6 +2252,28 @@ export class AnimeView {
       }
     };
     this.container.addEventListener('change', this._delegatedChangeHandler);
+    this._delegatedKeyHandler = (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const target = e.target;
+      if (!target || typeof target.closest !== 'function') return;
+      const grammarPill = target.closest('.inspector-grammar-pill');
+      if (grammarPill && target === grammarPill) {
+        e.preventDefault();
+        const sentEl = grammarPill.querySelector('.inspector-grammar-sent');
+        if (sentEl) {
+          sentEl.hidden = !sentEl.hidden;
+          grammarPill.setAttribute('aria-expanded', String(!sentEl.hidden));
+        }
+        return;
+      }
+      const epRow = target.closest('.anime-episode-row');
+      if (epRow && target === epRow) {
+        e.preventDefault();
+        const hash = epRow.getAttribute('data-hash');
+        if (hash) this.toggleEpisodeInspector(hash);
+      }
+    };
+    this.container.addEventListener('keydown', this._delegatedKeyHandler);
   }
 
   _bindInlineInspectorEvents(scopeEl) {
@@ -2294,7 +2426,7 @@ export class AnimeView {
     try {
       const res = await this.apiClient.request(`/api/dictionary/lookup?term=${encodeURIComponent(word)}`);
       const kanjiList = res?.kanji || [];
-      this.kanjiCache.set(word, kanjiList);
+      this._setBoundedCache(this.kanjiCache, word, kanjiList, 100);
       tray.outerHTML = this._renderKanjiTrayHtml(kanjiList);
       btnEl.textContent = 'Kanji';
       btnEl.classList.add('is-open');
@@ -2307,6 +2439,7 @@ export class AnimeView {
 
   async openEpisodePrimer(hash) {
     if (!hash) return;
+    this._activePrimerHash = hash;
     this.seriesDetailTab = 'primer';
     this.primerError = '';
     this.primerQuizState = {};
@@ -2328,26 +2461,47 @@ export class AnimeView {
       }
     }
 
+    if (this._inFlightPrimers.has(hash)) {
+      this.primerLoading = true;
+      this.primerStatusText = 'Loading Gap Primer...';
+      this._updateDetailSubtabContent();
+      await this._inFlightPrimers.get(hash);
+      return;
+    }
+
     this.primerLoading = true;
     this.primerStatusText = 'Checking local episode subtitles...';
     this._updateDetailSubtabContent();
 
-    const level = this.learnerLevel || await getUniversalJlptLevel();
-    try {
-      const p = await this.apiClient.getEpisodePrimer(hash, level);
-      if (p && (p.gap_words?.length || p.grammar_points?.length)) {
-        this.selectedEpisodePrimer = p;
-        this.primerCache.set(hash, p);
-        this.primerLoading = false;
-        this._updateDetailSubtabContent();
-        return;
+    const primerTask = (async () => {
+      const level = this.learnerLevel || await getUniversalJlptLevel();
+      if (this._activePrimerHash !== hash || !this.selectedSeries) return;
+      try {
+        const p = await this.apiClient.getEpisodePrimer(hash, level);
+        if (p && (p.gap_words?.length || p.grammar_points?.length)) {
+          this._setBoundedCache(this.primerCache, hash, p, 30);
+          if (this._activePrimerHash === hash && this.selectedSeries) {
+            this.selectedEpisodePrimer = p;
+            this.primerLoading = false;
+            if (this.seriesDetailTab === 'primer') this._updateDetailSubtabContent();
+          }
+          return;
+        }
+      } catch (err) {
+        // Fallback to Jimaku auto-fetch below
       }
-    } catch (err) {
-      // Fallback to Jimaku auto-fetch below
-    }
 
-    const epObj = (this.selectedSeries?.episodes || []).find(e => e.hash === hash) || { hash };
-    await this._fetchJimakuPrimer(hash, epObj, level);
+      if (this._activePrimerHash !== hash || !this.selectedSeries) return;
+      const epObj = (this.selectedSeries?.episodes || []).find(e => e.hash === hash) || { hash };
+      await this._fetchJimakuPrimer(hash, epObj, level);
+    })();
+
+    this._inFlightPrimers.set(hash, primerTask);
+    try {
+      await primerTask;
+    } finally {
+      this._inFlightPrimers.delete(hash);
+    }
   }
 
   _matchJimakuEpisodeFile(files = [], epNum = 1) {
@@ -2369,9 +2523,16 @@ export class AnimeView {
   }
 
   async _fetchJimakuPrimer(hash, epObj, level = 'N3') {
+    const isCurrent = () => this._activePrimerHash === hash && Boolean(this.selectedSeries);
+    const updatePrimerUI = () => {
+      if (isCurrent() && this.seriesDetailTab === 'primer') {
+        this._updateDetailSubtabContent();
+      }
+    };
     try {
+      if (!isCurrent()) return;
       this.primerStatusText = 'Fetching Jimaku API key...';
-      this._updateDetailSubtabContent();
+      updatePrimerUI();
 
       let apiKey = '';
       try {
@@ -2381,11 +2542,12 @@ export class AnimeView {
       if (!apiKey && typeof localStorage !== 'undefined') {
         apiKey = localStorage.getItem('jimaku_api_key') || '';
       }
+      if (!isCurrent()) return;
 
       if (!apiKey) {
         this.primerLoading = false;
         this.primerError = 'No local subtitles found and no Jimaku API key is configured. Add your Jimaku.cc API key in Settings to auto-fetch subtitles for Gap Primer.';
-        this._updateDetailSubtabContent();
+        updatePrimerUI();
         return;
       }
 
@@ -2399,31 +2561,34 @@ export class AnimeView {
 
       let entries = [];
       for (const q of seriesQueries) {
+        if (!isCurrent()) return;
         this.primerStatusText = `Searching Jimaku for "${q}"...`;
-        this._updateDetailSubtabContent();
+        updatePrimerUI();
         try {
           entries = await jimaku.searchEntries(q);
           if (entries && entries.length > 0) break;
         } catch (_) {}
       }
+      if (!isCurrent()) return;
 
       if (!entries || entries.length === 0) {
         this.primerLoading = false;
         this.primerError = `Could not find subtitles on Jimaku for "${seriesQueries[0] || 'this series'}".`;
-        this._updateDetailSubtabContent();
+        updatePrimerUI();
         return;
       }
 
       const entryId = entries[0].id;
       this.primerStatusText = `Loading subtitle files for "${entries[0].name || seriesQueries[0]}"...`;
-      this._updateDetailSubtabContent();
+      updatePrimerUI();
 
       const files = await jimaku.getFilesForEntry(entryId);
+      if (!isCurrent()) return;
       const epNum = epObj._computedEpNum || epObj.episode_number;
       if (!epNum) {
         this.primerLoading = false;
         this.primerError = 'Could not determine episode number for Jimaku subtitle matching.';
-        this._updateDetailSubtabContent();
+        updatePrimerUI();
         return;
       }
       const targetFile = this._matchJimakuEpisodeFile(files, epNum);
@@ -2431,14 +2596,15 @@ export class AnimeView {
       if (!targetFile || !targetFile.url) {
         this.primerLoading = false;
         this.primerError = `Found "${entries[0].name || 'series'}" on Jimaku, but no matching subtitle file for Episode ${epNum}.`;
-        this._updateDetailSubtabContent();
+        updatePrimerUI();
         return;
       }
 
       this.primerStatusText = `Downloading & analyzing ${targetFile.name || 'subtitles'}...`;
-      this._updateDetailSubtabContent();
+      updatePrimerUI();
 
       const dl = await jimaku.downloadSubtitle(targetFile.url, targetFile.name || 'subtitles.ass');
+      if (!isCurrent()) return;
       const normalizedCues = (dl.cues || []).slice(0, 2500).map((c, idx) => ({
         i: idx,
         s: c.start ?? c.s ?? 0,
@@ -2449,7 +2615,7 @@ export class AnimeView {
       if (normalizedCues.length === 0) {
         this.primerLoading = false;
         this.primerError = `Downloaded "${targetFile.name}", but no dialogue cues could be parsed.`;
-        this._updateDetailSubtabContent();
+        updatePrimerUI();
         return;
       }
 
@@ -2464,16 +2630,20 @@ export class AnimeView {
 
       if (primer) {
         primer.jimaku_filename = targetFile.name || 'Jimaku';
+        this._setBoundedCache(this.primerCache, hash, primer, 30);
+      }
+      if (!isCurrent()) return;
+      if (primer) {
         this.selectedEpisodePrimer = primer;
-        this.primerCache.set(hash, primer);
       }
       this.primerLoading = false;
-      this._updateDetailSubtabContent();
+      updatePrimerUI();
     } catch (err) {
       console.warn('[AnimeView] Jimaku Gap Primer fetch failed:', err);
+      if (!isCurrent()) return;
       this.primerLoading = false;
       this.primerError = err?.message || 'Failed to auto-fetch subtitles from Jimaku.';
-      this._updateDetailSubtabContent();
+      updatePrimerUI();
     }
   }
 
@@ -2735,13 +2905,15 @@ export class AnimeView {
     if (typeof window === 'undefined') return;
     this._reviewKeyHandler = (e) => {
       if (!this.reviewSession) return;
-      if (e.key === 'Escape') {
+      if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+      const isFinished = this.reviewSession.currentIndex >= this.reviewSession.items.length;
+      if (e.key === 'Escape' || (isFinished && e.key === 'Enter')) {
         e.preventDefault();
         this.closeReviewSession();
-      } else if (e.key === '1' || e.key === 'k' || e.key === 'K') {
+      } else if (!isFinished && (e.key === '1' || e.key === 'k' || e.key === 'K')) {
         e.preventDefault();
         this.handleReviewAction('known');
-      } else if (e.key === '2' || e.key === 'm' || e.key === 'M') {
+      } else if (!isFinished && (e.key === '2' || e.key === 'm' || e.key === 'M')) {
         e.preventDefault();
         this.handleReviewAction('mine');
       }
@@ -2811,12 +2983,8 @@ export class AnimeView {
           );
         }
       }
-      if (typeof localStorage !== 'undefined') {
-        try {
-          const lvl = this.learnerLevel || 'N3';
-          localStorage.setItem(`kiroku:anime-insp:${epHash}:${lvl}`, JSON.stringify(insp));
-        } catch (_) {}
-      }
+      const lvl = this.learnerLevel || 'N3';
+      this._safeStorageSet(`kiroku:anime-insp:${epHash}:${lvl}`, JSON.stringify(insp));
     }
     if (this.selectedEpisodePrimer) {
       if (item.type === 'vocab' && Array.isArray(this.selectedEpisodePrimer.gap_words)) {
@@ -2982,6 +3150,7 @@ export class AnimeView {
       requestAnimationFrame(() => overlay.classList.add('is-open'));
 
       const cleanup = (confirmed) => {
+        if (this._activeConfirmCleanup === forceClose) this._activeConfirmCleanup = null;
         if (typeof window !== 'undefined') window.removeEventListener('keydown', onKeyDown);
         overlay.classList.remove('is-open');
         overlay.classList.add('is-closing');
@@ -2990,6 +3159,9 @@ export class AnimeView {
           resolve(confirmed);
         }, 160);
       };
+
+      const forceClose = () => cleanup(false);
+      this._activeConfirmCleanup = forceClose;
 
       const cancelBtn = overlay.querySelector('.anime-confirm-btn-cancel');
       const confirmBtn = overlay.querySelector('.anime-confirm-btn-delete');
@@ -3062,10 +3234,12 @@ export class AnimeView {
     }
 
     const closePopover = () => {
+      if (this._activePopoverCleanup === closePopover) this._activePopoverCleanup = null;
       popover.remove();
       document.removeEventListener('click', onOutsideClick);
       if (typeof window !== 'undefined') window.removeEventListener('scroll', closePopover, true);
     };
+    this._activePopoverCleanup = closePopover;
 
     const onOutsideClick = (e) => {
       if (!popover.contains(e.target) && e.target !== anchorBtn && !anchorBtn.contains(e.target)) {
@@ -3073,10 +3247,17 @@ export class AnimeView {
       }
     };
 
-    setTimeout(() => {
+    const openTimer = setTimeout(() => {
+      if (!popover.isConnected) return;
       document.addEventListener('click', onOutsideClick);
       if (typeof window !== 'undefined') window.addEventListener('scroll', closePopover, { capture: true, once: true });
     }, 10);
+    const origClosePopover = closePopover;
+    const wrappedClose = () => {
+      clearTimeout(openTimer);
+      origClosePopover();
+    };
+    this._activePopoverCleanup = wrappedClose;
 
     const openBtn = popover.querySelector('.anime-menu-open-series');
     const bookmarkBtn = popover.querySelector('.anime-menu-toggle-bookmark');
@@ -3183,12 +3364,7 @@ export class AnimeView {
         e.preventDefault();
         e.stopPropagation();
         const url = gridContinueBtn.dataset.watchUrl || '';
-        if (!url || !/^https?:\/\//i.test(url)) return;
-        if (typeof window !== 'undefined' && window.desktopAPI?.openExternal) {
-          window.desktopAPI.openExternal(url);
-        } else if (typeof window !== 'undefined' && typeof window.open === 'function') {
-          window.open(url, '_blank', 'noopener,noreferrer');
-        }
+        this._openExternalUrl(url);
       };
     }
 
@@ -3273,7 +3449,11 @@ export class AnimeView {
     const backBtn = this.container.querySelector('#anime-back-btn');
     if (backBtn) {
       backBtn.onclick = () => {
+        if (this.reviewSession) this.closeReviewSession();
         this.selectedSeries = null;
+        this.expandedEpisodeHash = null;
+        this.loadingInspectorHash = null;
+        this._activePrimerHash = null;
         this.render();
       };
     }
@@ -3314,9 +3494,7 @@ export class AnimeView {
       continueWatchBtn.onclick = (e) => {
         e.stopPropagation();
         const url = continueWatchBtn.dataset.watchUrl || this._getSeriesContinueWatchUrl(this.selectedSeries);
-        if (url && /^https?:\/\//i.test(url) && typeof window !== 'undefined' && typeof window.open === 'function') {
-          window.open(url, '_blank', 'noopener,noreferrer');
-        }
+        this._openExternalUrl(url);
       };
     }
 
@@ -3619,6 +3797,10 @@ export class AnimeView {
     if (options.silent && typeof window !== 'undefined' && window.desktopAPI?.isDesktop) {
       const token = await this._getCloudAuthToken();
       if (!token) return;
+    }
+    if (this._syncIdleTimer) {
+      clearTimeout(this._syncIdleTimer);
+      this._syncIdleTimer = null;
     }
     this.isSyncing = true;
     this._isSilentSync = Boolean(options.silent);
@@ -3958,11 +4140,18 @@ export class AnimeView {
           this.updateSyncProgress(95, 'Refreshing library...');
         }
         await this.fetchWatchHistory();
-        if (this.selectedSeries && this.apiClient?.getSeriesCards) {
-          try {
-            this.seriesCards = await this.apiClient.getSeriesCards(this.selectedSeries.series);
-            this._updateDetailSubtabContent();
-          } catch (_) {}
+        if (this.selectedSeries) {
+          const refreshedSeries = this.seriesList.find(s => s.series === this.selectedSeries.series);
+          if (refreshedSeries) {
+            this.selectedSeries = refreshedSeries;
+            this._refreshContinueWatchingButton();
+          }
+          if (this.apiClient?.getSeriesCards) {
+            try {
+              this.seriesCards = await this.apiClient.getSeriesCards(this.selectedSeries.series);
+              this._updateDetailSubtabContent();
+            } catch (_) {}
+          }
         }
       }
 
@@ -3986,9 +4175,11 @@ export class AnimeView {
         this.updateSyncProgress(0, '');
       } else {
         this._syncHideTimer = setTimeout(() => {
+          this._syncHideTimer = null;
           this.updateSyncProgress(0, '');
         }, 3000);
-        setTimeout(() => {
+        this._syncIdleTimer = setTimeout(() => {
+          this._syncIdleTimer = null;
           if (this.syncStatus === 'synced') {
             this.syncStatus = 'idle';
             this.updateSyncButtonUI();
@@ -4012,19 +4203,36 @@ export class AnimeView {
   unmount() {
     this.closeReviewSession();
     this._detachReviewKeyboardListener();
-    if (this._delegatedContainer && this._delegatedClickHandler && typeof this._delegatedContainer.removeEventListener === 'function') {
-      this._delegatedContainer.removeEventListener('click', this._delegatedClickHandler);
-    }
-    if (this._delegatedContainer && this._delegatedChangeHandler && typeof this._delegatedContainer.removeEventListener === 'function') {
-      this._delegatedContainer.removeEventListener('change', this._delegatedChangeHandler);
+    this._activePopoverCleanup?.();
+    this._activeConfirmCleanup?.();
+    if (this._delegatedContainer && typeof this._delegatedContainer.removeEventListener === 'function') {
+      if (this._delegatedClickHandler) this._delegatedContainer.removeEventListener('click', this._delegatedClickHandler);
+      if (this._delegatedChangeHandler) this._delegatedContainer.removeEventListener('change', this._delegatedChangeHandler);
+      if (this._delegatedKeyHandler) this._delegatedContainer.removeEventListener('keydown', this._delegatedKeyHandler);
     }
     this._delegatedContainer = null;
     this._delegatedClickHandler = null;
     this._delegatedChangeHandler = null;
+    this._delegatedKeyHandler = null;
     if (this._autoSyncTimer) {
       clearTimeout(this._autoSyncTimer);
       this._autoSyncTimer = null;
     }
+    if (this._syncHideTimer) {
+      clearTimeout(this._syncHideTimer);
+      this._syncHideTimer = null;
+    }
+    if (this._syncIdleTimer) {
+      clearTimeout(this._syncIdleTimer);
+      this._syncIdleTimer = null;
+    }
+    if (this._retryTimer) {
+      clearTimeout(this._retryTimer);
+      this._retryTimer = null;
+    }
+    this._inFlightInspectors?.clear();
+    this._inFlightPrimers?.clear();
+    this._activePrimerHash = null;
     if (this.boundLearnerLevelHandler) {
       if (typeof window !== 'undefined') window.removeEventListener('kiroku:learner-level-changed', this.boundLearnerLevelHandler);
       this.boundLearnerLevelHandler = null;
@@ -4060,6 +4268,18 @@ export class AnimeView {
   onHide() {
     if (this.reviewSession) {
       this.closeReviewSession();
+    }
+    this._activePopoverCleanup?.();
+    if (this._autoSyncTimer) {
+      clearTimeout(this._autoSyncTimer);
+      this._autoSyncTimer = null;
+    }
+    if (this._retryTimer) {
+      clearTimeout(this._retryTimer);
+      this._retryTimer = null;
+    }
+    if (!this.isSyncing && this.syncProgressText) {
+      this.updateSyncProgress(0, '');
     }
   }
 }
