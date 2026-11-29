@@ -672,3 +672,293 @@
 
 /* The JLPT selector is an intentional, short interaction animation.
    Keep its spring transition even when the OS reduces ambient UI motion. */
+
+
+/* ==========================================================================
+   Neo-Brutalist Single-Page Bento Overhaul
+   ========================================================================== */
+
+.settings-quickjump-bar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.65rem 0.85rem;
+  margin-bottom: 1.5rem;
+  background-color: var(--ink-black);
+  border: 2px solid var(--tactile-stroke);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-lg);
+  flex-wrap: wrap;
+}
+
+.settings-quickjump-pills {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.quickjump-pill {
+  appearance: none;
+  padding: 0.45rem 0.9rem;
+  background-color: var(--ink-surface);
+  color: var(--text-secondary);
+  border: 2px solid var(--tactile-stroke);
+  border-radius: var(--radius-xs);
+  box-shadow: var(--shadow-sm);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: transform var(--duration-instant) var(--spring-snappy),
+              box-shadow var(--duration-instant) var(--spring-snappy),
+              background-color var(--duration-fast) ease,
+              color var(--duration-fast) ease;
+}
+
+.quickjump-pill:hover {
+  background-color: var(--elevated-surface);
+  color: var(--warm-paper);
+  transform: translate(-1px, -1px);
+  box-shadow: var(--shadow-md);
+}
+
+.quickjump-pill:active {
+  transform: translate(1px, 1px);
+  box-shadow: var(--shadow-pressed);
+}
+
+.quickjump-pill.is-active {
+  background-color: var(--vermilion);
+  color: var(--warm-paper);
+  box-shadow: var(--shadow-pressed);
+  transform: translate(1px, 1px);
+}
+
+.settings-saved-stamp {
+  padding: 0.3rem 0.65rem;
+  background-color: var(--jade);
+  color: var(--pure-black);
+  border: 2px solid var(--tactile-stroke);
+  border-radius: var(--radius-xs);
+  box-shadow: var(--shadow-sm);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  opacity: 0;
+  transform: scale(0.92);
+  pointer-events: none;
+  transition: opacity var(--duration-fast) var(--spring-smooth),
+              transform var(--duration-fast) var(--spring-snappy);
+}
+
+.settings-saved-stamp.is-visible {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.settings-bento-flow {
+  display: flex;
+  flex-direction: column;
+  gap: 2.25rem;
+}
+
+.settings-bento-group {
+  scroll-margin-top: 4.5rem;
+}
+
+.bento-group-header {
+  display: flex;
+  align-items: center;
+  margin-bottom: 0.85rem;
+}
+
+.bento-stamp {
+  display: inline-block;
+  padding: 0.25rem 0.7rem;
+  background-color: var(--elevated-surface);
+  color: var(--warm-paper);
+  border: 2px solid var(--tactile-stroke);
+  border-radius: var(--radius-xs);
+  box-shadow: var(--shadow-sm);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.bento-stamp-vermilion {
+  background-color: var(--vermilion);
+  color: var(--warm-paper);
+}
+
+.bento-stamp-aqua {
+  background-color: var(--industrial-aqua);
+  color: var(--pure-black);
+}
+
+.bento-stamp-jade {
+  background-color: var(--jade);
+  color: var(--pure-black);
+}
+
+.bento-stamp-heat {
+  background-color: var(--heat-marker);
+  color: var(--pure-black);
+}
+
+.settings-bento-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.15rem;
+}
+
+.bento-span-2 {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 820px) {
+  .settings-bento-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.settings-bento-flow .settings-card.tactile-card {
+  border: 2px solid var(--tactile-stroke);
+  box-shadow: var(--shadow-lg);
+  background-color: var(--ink-surface);
+}
+
+.bento-field-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.bento-field-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+.bento-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.bento-field label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.bento-range {
+  width: 100%;
+  accent-color: var(--vermilion);
+  cursor: pointer;
+}
+
+/* Collapsible Bento Dropdowns (iOS Shortcut & System) */
+.settings-bento-dropdown {
+  background-color: var(--ink-surface);
+  border: 2px solid var(--tactile-stroke);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+
+.bento-dropdown-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.95rem 1.15rem;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+  transition: background-color var(--duration-fast) ease;
+}
+
+.bento-dropdown-summary::-webkit-details-marker {
+  display: none;
+}
+
+.bento-dropdown-summary:hover {
+  background-color: var(--elevated-surface);
+}
+
+.bento-dropdown-hint {
+  color: var(--text-secondary);
+  padding: 0.2rem 0.55rem;
+  border: 1.5px solid var(--tactile-stroke);
+  border-radius: var(--radius-xs);
+  background-color: var(--ink-black);
+}
+
+.bento-dropdown-body {
+  padding: 0 1.15rem 1.15rem;
+  border-top: 2px solid var(--tactile-stroke);
+  padding-top: 1rem;
+}
+
+/* Global Hotkeys Keycaps */
+.hotkeys-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 0.6rem;
+}
+
+.hotkey-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  background-color: var(--ink-black);
+  border: 1.5px solid var(--tactile-stroke);
+  border-radius: var(--radius-xs);
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.hotkey-chip kbd {
+  padding: 0.2rem 0.45rem;
+  background-color: var(--elevated-surface);
+  color: var(--warm-paper);
+  border: 1.5px solid var(--tactile-stroke);
+  border-radius: var(--radius-xs);
+  box-shadow: var(--shadow-pressed);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+/* Tactile Button Press Mechanics */
+.settings-bento-flow .tactile-btn {
+  border: 2px solid var(--tactile-stroke);
+  box-shadow: var(--shadow-sm);
+  transition: transform var(--duration-instant) var(--spring-snappy),
+              box-shadow var(--duration-instant) var(--spring-snappy);
+}
+
+.settings-bento-flow .tactile-btn:active {
+  transform: translate(2px, 2px);
+  box-shadow: var(--shadow-pressed);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .quickjump-pill,
+  .settings-saved-stamp,
+  .settings-bento-flow .tactile-btn,
+  .bento-dropdown-summary {
+    transition: none !important;
+    transform: none !important;
+  }
+}
