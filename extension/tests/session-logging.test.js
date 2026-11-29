@@ -195,3 +195,21 @@ test("AnimeSessionLogger - includes source_url in position and subtitle sync pay
   }
 });
 
+test("AnimeSessionLogger.buildSessionPayload includes Worker-compatible watch_time_ms, gap_words_encountered, and cue_hash", () => {
+  const logger = new AnimeSessionLogger({
+    site: "youtube",
+    title: "Test Ep",
+    series: "Test Series",
+    cueHash: "yt_abc123"
+  });
+  logger.watchSeconds = 12.5;
+  logger.gapWordsSeen = 3;
+  const payload = logger.buildSessionPayload();
+  assert.equal(payload.watch_seconds, 12.5);
+  assert.equal(payload.watch_time_ms, 12500);
+  assert.equal(payload.gap_words_seen, 3);
+  assert.equal(payload.gap_words_encountered, 3);
+  assert.equal(payload.cue_hash, "yt_abc123");
+  logger.destroy();
+});
+

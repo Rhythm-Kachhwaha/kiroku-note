@@ -883,6 +883,96 @@ app.delete('/api/user/manga/:book_id/chunks', async (c) => {
   return c.json({ ok: true, book_id: bookId });
 });
 
+app.post('/api/user/manga/upload', async (c) => {
+  const auth = await authenticateRequest(c);
+  if (!auth.authenticated || !auth.user?.sub) return c.json({ error: 'Unauthorized' }, 401);
+  const userId = auth.user.sub;
+  const body = await c.req.json().catch(() => ({}));
+  const bookId = String(body?.book_id || '').trim();
+  if (!bookId) return c.json({ error: 'book_id required' }, 400);
+  await initTursoSchema(c);
+  const nowSec = Math.floor(Date.now() / 1000);
+  await queryTurso(c, `
+    INSERT INTO user_manga_books (
+      user_id, book_id, title, filename, file_type, size, total_pages, uploaded_at, cover_url, file_data
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT (user_id, book_id) DO UPDATE SET
+      title = CASE WHEN excluded.title != '' THEN excluded.title ELSE user_manga_books.title END,
+      filename = CASE WHEN excluded.filename != '' THEN excluded.filename ELSE user_manga_books.filename END,
+      file_type = CASE WHEN excluded.file_type != '' THEN excluded.file_type ELSE user_manga_books.file_type END,
+      size = CASE WHEN excluded.size > 0 THEN excluded.size ELSE user_manga_books.size END,
+      total_pages = CASE WHEN excluded.total_pages > 0 THEN excluded.total_pages ELSE user_manga_books.total_pages END,
+      cover_url = CASE WHEN excluded.cover_url != '' THEN excluded.cover_url ELSE user_manga_books.cover_url END
+  `, [
+    userId,
+    bookId,
+    String(body?.title || 'Untitled Manga'),
+    String(body?.filename || ''),
+    String(body?.file_type || 'cbz'),
+    Number(body?.size || 0) || 0,
+    Number(body?.total_pages || 1) || 1,
+    nowSec,
+    String(body?.cover_url || ''),
+    String(body?.file_data || '')
+  ]);
+  return c.json({ ok: true, book_id: bookId });
+});
+
+app.get('/api/user/manga/library-state', async (c) => {
+  const auth = await authenticateRequest(c);
+  if (!auth.authenticated || !auth.user?.sub) return c.json({ error: 'Unauthorized' }, 401);
+  const userId = auth.user.sub;
+  await initTursoSchema(c);
+  await queryTurso(c, `CREATE TABLE IF NOT EXISTS user_manga_library_state (user_id TEXT PRIMARY KEY, folders_json TEXT, bookmarks_json TEXT, updated_at INTEGER)`);
+  const res = await queryTurso(c, `SELECT folders_json, bookmarks_json, updated_at FROM user_manga_library_state WHERE user_id = ?`, [userId]);
+  const r = res?.rows?.[0];
+  if (!r) return c.json({ ok: true, folders: [], bookmarks: {}, updated_at: 0 });
+  return c.json({
+    ok: true,
+    folders: JSON.parse(String((r[0]?.value ?? r[0]) || '[]')),
+    bookmarks: JSON.parse(String((r[1]?.value ?? r[1]) || '{}')),
+    updated_at: Number((r[2]?.value ?? r[2]) || 0)
+  });
+});
+
+app.post('/api/user/manga/library-state', async (c) => {
+  const auth = await authenticateRequest(c);
+  if (!auth.authenticated || !auth.user?.sub) return c.json({ error: 'Unauthorized' }, 401);
+  const userId = auth.user.sub;
+  const body = await c.req.json().catch(() => ({}));
+  const foldersJson = JSON.stringify(Array.isArray(body?.folders) ? body.folders : []);
+  const bookmarksJson = JSON.stringify(body?.bookmarks && typeof body.bookmarks === 'object' ? body.bookmarks : {});
+  const updatedAt = Math.floor(Date.now() / 1000);
+  await initTursoSchema(c);
+  await queryTurso(c, `CREATE TABLE IF NOT EXISTS user_manga_library_state (user_id TEXT PRIMARY KEY, folders_json TEXT, bookmarks_json TEXT, updated_at INTEGER)`);
+  await queryTurso(c, `
+    INSERT INTO user_manga_library_state (user_id, folders_json, bookmarks_json, updated_at)
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT (user_id) DO UPDATE SET
+      folders_json = excluded.folders_json,
+      bookmarks_json = excluded.bookmarks_json,
+      updated_at = excluded.updated_at
+  `, [userId, foldersJson, bookmarksJson, updatedAt]);
+  return c.json({ ok: true, updated_at: updatedAt });
+});
+
+app.delete('/api/user/manga/:book_id', async (c) => {
+  const auth = await authenticateRequest(c);
+  if (!auth.authenticated || !auth.user?.sub) return c.json({ error: 'Unauthorized' }, 401);
+  const userId = auth.user.sub;
+  const bookId = c.req.param('book_id');
+  await initTursoSchema(c);
+  await executeTursoTransaction(c, [
+    { sql: `DELETE FROM user_manga_books WHERE user_id = ? AND book_id = ?`, args: [userId, bookId] },
+    { sql: `DELETE FROM user_manga_progress WHERE user_id = ? AND manga_id = ?`, args: [userId, bookId] },
+    { sql: `DELETE FROM user_manga_annotations WHERE user_id = ? AND book_id = ?`, args: [userId, bookId] },
+    { sql: `DELETE FROM user_manga_ocr_pages WHERE user_id = ? AND book_id = ?`, args: [userId, bookId] },
+    { sql: `DELETE FROM user_manga_chunks WHERE user_id = ? AND book_id = ?`, args: [userId, bookId] },
+    { sql: `DELETE FROM user_manga_upload_manifests WHERE user_id = ? AND book_id = ?`, args: [userId, bookId] }
+  ]);
+  return c.json({ ok: true, deleted: true, book_id: bookId });
+});
+
 // Pre-baked Manga OCR Endpoints
 app.post('/api/user/manga/ocr/batch', async (c) => {
   const auth = await authenticateRequest(c);
@@ -1258,6 +1348,21 @@ app.delete('/api/link/series/:series_name', async (c, next) => {
   return c.json({ deleted: true, series: seriesName });
 });
 
+app.put('/api/link/series/:series_name/category', async (c, next) => {
+  if (!c.env?.TURSO_DATABASE_URL) return next();
+  const auth = await authenticateRequest(c);
+  if (!auth.authenticated || !auth.user?.sub) return c.json({ error: 'Unauthorized', message: 'Authentication required' }, 401);
+  const userId = auth.user.sub;
+  const seriesName = decodeURIComponent(c.req.param('series_name') || '');
+  const body = await c.req.json().catch(() => ({}));
+  const mediaType = ['anime', 'youtube', 'tv'].includes(body?.media_type) ? body.media_type : null;
+  if (!mediaType) return c.json({ error: 'Invalid media_type' }, 400);
+  await initTursoSchema(c);
+  await queryTurso(c, `UPDATE user_anime_progress SET media_type = ? WHERE user_id = ? AND (series_id = ? OR series_title = ?)`, [mediaType, userId, seriesName, seriesName]);
+  await queryTurso(c, `UPDATE user_episode_cues SET media_type = ? WHERE user_id = ? AND series = ?`, [mediaType, userId, seriesName]);
+  return c.json({ series: seriesName, media_type: mediaType, updated: true });
+});
+
 app.delete('/api/link/episodes/:cue_hash', async (c, next) => {
   if (!c.env?.TURSO_DATABASE_URL) return next();
   const auth = await authenticateRequest(c);
@@ -1265,7 +1370,16 @@ app.delete('/api/link/episodes/:cue_hash', async (c, next) => {
   const userId = auth.user.sub;
   const cueHash = decodeURIComponent(c.req.param('cue_hash') || '');
   await initTursoSchema(c);
-  await queryTurso(c, `DELETE FROM user_anime_progress WHERE user_id = ? AND cue_hash = ?`, [userId, cueHash]);
+  const synthMatch = cueHash.match(/^(.+)_ep(\d+)$/);
+  if (synthMatch) {
+    await queryTurso(
+      c,
+      `DELETE FROM user_anime_progress WHERE user_id = ? AND (cue_hash = ? OR (cue_hash = '' AND series_id = ? AND episode_number = ?))`,
+      [userId, cueHash, synthMatch[1], Number(synthMatch[2])]
+    );
+  } else {
+    await queryTurso(c, `DELETE FROM user_anime_progress WHERE user_id = ? AND cue_hash = ?`, [userId, cueHash]);
+  }
   await queryTurso(c, `DELETE FROM user_episode_cues WHERE user_id = ? AND cue_hash = ?`, [userId, cueHash]);
   return c.json({ deleted: true, hash: cueHash });
 });
@@ -2110,10 +2224,10 @@ app.post('/api/link/sessions', async (c, next) => {
     String(body?.title || ''),
     String(body?.site || 'generic'),
     String(body?.media_type || 'anime'),
-    Math.max(0, Number(body?.watch_time_ms || 0) || 0),
+    Math.max(0, Number(body?.watch_time_ms ?? (Number(body?.watch_seconds || 0) * 1000)) || 0),
     Math.max(0, Number(body?.lines_seen || 0) || 0),
     Math.max(0, Number(body?.words_mined || 0) || 0),
-    Math.max(0, Number(body?.gap_words_encountered || 0) || 0),
+    Math.max(0, Number(body?.gap_words_encountered ?? body?.gap_words_seen ?? 0) || 0),
     nowTs,
   ]);
   return c.json({ ok: true, session_id: sessionId, cloud_synced: true });

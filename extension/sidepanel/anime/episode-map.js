@@ -201,8 +201,11 @@
         if (cues.length === 0) {
           try {
             const cloudUrl = typeof CLOUD_WORKER_URL !== "undefined" ? CLOUD_WORKER_URL : "https://kiroku-note.rhythmkach.workers.dev";
+            const token = typeof getStoredCloudToken === "function" ? await getStoredCloudToken().catch(() => null) : null;
+            const cloudHeaders = token ? { Authorization: `Bearer ${token}` } : {};
             const cloudRes = await fetch(`${cloudUrl}/api/link/episodes/${encodeURIComponent(cueHash)}/cues`, {
               credentials: 'include',
+              headers: cloudHeaders,
             });
             if (cloudRes.ok) {
               const cloudData = await cloudRes.json();
@@ -334,6 +337,8 @@
       const sampleLimit = Math.min(cues.length, 8);
 
       const cloudUrl = typeof CLOUD_WORKER_URL !== "undefined" ? CLOUD_WORKER_URL : "https://kiroku-note.rhythmkach.workers.dev";
+      const token = typeof getStoredCloudToken === "function" ? await getStoredCloudToken().catch(() => null) : null;
+      const cloudHeaders = token ? { Authorization: `Bearer ${token}` } : {};
       const promises = [];
       for (let i = 0; i < sampleLimit; i++) {
         const cue = cues[i];
@@ -343,8 +348,11 @@
         const workerUrl = `${cloudUrl}/api/link/cue-grammar?hash=${encodeURIComponent(cueHash)}&i=${cueIdx}`;
         promises.push(
           fetch(localUrl, { signal: AbortSignal.timeout(2500) })
-            .then(r => (r.ok ? r.json() : null))
-            .catch(() => fetch(workerUrl, { credentials: "include", signal: AbortSignal.timeout(4000) }).then(r => (r.ok ? r.json() : null)).catch(() => null))
+            .then(r => {
+              if (!r.ok) throw new Error(`HTTP ${r.status}`);
+              return r.json();
+            })
+            .catch(() => fetch(workerUrl, { credentials: "include", headers: cloudHeaders, signal: AbortSignal.timeout(4000) }).then(r => (r.ok ? r.json() : null)).catch(() => null))
             .then(res => {
               if (res && Array.isArray(res.points)) {
                 for (const pt of res.points) {

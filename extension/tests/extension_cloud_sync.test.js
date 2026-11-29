@@ -181,4 +181,86 @@ describe("Extension Cloud Sync & Offline Queueing", () => {
       globalThis.fetch = originalFetch;
     }
   });
+
+  test("SET_WORD_STATUS maps 'unknown' to 'unseen' for local /api/word-states/set", async () => {
+    const requests = [];
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      requests.push({ url, body: init?.body ? JSON.parse(init.body) : null });
+      return { ok: true, status: 200, json: async () => ({ expression: "猫", state: "unseen" }) };
+    };
+    try {
+      const listener = messageListeners[0];
+      const resp = await new Promise((resolve) => {
+        listener({ type: "SET_WORD_STATUS", word: "猫", status: "unknown" }, {}, resolve);
+      });
+      assert.strictEqual(resp.ok, true);
+      assert.strictEqual(requests[0].body.state, "unseen");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  test("DRAIN_PENDING_QUEUE clears stored cloud tokens when cloud returns 401", async () => {
+    mockStorage = {
+      kiroku_auth_token: "tok-expired",
+      "kiroku.extension.remembered_token": "tok-remembered",
+      kiroku_pending_cards: [{ queue_entry_id: "q1", payload: { expression: "犬" } }]
+    };
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      if (String(url).includes("127.0.0.1")) {
+        throw new Error("offline");
+      }
+      return { ok: false, status: 401, json: async () => ({ error: "Unauthorized" }) };
+    };
+    try {
+      const listener = messageListeners[0];
+      await new Promise((resolve) => {
+        listener({ type: "DRAIN_PENDING_QUEUE" }, {}, resolve);
+      });
+      assert.strictEqual(mockStorage.kiroku_auth_token, undefined);
+      assert.strictEqual(mockStorage["kiroku.extension.remembered_token"], undefined);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  test("DELETE_CARD returns ok: false when backend responds with 404", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => ({ ok: false, status: 404 });
+    try {
+      const listener = messageListeners[0];
+      const resp = await new Promise((resolve) => {
+        listener({ type: "DELETE_CARD", cardId: 999 }, {}, resolve);
+      });
+      assert.strictEqual(resp.ok, false);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  test("SESSION_GET_RECENT attaches Authorization Bearer header on cloud fallback", async () => {
+    mockStorage = { kiroku_auth_token: "tok-session-123" };
+    const cloudCalls = [];
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      if (String(url).includes("127.0.0.1")) {
+        throw new Error("offline");
+      }
+      cloudCalls.push({ url, headers: init?.headers || {} });
+      return { ok: true, status: 200, json: async () => ({ sessions: [] }) };
+    };
+    try {
+      const listener = messageListeners[0];
+      const resp = await new Promise((resolve) => {
+        listener({ type: "SESSION_GET_RECENT", limit: 5 }, {}, resolve);
+      });
+      assert.strictEqual(resp.ok, true);
+      assert.strictEqual(cloudCalls.length, 1);
+      assert.strictEqual(cloudCalls[0].headers.Authorization, "Bearer tok-session-123");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });

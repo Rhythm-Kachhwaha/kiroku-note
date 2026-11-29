@@ -254,4 +254,40 @@ describe('Worker Manga Chunk Endpoints', () => {
     assert.strictEqual(getData.complete, false);
     assert.strictEqual(getData.uploaded_chunks, 0);
   });
+
+  test('POST /api/user/manga/upload, GET/POST /api/user/manga/library-state, and DELETE /api/user/manga/:book_id work at Edge', async () => {
+    const uploadReq = new Request('https://worker/api/user/manga/upload', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': authHeader },
+      body: JSON.stringify({
+        book_id: 'edge_book_1',
+        title: 'Edge Manga',
+        filename: 'edge.cbz',
+        file_type: 'cbz',
+        size: 1024,
+        total_pages: 10
+      })
+    });
+    const uploadRes = await workerApp.fetch(uploadReq, mockEnv);
+    assert.strictEqual(uploadRes.status, 200);
+    const uploadData = await uploadRes.json();
+    assert.strictEqual(uploadData.ok, true);
+
+    const statePost = new Request('https://worker/api/user/manga/library-state', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': authHeader },
+      body: JSON.stringify({ folders: [{ id: 'f1', name: 'Favorites' }], bookmarks: { edge_book_1: [2] } })
+    });
+    const statePostRes = await workerApp.fetch(statePost, mockEnv);
+    assert.strictEqual(statePostRes.status, 200);
+
+    const delReq = new Request('https://worker/api/user/manga/edge_book_1', {
+      method: 'DELETE',
+      headers: { 'Authorization': authHeader }
+    });
+    const delRes = await workerApp.fetch(delReq, mockEnv);
+    assert.strictEqual(delRes.status, 200);
+    const delData = await delRes.json();
+    assert.strictEqual(delData.deleted, true);
+  });
 });

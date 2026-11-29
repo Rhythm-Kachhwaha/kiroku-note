@@ -679,6 +679,60 @@ def test_group_episodes_separates_seasons_and_persists_source_url(test_db, clien
     assert len([g for g in groups if "k-on!" in g["series"].lower()]) == 2
 
 
+def test_sync_subtitles_preserves_startTime_endTime_fields(test_db, client):
+    """SubtitleParser cues using startTime/endTime should not be zeroed out on /episodes/sync."""
+    resp = client.post(
+        "/api/link/episodes/sync",
+        json={
+            "hash": "starttime_cues_ep1",
+            "title": "StartTime Test Ep 1",
+            "series": "StartTime Test",
+            "cues": [
+                {"startTime": 12.5, "endTime": 15.25, "text": "今日はいい天気ですね。"},
+                {"i": 1, "s": 20.0, "e": 22.0, "text": "そうですね。"},
+            ],
+        },
+    )
+    assert resp.status_code == 200
+    cues_resp = client.get("/api/link/episodes/starttime_cues_ep1/cues")
+    assert cues_resp.status_code == 200
+    cues = cues_resp.json()["cues"]
+    assert len(cues) == 2
+    assert cues[0]["s"] == 12.5
+    assert cues[0]["e"] == 15.25
+    assert cues[1]["s"] == 20.0
+    assert cues[1]["e"] == 22.0
+
+
+def test_episode_number_parsing_ignores_leading_title_numbers():
+    """Titles starting with numbers like '86 - Eighty Six' should not override explicit_ep=1."""
+    from app.api.link_episode import _parse_episode_number
+
+    assert _parse_episode_number("86 - Eighty Six", explicit_ep=1) == 1
+    assert _parse_episode_number("91 Days", explicit_ep=1) == 1
+    assert _parse_episode_number("86 - Eighty Six Episode 3", explicit_ep=1) == 3
+
+
+def test_save_episode_position_persists_poster_url_and_synopsis(test_db, client):
+    """Cloud-to-local /position sync persists poster_url and synopsis to local SQLite."""
+    resp = client.post(
+        "/api/link/episodes/pos_meta_ep1/position",
+        json={
+            "last_position_ms": 60000,
+            "duration_ms": 1440000,
+            "title": "Frieren 01",
+            "series": "Sousou no Frieren",
+            "media_type": "anime",
+            "poster_url": "https://s4.anilist.co/frieren.jpg",
+            "synopsis": "An elf mage journeys after the hero's death.",
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["poster_url"] == "https://s4.anilist.co/frieren.jpg"
+    assert body["synopsis"] == "An elf mage journeys after the hero's death."
+
+
 
 
 

@@ -1422,6 +1422,8 @@ export class MangaView {
         this.books = this.books.filter(b => b.id !== bookId);
         await deleteBookFile(bookId);
         await deleteBookCover(bookId);
+        try { localStorage.removeItem(`kiroku_ocr_pages_${bookId}`); } catch (_) {}
+        this.requestCloudApi(`/api/user/manga/${encodeURIComponent(bookId)}`, { method: 'DELETE' }).catch(() => {});
         this.saveLibrary();
         this.closeModal();
         this.render();
@@ -3949,6 +3951,31 @@ export class MangaView {
     this.updateUndoRedoButtonState();
   }
 
+  async fetchCloudAnnotations(bookId) {
+    if (!bookId || typeof this.requestCloudApi !== 'function') return [];
+    try {
+      const res = await this.requestCloudApi(`/api/user/manga/${encodeURIComponent(bookId)}/annotations`);
+      const list = Array.isArray(res?.annotations) ? res.annotations : [];
+      for (const item of list) {
+        const pageNum = Number(item.page_number || 0);
+        const strokes = Array.isArray(item.strokes) ? item.strokes : [];
+        if (pageNum > 0 && strokes.length > 0) {
+          const key = `${bookId}_p${pageNum}`;
+          if (!this.pageAnnotationsMap.has(key)) {
+            this.pageAnnotationsMap.set(key, strokes);
+            try { await savePageAnnotations(bookId, pageNum, strokes); } catch (_) {}
+          }
+        }
+      }
+      if (list.length > 0 && this.currentBook?.id === bookId) {
+        await this.loadAndRenderPageAnnotations();
+      }
+      return list;
+    } catch (_) {
+      return [];
+    }
+  }
+
   updateCursorState() {
     const wrapper = this.container?.querySelector('#manga-canvas-wrapper');
     if (!wrapper) return;
@@ -4720,9 +4747,13 @@ export class MangaView {
     }
 
     try {
-      const targetDeck = await getUniversalAnkiDeck();
+      const isDesktop = typeof window !== 'undefined' && Boolean(window.desktopAPI?.isDesktop);
+      let targetDeck = await getUniversalAnkiDeck();
       if (!targetDeck) {
-        throw new Error('No Anki deck selected. Please choose a deck in Settings.');
+        if (isDesktop) {
+          throw new Error('No Anki deck selected. Please choose a deck in Settings.');
+        }
+        targetDeck = 'Default';
       }
 
       const cardPayload = {
@@ -5315,9 +5346,13 @@ export class MangaView {
     }
 
     try {
-      const targetDeck = await getUniversalAnkiDeck();
+      const isDesktop = typeof window !== 'undefined' && Boolean(window.desktopAPI?.isDesktop);
+      let targetDeck = await getUniversalAnkiDeck();
       if (!targetDeck) {
-        throw new Error('No Anki deck selected. Please choose a deck in Settings.');
+        if (isDesktop) {
+          throw new Error('No Anki deck selected. Please choose a deck in Settings.');
+        }
+        targetDeck = 'Default';
       }
 
       const cardPayload = {
@@ -5502,11 +5537,14 @@ export class MangaView {
    * ------------------------------------------------------------------------- */
   scheduleNextPagePrefetch() {
     if (!this.currentBook || this.isPrefetching) return;
+    const isDesktop = typeof window !== 'undefined' && Boolean(window.desktopAPI?.isDesktop);
+    if (!isDesktop) return;
     const step = this.getNavigationStep();
     const targetPage = this.currentPage + step;
     if (targetPage > this.pageCount) return;
 
-    const cacheKey = `${this.currentBook.id}_${targetPage}_${this.spreadMode}`;
+    if (this.prebakedOcrMap.has(`${this.currentBook.id}_p${targetPage}`)) return;
+    const cacheKey = `${this.currentBook.id}_p${targetPage}_${this.spreadMode}`;
     if (this.prefetchOcrCache.has(cacheKey)) return;
 
     clearTimeout(this.prefetchTimeout);
@@ -5887,6 +5925,31 @@ export class MangaView {
     this.updateUndoRedoButtonState();
   }
 
+  async fetchCloudAnnotations(bookId) {
+    if (!bookId || typeof this.requestCloudApi !== 'function') return [];
+    try {
+      const res = await this.requestCloudApi(`/api/user/manga/${encodeURIComponent(bookId)}/annotations`);
+      const list = Array.isArray(res?.annotations) ? res.annotations : [];
+      for (const item of list) {
+        const pageNum = Number(item.page_number || 0);
+        const strokes = Array.isArray(item.strokes) ? item.strokes : [];
+        if (pageNum > 0 && strokes.length > 0) {
+          const key = `${bookId}_p${pageNum}`;
+          if (!this.pageAnnotationsMap.has(key)) {
+            this.pageAnnotationsMap.set(key, strokes);
+            try { await savePageAnnotations(bookId, pageNum, strokes); } catch (_) {}
+          }
+        }
+      }
+      if (list.length > 0 && this.currentBook?.id === bookId) {
+        await this.loadAndRenderPageAnnotations();
+      }
+      return list;
+    } catch (_) {
+      return [];
+    }
+  }
+
   async clearCurrentPageAnnotations() {
     if (!this.currentBook) return;
     const isDouble = this.spreadMode === 'double' && this.currentPage < this.pageCount && (this._currentSpreadLeftPageWidth || 0) > 0;
@@ -6202,10 +6265,9 @@ export class MangaView {
 
       // 2. Upload reading progress only if file upload succeeded or metadata registered
       if (ok) {
-        await this.requestCloudApi('/api/user/progress/manga', {
+        await this.requestCloudApi(`/api/user/manga/${encodeURIComponent(book.id)}/progress`, {
           method: 'POST',
           body: {
-            manga_id: book.id,
             chapter_number: 1,
             page_number: book.currentPage || 1,
             completed: (book.currentPage && book.pageCount && book.currentPage >= book.pageCount) ? 1 : 0
@@ -6225,6 +6287,7 @@ export class MangaView {
 
   async loadPrebakedOcrForBook(bookId) {
     if (!bookId) return { ok: false, count: 0 };
+    this.fetchCloudAnnotations(bookId).catch(() => {});
 
     let loadedCount = 0;
     // 1. Try local cache first for instant 0ms hit
@@ -7151,22 +7214,25 @@ export class MangaView {
             }
           }
         } else if (task.type === 'progress') {
-          await this.requestCloudApi('/api/user/progress/manga', {
+          await this.requestCloudApi(`/api/user/manga/${encodeURIComponent(task.bookId)}/progress`, {
             method: 'POST',
             body: {
-              manga_id: task.bookId,
               chapter_number: task.chapterNumber || 1,
               page_number: task.pageNumber || 1,
               completed: task.completed || 0
             }
           });
         } else if (task.type === 'annotation') {
-          await this.requestCloudApi('/api/user/manga/annotations', {
+          let strokes = [];
+          try {
+            const parsed = typeof task.dataJson === 'string' ? JSON.parse(task.dataJson) : task.dataJson;
+            if (Array.isArray(parsed)) strokes = parsed;
+          } catch (_) {}
+          await this.requestCloudApi(`/api/user/manga/${encodeURIComponent(task.bookId)}/annotations`, {
             method: 'POST',
             body: {
-              book_id: task.bookId,
               page_number: task.pageNumber,
-              data_json: task.dataJson
+              strokes
             }
           });
         }

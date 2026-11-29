@@ -449,7 +449,7 @@ def get_user_manga_list(authorization: Optional[str] = Header(None)) -> Any:
                COALESCE(p.completed, 0) as completed,
                p.last_read_at
         FROM user_manga_books b
-        LEFT JOIN user_manga_progress p ON b.user_id = p.user_id AND b.book_id = p.manga_id
+        LEFT JOIN user_manga_progress p ON b.user_id = p.user_id AND b.book_id = p.manga_id AND (p.chapter_number = 1 OR p.chapter_number IS NULL)
         WHERE b.user_id = ?
         ORDER BY b.uploaded_at DESC
         """,

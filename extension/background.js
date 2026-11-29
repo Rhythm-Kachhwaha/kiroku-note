@@ -247,6 +247,7 @@ async function drainAnimeOutbox() {
             }
           } else if (cRes && (cRes.status === 401 || cRes.status === 403)) {
             authExpired = true;
+            await clearStoredCloudTokens().catch(() => {});
             chrome.runtime?.sendMessage?.({ type: "CLOUD_AUTH_CHANGED", authenticated: false, reason: "expired" }).catch?.(() => {});
           } else if (isFatal4xx(cRes)) {
             fatalError = `HTTP ${cRes.status} from cloud`;
@@ -423,6 +424,7 @@ async function drainPendingCardsQueue() {
               saved = true;
             }
           } else if (cloudResp.status === 401 || cloudResp.status === 403) {
+            await clearStoredCloudTokens().catch(() => {});
             chrome.runtime?.sendMessage?.({ type: "CLOUD_AUTH_CHANGED", authenticated: false, reason: "expired" }).catch?.(() => {});
           } else if (isFatalStatus(cloudResp.status)) {
             fatal4xx = cloudResp.status === 409 ? "409 Conflict: payload mismatch" : `HTTP ${cloudResp.status} from cloud`;
@@ -1566,10 +1568,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           sendResponse({ ok: false });
           return;
         }
-        await safeFetch(`http://127.0.0.1:21828/api/cards/${cardId}`, {
+        const resp = await safeFetch(`http://127.0.0.1:21828/api/cards/${cardId}`, {
           method: "DELETE"
         }, 2500);
-        sendResponse({ ok: true });
+        sendResponse({ ok: Boolean(resp?.ok), status: resp?.status });
       } catch (_) {
         sendResponse({ ok: false });
       }
@@ -1584,11 +1586,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           sendResponse({ ok: false });
           return;
         }
+        const resolvedState = (status === "unknown" ? "unseen" : status) || "learning";
         try {
           const resp = await safeFetch("http://127.0.0.1:21828/api/word-states/set", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ expression: word, state: status || "learning" })
+            body: JSON.stringify({ expression: word, state: resolvedState })
           }, 2500);
           const data = await resp.json().catch(() => ({}));
           sendResponse({ ok: resp.ok, data });
@@ -1601,7 +1604,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           method: "POST",
           credentials: "include",
           headers: cloudHeaders,
-          body: JSON.stringify({ expressions: [word], state: status || "learning" })
+          body: JSON.stringify({ expressions: [word], state: resolvedState })
         }, 4000);
         const cloudData = await cloudResp.json().catch(() => ({}));
         sendResponse({ ok: cloudResp.ok, data: cloudData });
@@ -2107,8 +2110,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                   body: JSON.stringify({ code, state }),
                   signal: AbortSignal.timeout(8000)
                 });
-                const exData = await exRes.json();
-                if (exData && exData.token) {
+                const exData = await exRes.json().catch(() => ({}));
+                if (exRes.ok && exData && exData.token) {
                   await chrome.storage.local.set({
                     kiroku_auth_token: exData.token,
                     "kiroku.cloud.auth_token": exData.token,
@@ -2121,11 +2124,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                   sendResponse({ ok: true, token: exData.token });
                   return;
                 }
+                sendResponse({ ok: false, error: exData?.error || exData?.message || `HTTP ${exRes.status}` });
+                return;
               }
             } catch (exErr) {
               console.warn('[Extension] Auth flow exchange error:', exErr);
+              sendResponse({ ok: false, error: exErr?.message || "Auth flow exchange failed" });
+              return;
             }
-            sendResponse({ ok: true });
+            sendResponse({ ok: false, error: "Missing OAuth authorization code" });
           });
           return;
         }
@@ -2256,9 +2263,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             return;
           }
         } catch (_) {}
+        const token = await getStoredCloudToken().catch(() => null);
+        const cloudHeaders = {};
+        if (token) cloudHeaders["Authorization"] = `Bearer ${token}`;
         const cloudRes = await safeFetch(
           `https://kiroku-note.rhythmkach.workers.dev/api/link/sessions?limit=${limit}`,
-          { credentials: "include" },
+          { credentials: "include", headers: cloudHeaders },
           3500
         );
         if (!cloudRes.ok) {

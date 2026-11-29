@@ -154,4 +154,75 @@ describe('Manga Natural Sort', () => {
     assert.ok(modalHtml.includes('Download from Cloud'));
     assert.ok(modalHtml.includes('tactile-btn-primary') && modalHtml.includes('id="btn-cloud-download-now"'), 'Download must be primary action');
   });
+
+  it('mineWord defaults deck_name to Default on iOS/PWA when no Anki deck is configured', async () => {
+    const { MangaView } = await import('../src/ui/views/manga.js');
+    const savedPayloads = [];
+    const origWindow = global.window;
+    const origLocalStorage = global.localStorage;
+    global.window = { desktopAPI: null };
+    global.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+    try {
+      const view = new MangaView(null, {
+        apiClient: {
+          saveAndSyncCard: async (payload) => {
+            savedPayloads.push(payload);
+            return { id: 'cloud_1', sync_status: 'cloud_synced' };
+          }
+        }
+      });
+      view.currentBook = { id: 'b1', title: 'Yotsubato' };
+      view.recognizedText = 'よつば';
+      await view.mineWord('よつば', 'よつば', 'clover', null);
+      assert.strictEqual(savedPayloads.length, 1);
+      assert.strictEqual(savedPayloads[0].deck_name, 'Default');
+    } finally {
+      global.window = origWindow;
+      global.localStorage = origLocalStorage;
+    }
+  });
+
+  it('scheduleNextPagePrefetch uses _p cache key and skips when prebakedOcrMap already has page', async () => {
+    const { MangaView } = await import('../src/ui/views/manga.js');
+    const view = new MangaView();
+    view.currentBook = { id: 'b1', type: 'cbz' };
+    view.currentPage = 1;
+    view.pageCount = 10;
+    view.spreadMode = 'single';
+    view.prebakedOcrMap.set('b1_p2', [{ text: 'テスト' }]);
+    let scheduledKey = null;
+    view.runNextPagePrefetch = (_page, key) => { scheduledKey = key; };
+    const origSetTimeout = global.setTimeout;
+    const origWindow = global.window;
+    global.window = { desktopAPI: { isDesktop: true } };
+    global.setTimeout = (fn) => { fn(); return 1; };
+    try {
+      view.scheduleNextPagePrefetch();
+      assert.strictEqual(scheduledKey, null, 'Should skip prefetch when prebakedOcrMap already has target page');
+      view.prebakedOcrMap.clear();
+      view.scheduleNextPagePrefetch();
+      assert.strictEqual(scheduledKey, 'b1_p2_single', 'Prefetch cache key must include _p to match resolveBubblesForCurrentPage');
+    } finally {
+      global.setTimeout = origSetTimeout;
+      global.window = origWindow;
+    }
+  });
+
+  it('fetchCloudAnnotations pulls GET /api/user/manga/:book_id/annotations into pageAnnotationsMap', async () => {
+    const { MangaView } = await import('../src/ui/views/manga.js');
+    const view = new MangaView();
+    view.requestCloudApi = async (ep) => {
+      if (ep === '/api/user/manga/book_annot_1/annotations') {
+        return {
+          ok: true,
+          annotations: [{ page_number: 3, strokes: [{ points: [[10, 20]] }], updated_at: 1234 }]
+        };
+      }
+      return { ok: false };
+    };
+    assert.strictEqual(typeof view.fetchCloudAnnotations, 'function');
+    await view.fetchCloudAnnotations('book_annot_1');
+    const strokes = view.pageAnnotationsMap.get('book_annot_1_p3');
+    assert.ok(Array.isArray(strokes) && strokes.length === 1);
+  });
 });

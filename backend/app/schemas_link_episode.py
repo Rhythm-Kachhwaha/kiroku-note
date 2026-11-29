@@ -107,6 +107,7 @@ class UpdatePositionRequest(BaseModel):
     episode_key: Optional[str] = None
     media_type: Optional[str] = None
     poster_url: Optional[str] = None
+    synopsis: Optional[str] = None
     source_url: Optional[str] = None
     allow_rewind: bool = False
     duration_ms: Optional[int] = None

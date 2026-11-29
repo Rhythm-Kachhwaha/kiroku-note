@@ -136,7 +136,7 @@ def _parse_episode_number(title: str = "", cue_hash: str = "", explicit_ep: Opti
             r'S\d+\s*E(\d+)',
             r'第\s*(\d+)\s*話',
             r'(?:ep|episode|#)\s*(\d+)',
-            r'(?:^|[\s\-_])(\d{1,3})(?:\s*$|[\s\-_\[.(])',
+            r'[\s\-_](\d{1,3})(?:\s*$|[\s\-_\[.(])',
         ):
             m = re.search(pat, haystack, re.IGNORECASE)
             if m:
@@ -332,6 +332,9 @@ def post_episode_position(
             duration_ms=request.duration_ms,
             completed=request.completed,
             source_url=request.source_url,
+            media_type=request.media_type,
+            poster_url=request.poster_url,
+            synopsis=request.synopsis,
         )
     else:
         rec = {
@@ -541,10 +544,17 @@ def delete_episode(
                     "DELETE FROM user_episode_cues WHERE user_id = ? AND cue_hash = ?",
                     [user_id, episode_hash]
                 )
-                turso.execute(
-                    "DELETE FROM user_anime_progress WHERE user_id = ? AND cue_hash = ?",
-                    [user_id, episode_hash]
-                )
+                synth_match = re.match(r"^(.+)_ep(\d+)$", episode_hash)
+                if synth_match:
+                    turso.execute(
+                        "DELETE FROM user_anime_progress WHERE user_id = ? AND (cue_hash = ? OR (cue_hash = '' AND series_id = ? AND episode_number = ?))",
+                        [user_id, episode_hash, synth_match.group(1), int(synth_match.group(2))]
+                    )
+                else:
+                    turso.execute(
+                        "DELETE FROM user_anime_progress WHERE user_id = ? AND cue_hash = ?",
+                        [user_id, episode_hash]
+                    )
                 deleted = True
         except Exception as e:
             logger.warning(f"Error deleting cloud cues: {e}")
@@ -734,8 +744,8 @@ def post_episode_sync(
         txt = str(c.get("text") or "")[:MAX_CUE_CHARS]
         cue_obj = {
             "i": c.get("i", len(cleaned_cues)),
-            "s": float(c.get("s", 0.0)),
-            "e": float(c.get("e", 0.0)),
+            "s": float(c.get("s") if c.get("s") is not None else c.get("startTime", 0.0)),
+            "e": float(c.get("e") if c.get("e") is not None else c.get("endTime", 0.0)),
             "text": txt
         }
         if "image" in c:

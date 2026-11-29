@@ -262,14 +262,18 @@
     }
 
     buildSessionPayload() {
+      const watchSeconds = Math.round(this.watchSeconds * 10) / 10;
       return {
         session_id: this.sessionId,
         site: this.site,
         title: this.title,
-        watch_seconds: Math.round(this.watchSeconds * 10) / 10,
+        watch_seconds: watchSeconds,
+        watch_time_ms: Math.round(watchSeconds * 1000),
         lines_seen: this.linesSeen,
         words_mined: this.wordsMined,
         gap_words_seen: this.gapWordsSeen,
+        gap_words_encountered: this.gapWordsSeen,
+        cue_hash: this.cueHash || undefined,
         series: this.series || undefined,
         episode_key: this.episodeKey || undefined
       };

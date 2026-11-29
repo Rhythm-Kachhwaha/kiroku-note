@@ -608,6 +608,9 @@ def save_episode_position(
     duration_ms: Optional[int] = None,
     completed: Optional[bool] = None,
     source_url: Optional[str] = None,
+    media_type: Optional[str] = None,
+    poster_url: Optional[str] = None,
+    synopsis: Optional[str] = None,
     conn: Optional[sqlite3.Connection] = None,
 ) -> Dict[str, Any]:
     """Updates last watched position in milliseconds for an episode.
@@ -626,13 +629,16 @@ def save_episode_position(
     dur_val = max(0, duration_ms) if duration_ms is not None else 0
 
     resolved_source_url = (source_url or "").strip()
+    resolved_media_type = (media_type or "").strip() or "anime"
+    resolved_poster_url = (poster_url or "").strip()
+    resolved_synopsis = (synopsis or "").strip()
 
     try:
         with conn:
             conn.execute(
                 """
-                INSERT INTO link_episode (hash, title, site, known_pct, mined, minutes, ts, last_position_ms, duration_ms, series, episode_key, completed, source_url)
-                VALUES (?, ?, ?, 0.0, 0, 0.0, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO link_episode (hash, title, site, known_pct, mined, minutes, ts, last_position_ms, duration_ms, series, episode_key, completed, source_url, media_type, poster_url, synopsis)
+                VALUES (?, ?, ?, 0.0, 0, 0.0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(hash) DO UPDATE SET
                     last_position_ms = CASE
                         WHEN ? = 1 THEN excluded.last_position_ms
@@ -662,10 +668,13 @@ def save_episode_position(
                     END,
                     series = CASE WHEN excluded.series IS NOT NULL THEN excluded.series ELSE link_episode.series END,
                     episode_key = CASE WHEN excluded.episode_key IS NOT NULL THEN excluded.episode_key ELSE link_episode.episode_key END,
-                    source_url = CASE WHEN excluded.source_url != '' THEN excluded.source_url ELSE link_episode.source_url END
+                    source_url = CASE WHEN excluded.source_url != '' THEN excluded.source_url ELSE link_episode.source_url END,
+                    media_type = CASE WHEN excluded.media_type != '' THEN excluded.media_type ELSE link_episode.media_type END,
+                    poster_url = CASE WHEN excluded.poster_url != '' THEN excluded.poster_url ELSE link_episode.poster_url END,
+                    synopsis = CASE WHEN excluded.synopsis != '' THEN excluded.synopsis ELSE link_episode.synopsis END
                 """,
                 (
-                    hash_val, title, site, now_ts, max(0, last_position_ms), dur_val, resolved_series, episode_key, comp_val or 0, resolved_source_url,
+                    hash_val, title, site, now_ts, max(0, last_position_ms), dur_val, resolved_series, episode_key, comp_val or 0, resolved_source_url, resolved_media_type, resolved_poster_url, resolved_synopsis,
                     rewind_flag,
                     comp_val, comp_val,
                     rewind_flag,

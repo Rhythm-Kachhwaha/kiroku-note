@@ -524,3 +524,46 @@ test('Anime Library: handleReviewAction updates episodeInspectorCache live for k
   assert.equal(updated.grammar_points.length, 0, 'Reviewed grammar point must be removed from grammar_points live');
   assert.equal(updated.mined_cards.length, 1, 'Mined word must be added to mined_cards live');
 });
+
+test('Anime Library: _parseEpisodeNum does not misparse leading title numbers like 86', async () => {
+  const { AnimeView } = await import('../src/ui/views/anime.js');
+  const view = new AnimeView(null, { apiClient: { request: async () => [] } });
+  assert.strictEqual(view._parseEpisodeNum({ title: '86 - Eighty Six', episode_number: 1 }), 1);
+  assert.strictEqual(view._parseEpisodeNum({ title: '86 - Eighty Six Episode 4', episode_number: 1 }), 4);
+});
+
+test('Anime Library: silent auto-sync when signed out does not set syncStatus to error', async () => {
+  const { AnimeView } = await import('../src/ui/views/anime.js');
+  const origWindow = global.window;
+  global.window = { desktopAPI: { isDesktop: true } };
+  try {
+    const view = new AnimeView(null, { apiClient: { request: async () => [] } });
+    view._getCloudAuthToken = async () => null;
+    await view.syncAnimeToCloud({ silent: true });
+    assert.notStrictEqual(view.syncStatus, 'error');
+  } finally {
+    global.window = origWindow;
+  }
+});
+
+test('Anime Library: _syncCloudMutation forwards DELETE/PUT to cloud when signed in on Desktop', async () => {
+  const { AnimeView } = await import('../src/ui/views/anime.js');
+  const origWindow = global.window;
+  global.window = { desktopAPI: { isDesktop: true } };
+  const cloudCalls = [];
+  try {
+    const view = new AnimeView(null, { apiClient: { request: async () => ({}) } });
+    view._getCloudAuthToken = async () => 'tok-desktop-1';
+    view.requestCloudApi = async (endpoint, options) => {
+      cloudCalls.push({ endpoint, method: options?.method });
+      return { ok: true };
+    };
+    assert.strictEqual(typeof view._syncCloudMutation, 'function');
+    await view._syncCloudMutation('/api/link/series/Frieren', { method: 'DELETE' });
+    assert.strictEqual(cloudCalls.length, 1);
+    assert.strictEqual(cloudCalls[0].endpoint, '/api/link/series/Frieren');
+    assert.strictEqual(cloudCalls[0].method, 'DELETE');
+  } finally {
+    global.window = origWindow;
+  }
+});

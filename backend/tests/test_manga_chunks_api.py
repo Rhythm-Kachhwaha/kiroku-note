@@ -9,7 +9,7 @@ def client():
 
 def test_manga_chunks_lifecycle(client):
     book_id = "test_chunked_book_vol1"
-    headers = {"Authorization": "Bearer mock-test-token"}
+    headers = {"Authorization": "Bearer test-mock-token"}
 
     # Mock Turso in-memory tables
     fake_books = {}
