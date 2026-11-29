@@ -444,38 +444,6 @@
     async explainGrammar(cue) {
       if (!cue || !cue.text) return;
       const sentence = cue.text.trim();
-      const backendUrl = (this.backendUrl || "http://127.0.0.1:21828").replace(/\/+$/, "");
-
-      try {
-        if (typeof fetch === "function") {
-          const cloudUrl = typeof CLOUD_WORKER_URL !== "undefined" ? CLOUD_WORKER_URL : "https://kiroku-note.rhythmkach.workers.dev";
-          let res = await fetch(`${backendUrl}/api/grammar/explain`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ text: sentence }),
-            signal: AbortSignal.timeout(4000)
-          }).catch(() => null);
-          if (!res || !res.ok) {
-            res = await fetch(`${cloudUrl}/api/grammar/explain`, {
-              method: "POST",
-              credentials: "include",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ text: sentence }),
-              signal: AbortSignal.timeout(6000)
-            }).catch(() => null);
-          }
-          const data = res && res.ok ? await res.json() : null;
-          if (typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
-            chrome.runtime.sendMessage({
-              type: "SP_OPEN_GRAMMAR",
-              text: sentence,
-              explanation: data
-            }).catch(() => {});
-          }
-          return;
-        }
-      } catch (_) {}
-
       if (typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
         chrome.runtime.sendMessage({
           type: "SP_OPEN_GRAMMAR",

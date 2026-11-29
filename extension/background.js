@@ -366,6 +366,7 @@ async function drainPendingCardsQueue() {
     if (!Array.isArray(queue) || queue.length === 0) return 0;
 
     const token = await getStoredCloudToken();
+    let authExpired = false;
     const ackedEntryIds = new Set();
     const ackedItems = new Set();
     const retryStateMap = new Map();
@@ -406,7 +407,7 @@ async function drainPendingCardsQueue() {
       }
 
       // 2. Try cloud edge if target is cloud or local was offline and token is available
-      if (!saved && !fatal4xx && token) {
+      if (!saved && !fatal4xx && !authExpired && token) {
         try {
           const headers = {
             "Content-Type": "application/json",
@@ -424,6 +425,7 @@ async function drainPendingCardsQueue() {
               saved = true;
             }
           } else if (cloudResp.status === 401 || cloudResp.status === 403) {
+            authExpired = true;
             await clearStoredCloudTokens().catch(() => {});
             chrome.runtime?.sendMessage?.({ type: "CLOUD_AUTH_CHANGED", authenticated: false, reason: "expired" }).catch?.(() => {});
           } else if (isFatalStatus(cloudResp.status)) {

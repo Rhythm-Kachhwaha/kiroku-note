@@ -71,7 +71,7 @@ class OcrService:
     def __init__(
         self,
         endpoint: str | None = None,
-        timeout_seconds: float = 15.0,
+        timeout_seconds: float = 30.0,
         health_timeout_seconds: float = 2.0,
         process_manager: Any | None = None,
     ) -> None:
@@ -187,37 +187,41 @@ class OcrService:
 
         pm = self._get_process_manager()
 
-        # If daemon is available, use it via fast localhost HTTP
-        if self.is_available():
-            request = urllib.request.Request(
-                f"{self._endpoint}/detect",
-                data=image_bytes,
-                headers={"Content-Type": "application/octet-stream"},
-                method="POST",
-            )
-            try:
-                with urllib.request.urlopen(request, timeout=self._timeout_seconds) as response:
-                    payload = json.loads(response.read().decode("utf-8"))
-                    boxes = [
-                        [
-                            int(box[0]),
-                            int(box[1]),
-                            int(box[2]),
-                            int(box[3]),
-                            float(box[4]) if len(box) > 4 else 1.0,
-                        ]
-                        for box in payload.get("boxes", [])
-                    ]
-                    return OcrDetectResult(
-                        boxes=boxes,
-                        count=payload.get("count", len(boxes)),
-                        width=payload.get("width", 0),
-                        height=payload.get("height", 0),
-                        duration_ms=float(payload.get("duration_ms", 0.0)),
-                        error=payload.get("error"),
-                    )
-            except Exception as error:
-                logger.debug("Daemon bubble detect error, falling back to local DirectML: %s", error)
+        # Try daemon directly via fast localhost HTTP without a redundant /health roundtrip
+        import base64
+        payload_data = json.dumps({
+            "image": base64.b64encode(image_bytes).decode("ascii"),
+            "conf_threshold": conf_threshold,
+        }).encode("utf-8")
+        request = urllib.request.Request(
+            f"{self._endpoint}/detect",
+            data=payload_data,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=self._timeout_seconds) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+                boxes: list[dict[str, Any]] = []
+                for box in payload.get("boxes", []):
+                    if isinstance(box, dict):
+                        boxes.append(box)
+                    elif isinstance(box, (list, tuple)) and len(box) >= 4:
+                        boxes.append({
+                            "box": [float(box[0]), float(box[1]), float(box[2]), float(box[3])],
+                            "score": float(box[4]) if len(box) > 4 else 1.0,
+                            "type": "bubble",
+                        })
+                return OcrDetectResult(
+                    boxes=boxes,
+                    count=payload.get("count", len(boxes)),
+                    width=payload.get("width", 0),
+                    height=payload.get("height", 0),
+                    duration_ms=float(payload.get("duration_ms", 0.0)),
+                    error=payload.get("error"),
+                )
+        except Exception as error:
+            logger.debug("Daemon bubble detect error, falling back to local DirectML: %s", error)
 
         # Trigger background start of daemon non-blockingly without delaying the user response
         if pm.is_installed() and not pm.is_in_cooldown() and not pm.is_running():

@@ -219,6 +219,17 @@ def create_ocr_app(engine_holder: OcrEngineHolder | None = None) -> FastAPI:
         redoc_url=None,
     )
 
+    if engine_holder is None and os.getenv("KIROKU_OCR_PREWARM", "1").strip() != "0":
+        def _prewarm_ocr() -> None:
+            try:
+                holder.get_detector()
+                if holder.is_available():
+                    holder.get_model()
+            except Exception as exc:
+                logger.debug("Background OCR prewarm skipped: %s", exc)
+
+        threading.Thread(target=_prewarm_ocr, name="kiroku-ocr-prewarm", daemon=True).start()
+
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],

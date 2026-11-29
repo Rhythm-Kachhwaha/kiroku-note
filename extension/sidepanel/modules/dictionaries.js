@@ -1028,8 +1028,30 @@ async function checkHealthStatus() {
   }
 }
 
-async function handleOcrCropProcess({ dataUrl, cropRect, rect, viewport }) {
+async function handleOcrCropProcess({ dataUrl, cropRect, rect, viewport, recognizedText: preRecognizedText }) {
   try {
+    if (typeof preRecognizedText === "string" && preRecognizedText.trim()) {
+      const cleanedText = preRecognizedText.trim();
+      setIndicatorStatus(indicatorOcr, "connected", "OCR: Ready (Loaded)");
+      if (/[\s。！？!?]/u.test(cleanedText) || cleanedText.length > 12) {
+        if (typeof renderTextGrammar === "function") {
+          await renderTextGrammar(cleanedText);
+        }
+        setStatus("OCR sentence captured for grammar analysis.");
+        return;
+      }
+      if (textCaptureInput) {
+        textCaptureInput.value = cleanedText;
+      }
+      if (typeof switchMiningTab === "function") {
+        switchMiningTab("text");
+      }
+      if (typeof handleTextLookup === "function") {
+        await handleTextLookup(cleanedText);
+      }
+      setStatus("OCR text loaded");
+      return;
+    }
     const rawRect = cropRect || rect;
     if (!rawRect) {
       throw new Error("No selection region provided");

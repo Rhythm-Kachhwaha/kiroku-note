@@ -735,7 +735,7 @@ export class ApiClient {
     return this.request('/api/study-modes/consistency');
   }
 
-  // Japanese Morphological Tokenization (Offline WASM First, Backend Fallback)
+  // Japanese Morphological Tokenization (Desktop/Sudachi Backend First, Offline Segmenter Fallback)
   async tokenize(text, mode = 'C') {
     if (!text || typeof text !== 'string') return { tokens: [] };
     const trimmed = text.trim();
@@ -745,26 +745,34 @@ export class ApiClient {
     if (typeof window !== 'undefined' && window.desktopAPI?.tokenize) {
       try {
         const res = await window.desktopAPI.tokenize(trimmed, mode);
-        if (res && Array.isArray(res.tokens)) return res;
+        if (res && Array.isArray(res.tokens) && res.tokens.length > 0) return res;
       } catch (_) {}
     }
 
-    // 2. Try client-side WASM tokenizer
+    // 2. Try local / remote SudachiPy backend (/api/tokenize)
+    try {
+      const apiRes = await this.request('/api/tokenize', {
+        method: 'POST',
+        body: { text: trimmed, mode },
+        timeoutMs: 8000
+      });
+      if (apiRes && Array.isArray(apiRes.tokens) && apiRes.tokens.length > 0) {
+        return apiRes;
+      }
+    } catch (_) {}
+
+    // 3. Try real Sudachi WASM worker if loaded (no regex/rule-based fallback)
     try {
       const wasmMod = await import('../lib/wasm/sudachi_tokenizer.js');
       if (wasmMod && typeof wasmMod.tokenize === 'function') {
         const wasmRes = await wasmMod.tokenize(trimmed, mode);
-        if (wasmRes && Array.isArray(wasmRes.tokens) && wasmRes.tokens.length > 0) {
+        if (wasmRes && Array.isArray(wasmRes.tokens) && wasmRes.tokens.length > 0 && wasmRes.source === 'sudachi_wasm') {
           return wasmRes;
         }
       }
     } catch (_) {}
 
-    // 3. Fallback to local / remote backend
-    return this.request('/api/tokenize', {
-      method: 'POST',
-      body: { text: trimmed, mode }
-    });
+    return { tokens: [] };
   }
 
   // Smart Cloud Progress Sync (Turso pure references)

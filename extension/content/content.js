@@ -65,6 +65,7 @@
 
   // --- 1. Selection-based In-Page Trigger ---
   function captureSelection() {
+    if (!miningMode) return;
     const selection = window.getSelection();
     const text = selection ? selection.toString().trim() : "";
     if (!text) return;
@@ -104,6 +105,7 @@
 
   // --- 2. Shift + Hover Word Scanner (Yomitan/Migaku Style) ---
   function handleShiftHoverScan(e) {
+    if (!miningMode) return;
     if (!e.shiftKey) return;
     if (isEditableElement(e.target)) return;
 

@@ -629,7 +629,7 @@ def save_episode_position(
     dur_val = max(0, duration_ms) if duration_ms is not None else 0
 
     resolved_source_url = (source_url or "").strip()
-    resolved_media_type = (media_type or "").strip() or "anime"
+    resolved_media_type = (media_type or "").strip()
     resolved_poster_url = (poster_url or "").strip()
     resolved_synopsis = (synopsis or "").strip()
 
@@ -638,7 +638,7 @@ def save_episode_position(
             conn.execute(
                 """
                 INSERT INTO link_episode (hash, title, site, known_pct, mined, minutes, ts, last_position_ms, duration_ms, series, episode_key, completed, source_url, media_type, poster_url, synopsis)
-                VALUES (?, ?, ?, 0.0, 0, 0.0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, 0.0, 0, 0.0, ?, ?, ?, ?, ?, ?, ?, COALESCE(NULLIF(?, ''), 'anime'), ?, ?)
                 ON CONFLICT(hash) DO UPDATE SET
                     last_position_ms = CASE
                         WHEN ? = 1 THEN excluded.last_position_ms

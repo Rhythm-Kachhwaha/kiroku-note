@@ -29,7 +29,6 @@ import {
   updateSyncOutboxItem
 } from '../services/manga_storage.js';
 import { uploadMangaChunks, downloadMangaChunks } from '../services/manga_transfer.js';
-import { fetchOrGenerateQrSvg } from '../utils/qr.js';
 
 const STORAGE_KEY_LIBRARY = 'kiroku.manga.library';
 const STORAGE_KEY_FOLDERS = 'kiroku.manga.folders';
@@ -1832,11 +1831,10 @@ export class MangaView {
         <!-- Reader Navigation Top Bar -->
         <header class="manga-reader-topbar">
           <div class="manga-topbar-left">
-            <button type="button" class="tactile-btn tactile-btn-ghost tactile-btn-sm" id="btn-reader-back-library" title="Back to Bookshelf">
+            <button type="button" class="manga-pill-btn" id="btn-reader-back-library" title="Back to Bookshelf">
               <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>
               <span>Bookshelf</span>
             </button>
-            <div class="manga-topbar-divider"></div>
             <div class="manga-reader-book-title" title="${escapeHtml(bookTitle)}">${escapeHtml(bookTitle)}</div>
           </div>
 
@@ -1864,19 +1862,15 @@ export class MangaView {
           </div>
 
           <div class="manga-topbar-center manga-desktop-only">
-            <!-- Spread Mode Toggle (Single vs Double Book View) -->
+            <!-- Spread Mode Toggle (Single vs 2-Page) -->
             <div class="manga-spread-toggle-group">
               <button type="button" class="manga-spread-btn ${!isDouble ? 'is-active' : ''}" id="btn-spread-single" title="Single Page View">
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14z"/></svg>
                 <span>Single</span>
               </button>
               <button type="button" class="manga-spread-btn ${isDouble ? 'is-active' : ''}" id="btn-spread-double" title="2-Page Book Spread View">
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M21 5c-1.11-.35-2.33-.5-3.5-.5-1.95 0-4.05.4-5.5 1.5-1.45-1.1-3.55-1.5-5.5-1.5S2.45 4.9 1 6v14.65c0 .25.25.5.5.5.1 0 .15-.05.25-.05C3.1 20.45 5.05 20 6.5 20c1.95 0 4.05.4 5.5 1.5 1.35-.85 3.8-1.5 5.5-1.5 1.65 0 3.35.3 4.75 1.05.1.05.15.05.25.05.25 0 .5-.25.5-.5V6c-.6-.45-1.25-.75-2-1zm-1 13.5c-1.1-.35-2.3-.5-3.5-.5-1.7 0-4.15.65-5.5 1.5V8c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5v11.5z"/></svg>
                 <span>2-Page</span>
               </button>
             </div>
-
-            <div class="manga-topbar-divider"></div>
 
             <!-- Zoom Controls Group -->
             <div class="manga-zoom-controls">
@@ -1889,50 +1883,50 @@ export class MangaView {
               <button type="button" class="manga-zoom-btn" id="btn-zoom-in" title="Zoom In (+)">
                 <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
               </button>
-              <button type="button" class="manga-zoom-btn" id="btn-zoom-fit-width" title="Fit to Width">
-                <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M4 6h16v2H4V6zm0 5h16v2H4v-2zm0 5h16v2H4v-2z"/></svg>
-              </button>
             </div>
 
-            <div class="manga-topbar-divider"></div>
-
-            <!-- Interaction Tool Toggle Group (Move/Pan vs Select/OCR vs Draw/Pencil vs Eraser) -->
-            <div class="manga-tool-toggle-group">
-              <button type="button" class="manga-tool-toggle-btn ${this.activeTool === 'move' ? 'is-active' : ''}" id="btn-tool-move" title="Pan / Move Tool (Hold Space or press H)">
-                <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M10 9h4V6h3l-5-5-5 5h3v3zm-1 1H6V7l-5 5 5 5v-3h3v-4zm14 2l-5-5v3h-3v4h3v3l5-5zm-9 3h-4v3H7l5 5 5-5h-3v-3z"/></svg>
-                <span>Move</span>
-              </button>
-              <button type="button" class="manga-tool-toggle-btn ${this.activeTool === 'select' ? 'is-active' : ''}" id="btn-tool-select" title="OCR Box Selection Tool (Press S / Shift+Drag)">
-                <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M3 5v4h2V5h4V3H5c-1.1 0-2 .9-2 2zm2 10H3v4c0 1.1.9 2 2 2h4v-2H5v-4zm14 4h-4v2h4c1.1 0 2-.9 2-2v-4h-2v4zm0-16h-4v2h4v4h2V5c0-1.1-.9-2-2-2z"/></svg>
-                <span>Select</span>
-              </button>
-              <button type="button" class="manga-tool-toggle-btn ${this.activeTool === 'draw' ? 'is-active' : ''}" id="btn-tool-draw" title="Pencil / Annotation Tool (Press P)">
+            <!-- Annotate Dropdown (Move, Select, Pencil, Eraser, Clear Ink) -->
+            <div class="manga-annotate-dropdown-wrap" id="manga-annotate-dropdown-wrap">
+              <button type="button" class="manga-pill-btn manga-annotate-trigger ${this.activeTool !== 'move' ? 'is-active' : ''}" id="btn-annotate-dropdown" title="Reader & Annotation Tools" aria-expanded="false">
                 <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
-                <span>Pencil</span>
+                <span>Annotate</span>
+                <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/></svg>
               </button>
-              <button type="button" class="manga-tool-toggle-btn ${this.activeTool === 'eraser' ? 'is-active' : ''}" id="btn-tool-eraser" title="Eraser Tool (Press E)">
-                <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M15.14 3c-.51 0-1.02.2-1.41.59L2.59 14.73c-.78.78-.78 2.05 0 2.83L5.03 20H2v2h8.97l8.44-8.44c.78-.78.78-2.05 0-2.83l-2.86-2.86c-.39-.39-.9-.59-1.41-.59zm-1.41 3.41l2.86 2.86-2.03 2.03-2.86-2.86 2.03-2.03z"/></svg>
-                <span>Eraser</span>
-              </button>
+              <div class="manga-annotate-dropdown-menu" id="manga-annotate-dropdown-menu" style="display: none;">
+                <button type="button" class="manga-dropdown-item ${this.activeTool === 'move' ? 'is-active' : ''}" id="btn-tool-move" title="Pan / Move Tool (Hold Space or press H)">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M10 9h4V6h3l-5-5-5 5h3v3zm-1 1H6V7l-5 5 5 5v-3h3v-4zm14 2l-5-5v3h-3v4h3v3l5-5zm-9 3h-4v3H7l5 5 5-5h-3v-3z"/></svg>
+                  <span>Move</span>
+                </button>
+                <button type="button" class="manga-dropdown-item ${this.activeTool === 'select' ? 'is-active' : ''}" id="btn-tool-select" title="OCR Box Selection Tool (Press S / Shift+Drag)">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M3 5v4h2V5h4V3H5c-1.1 0-2 .9-2 2zm2 10H3v4c0 1.1.9 2 2 2h4v-2H5v-4zm14 4h-4v2h4c1.1 0 2-.9 2-2v-4h-2v4zm0-16h-4v2h4v4h2V5c0-1.1-.9-2-2-2z"/></svg>
+                  <span>Select</span>
+                </button>
+                <button type="button" class="manga-dropdown-item ${this.activeTool === 'draw' ? 'is-active' : ''}" id="btn-tool-draw" title="Pencil / Annotation Tool (Press P)">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
+                  <span>Pencil</span>
+                </button>
+                <button type="button" class="manga-dropdown-item ${this.activeTool === 'eraser' ? 'is-active' : ''}" id="btn-tool-eraser" title="Eraser Tool (Press E)">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M15.14 3c-.51 0-1.02.2-1.41.59L2.59 14.73c-.78.78-.78 2.05 0 2.83L5.03 20H2v2h8.97l8.44-8.44c.78-.78.78-2.05 0-2.83l-2.86-2.86c-.39-.39-.9-.59-1.41-.59zm-1.41 3.41l2.86 2.86-2.03 2.03-2.86-2.86 2.03-2.03z"/></svg>
+                  <span>Eraser</span>
+                </button>
+                <div class="manga-dropdown-divider"></div>
+                <button type="button" class="manga-dropdown-item is-danger" id="btn-clear-annotations-menu" title="Clear page annotations">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M16 9v10H8V9h8m-1.5-6h-5l-1 1H5v2h14V4h-3.5l-1-1zM18 7H6v12c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7z"/></svg>
+                  <span>Clear Ink</span>
+                </button>
+              </div>
             </div>
           </div>
 
           <div class="manga-topbar-right manga-desktop-only">
             <!-- Tactile Bubble Detection Controls -->
-            <button type="button" class="tactile-btn tactile-btn-gold tactile-btn-sm" id="btn-detect-bubbles" title="Detect Speech Bubbles via AI">
+            <button type="button" class="manga-pill-btn manga-pill-coral is-active" id="btn-detect-bubbles" title="Detect Speech Bubbles via AI">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-2 12H6v-2h12v2zm0-3H6V9h12v2zm0-3H6V6h12v2z"/></svg>
               <span id="label-detect-bubbles">AI Bubbles</span>
             </button>
 
-            <button type="button" class="tactile-btn tactile-btn-ghost tactile-btn-sm" id="btn-clear-bubbles" title="Clear Bubble Overlays">
-              <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
-              <span>Clear</span>
-            </button>
-
-            <div class="manga-topbar-divider"></div>
-
             <!-- Bookmarks Drawer Toggle Button -->
-            <button type="button" class="tactile-btn tactile-btn-ghost tactile-btn-sm manga-reader-bookmark-btn ${isCurrentPageBookmarked ? 'is-active' : ''}" id="btn-reader-bookmarks" title="Bookmarks & Page Notes">
+            <button type="button" class="manga-pill-btn manga-reader-bookmark-btn ${isCurrentPageBookmarked ? 'is-active' : ''}" id="btn-reader-bookmarks" title="Bookmarks & Page Notes">
               <svg class="manga-bookmark-svg ${isCurrentPageBookmarked ? 'is-active' : ''}" viewBox="0 0 24 24" width="14" height="14">
                 <path class="manga-bookmark-ribbon" d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>
               </svg>
@@ -1940,13 +1934,13 @@ export class MangaView {
             </button>
 
             <!-- Study Sidebar Toggle Button -->
-            <button type="button" class="tactile-btn tactile-btn-ghost tactile-btn-sm" id="btn-toggle-study-sidebar" title="Toggle Study Inspector Sidebar">
+            <button type="button" class="manga-pill-btn manga-pill-sidebar ${this.sidebarVisible ? 'is-active' : ''}" id="btn-toggle-study-sidebar" title="Toggle Study Inspector Sidebar">
               <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H14V5h5v14z"/></svg>
               <span>Sidebar</span>
             </button>
 
             <!-- Fullscreen Focus Mode Button -->
-            <button type="button" class="tactile-btn tactile-btn-ghost tactile-btn-sm ${this.isFullscreenFocus ? 'is-active' : ''}" id="btn-reader-fullscreen" title="Toggle Fullscreen Focus Mode (F)">
+            <button type="button" class="manga-pill-btn ${this.isFullscreenFocus ? 'is-active' : ''}" id="btn-reader-fullscreen" title="Toggle Fullscreen Focus Mode (F)">
               <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
               <span id="label-reader-fullscreen">${this.isFullscreenFocus ? 'Exit Focus' : 'Focus'}</span>
             </button>
@@ -2084,60 +2078,64 @@ export class MangaView {
               </div>
             </div>
 
-            <!-- Plain Bubble Dialogue Card (Interactive Words, Matches Popover SS2) -->
+            <!-- Active Bubble Dialogue Card -->
             <div class="manga-sidebar-sentence-card" id="manga-sidebar-sentence-card">
               <div class="manga-sidebar-sentence-header">
-                <span class="text-xs text-gold font-bold">Bubble Dialogue</span>
-                <div class="flex items-center gap-1">
-                  <button type="button" class="manga-tool-btn ${this.furiganaEnabled ? 'is-active' : ''}" id="btn-toggle-furigana" title="Toggle Furigana Readings">
-                    <span>振仮名</span>
-                    <span class="manga-furigana-state text-gold">${this.furiganaEnabled ? 'ON' : 'OFF'}</span>
-                  </button>
-                  <button type="button" class="manga-tool-btn" id="btn-edit-sentence" title="Edit Japanese text if OCR misread a character">
-                    <svg viewBox="0 0 24 24" width="11" height="11" fill="currentColor"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
-                    <span>Edit</span>
-                  </button>
-                  <button type="button" class="manga-tool-btn" id="btn-copy-sentence" title="Copy Japanese Sentence">
-                    <svg viewBox="0 0 24 24" width="11" height="11" fill="currentColor"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>
-                    <span>Copy</span>
-                  </button>
-                </div>
+                <span class="manga-active-bubble-badge font-mono" id="manga-active-bubble-label">ACTIVE BUBBLE · #01</span>
+                <span class="manga-tap-lookup-hint">Tap word to lookup</span>
               </div>
               <div class="manga-sentence-words-flow font-japanese ${!this.furiganaEnabled ? 'hide-furigana' : ''}" id="manga-sidebar-sentence-text">
                 <span class="text-xs text-muted">Click any speech bubble or drag-select on manga to inspect</span>
               </div>
-            </div>
-
-            <!-- Hero Target Word Card (Shows Word instead of OCR image) -->
-            <div class="manga-sidebar-hero-word-wrap" id="manga-sidebar-hero-word-wrap">
-              <span class="manga-hero-word-reading font-japanese" id="manga-target-reading"></span>
-              <span class="manga-hero-word-expression font-japanese" id="manga-target-expression">—</span>
-              <div class="manga-hero-word-meta">
-                <span class="manga-jlpt-badge" id="manga-target-jlpt" style="display: none;">N5</span>
+              <div class="manga-sidebar-sentence-actions">
+                <button type="button" class="manga-tool-btn ${this.furiganaEnabled ? 'is-active' : ''}" id="btn-toggle-furigana" title="Toggle Furigana Readings">
+                  <span>振仮名</span>
+                  <span class="manga-furigana-state text-gold">${this.furiganaEnabled ? 'ON' : 'OFF'}</span>
+                </button>
+                <button type="button" class="manga-tool-btn" id="btn-edit-sentence" title="Edit Japanese text if OCR misread a character">
+                  <svg viewBox="0 0 24 24" width="11" height="11" fill="currentColor"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
+                  <span>Edit</span>
+                </button>
+                <button type="button" class="manga-tool-btn" id="btn-copy-sentence" title="Copy Japanese Sentence">
+                  <svg viewBox="0 0 24 24" width="11" height="11" fill="currentColor"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>
+                  <span>Copy</span>
+                </button>
               </div>
             </div>
 
-            <!-- 1-Click Save Flashcard Button -->
-            <button type="button" class="tactile-btn tactile-btn-gold w-full manga-mine-btn" id="btn-sidebar-mine-card">
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
-              <span id="label-sidebar-mine-card">Save</span>
-            </button>
-
-            <div class="manga-sidebar-body">
-              <!-- Definitions / Glosses -->
-              <div class="manga-sidebar-section" id="manga-definitions-section" style="display: none;">
-                <div class="manga-section-subhead">
-                  <span>Definitions</span>
+            <!-- Cream Dictionary Card (Matches Reference UI) -->
+            <div class="manga-sidebar-cream-card" id="manga-sidebar-cream-card">
+              <!-- Hero Target Word Card -->
+              <div class="manga-sidebar-hero-word-wrap" id="manga-sidebar-hero-word-wrap">
+                <span class="manga-hero-word-reading font-japanese" id="manga-target-reading"></span>
+                <span class="manga-hero-word-expression font-japanese" id="manga-target-expression">—</span>
+                <div class="manga-hero-word-meta">
+                  <span class="manga-jlpt-badge" id="manga-target-jlpt" style="display: none;">N5</span>
                 </div>
-                <div class="manga-definitions-list" id="manga-definitions-list"></div>
               </div>
 
-              <!-- Kanji Breakdown -->
-              <div class="manga-sidebar-section" id="manga-kanji-section" style="display: none;">
-                <div class="manga-section-subhead">
-                  <span>Kanji Breakdown</span>
+              <!-- 1-Click Save Flashcard Button -->
+              <button type="button" class="tactile-btn tactile-btn-gold w-full manga-mine-btn" id="btn-sidebar-mine-card">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
+                <span id="label-sidebar-mine-card">Save</span>
+              </button>
+
+              <div class="manga-sidebar-body">
+                <!-- Definitions / Glosses -->
+                <div class="manga-sidebar-section" id="manga-definitions-section" style="display: none;">
+                  <div class="manga-section-subhead">
+                    <span>Definitions</span>
+                  </div>
+                  <div class="manga-definitions-list" id="manga-definitions-list"></div>
                 </div>
-                <div class="manga-kanji-cards-grid" id="manga-kanji-cards-grid"></div>
+
+                <!-- Kanji Breakdown -->
+                <div class="manga-sidebar-section" id="manga-kanji-section" style="display: none;">
+                  <div class="manga-section-subhead">
+                    <span>Kanji Breakdown</span>
+                  </div>
+                  <div class="manga-kanji-cards-grid" id="manga-kanji-cards-grid"></div>
+                </div>
               </div>
             </div>
           </aside>
@@ -2393,18 +2391,46 @@ export class MangaView {
     const btnZoomFitWidth = this.container.querySelector('#btn-zoom-fit-width');
     btnZoomFitWidth?.addEventListener('click', () => this.fitWidth());
 
+    // Annotate Dropdown Menu Toggle
+    const btnAnnotateDropdown = this.container.querySelector('#btn-annotate-dropdown');
+    const annotateMenu = this.container.querySelector('#manga-annotate-dropdown-menu');
+    const closeAnnotateMenu = () => {
+      if (annotateMenu) annotateMenu.style.display = 'none';
+      if (btnAnnotateDropdown) btnAnnotateDropdown.setAttribute('aria-expanded', 'false');
+    };
+    btnAnnotateDropdown?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!annotateMenu) return;
+      const isOpen = annotateMenu.style.display !== 'none';
+      annotateMenu.style.display = isOpen ? 'none' : 'flex';
+      btnAnnotateDropdown.setAttribute('aria-expanded', isOpen ? 'false' : 'true');
+    });
+    if (this._docAnnotateCloseHandler) {
+      document.removeEventListener('click', this._docAnnotateCloseHandler);
+    }
+    this._docAnnotateCloseHandler = (e) => {
+      const wrap = this.container?.querySelector('#manga-annotate-dropdown-wrap');
+      if (wrap && !wrap.contains(e.target)) {
+        closeAnnotateMenu();
+      }
+    };
+    document.addEventListener('click', this._docAnnotateCloseHandler);
+
     // Move vs Select vs Draw vs Eraser Interaction Tools
     const btnToolMove = this.container.querySelector('#btn-tool-move');
-    btnToolMove?.addEventListener('click', () => this.setActiveTool('move'));
+    btnToolMove?.addEventListener('click', () => { this.setActiveTool('move'); closeAnnotateMenu(); });
 
     const btnToolSelect = this.container.querySelector('#btn-tool-select');
-    btnToolSelect?.addEventListener('click', () => this.setActiveTool('select'));
+    btnToolSelect?.addEventListener('click', () => { this.setActiveTool('select'); closeAnnotateMenu(); });
 
     const btnToolDraw = this.container.querySelector('#btn-tool-draw');
-    btnToolDraw?.addEventListener('click', () => this.setActiveTool('draw'));
+    btnToolDraw?.addEventListener('click', () => { this.setActiveTool('draw'); closeAnnotateMenu(); });
 
     const btnToolEraser = this.container.querySelector('#btn-tool-eraser');
-    btnToolEraser?.addEventListener('click', () => this.setActiveTool('eraser'));
+    btnToolEraser?.addEventListener('click', () => { this.setActiveTool('eraser'); closeAnnotateMenu(); });
+
+    const btnClearNotesMenu = this.container.querySelector('#btn-clear-annotations-menu');
+    btnClearNotesMenu?.addEventListener('click', () => { this.clearCurrentPageAnnotations(); closeAnnotateMenu(); });
 
     // Color Swatches, Color Picker & Size Controls
     const colorSwatches = this.container.querySelectorAll('.manga-color-swatch');
@@ -2518,10 +2544,13 @@ export class MangaView {
     btnEditSentence?.addEventListener('click', () => this.openEditSentenceModal());
 
     const btnDetect = this.container.querySelector('#btn-detect-bubbles');
-    btnDetect?.addEventListener('click', () => this.detectBubblesOnCurrentPage());
-
-    const btnClear = this.container.querySelector('#btn-clear-bubbles');
-    btnClear?.addEventListener('click', () => this.clearBubbleOverlays());
+    btnDetect?.addEventListener('click', () => {
+      if (this.detectedBubbles.length > 0) {
+        this.clearBubbleOverlays();
+      } else {
+        this.detectBubblesOnCurrentPage();
+      }
+    });
 
     const btnToggleSidebar = this.container.querySelector('#btn-toggle-study-sidebar');
     btnToggleSidebar?.addEventListener('click', () => this.toggleSidebar());
@@ -3208,10 +3237,6 @@ export class MangaView {
         }
       });
       if (res && (res === true || res.success)) {
-        const buffer = (res && res.buffer) ? res.buffer : (this._memoryBookBuffers?.get(book.id));
-        if (buffer) {
-          await this.downloadBookToFile(book, buffer);
-        }
         this.closeModal();
         await this.loadAndOpenBook(book.id);
       } else {
@@ -3892,6 +3917,8 @@ export class MangaView {
 
   setActiveTool(tool) {
     this.activeTool = tool;
+    const btnAnnotate = this.container?.querySelector('#btn-annotate-dropdown');
+    if (btnAnnotate) btnAnnotate.classList.toggle('is-active', tool !== 'move');
     const btnMove = this.container?.querySelector('#btn-tool-move');
     const btnSelect = this.container?.querySelector('#btn-tool-select');
     const btnDraw = this.container?.querySelector('#btn-tool-draw');
@@ -3929,9 +3956,10 @@ export class MangaView {
         const strokes = Array.isArray(item.strokes) ? item.strokes : [];
         if (pageNum > 0 && strokes.length > 0) {
           const key = `${bookId}_p${pageNum}`;
-          if (!this.pageAnnotationsMap.has(key)) {
+          const existing = this.pageAnnotationsMap.get(key);
+          if (!existing || existing.length === 0) {
             this.pageAnnotationsMap.set(key, strokes);
-            try { await savePageAnnotations(bookId, pageNum, strokes); } catch (_) {}
+            try { await storePageAnnotations(bookId, pageNum, strokes); } catch (_) {}
           }
         }
       }
@@ -4303,7 +4331,7 @@ export class MangaView {
       cropCtx.imageSmoothingQuality = 'high';
       cropCtx.drawImage(canvas, cropX1, cropY1, width, height, 0, 0, targetW, targetH);
 
-      this.activeCropDataUrl = cropCanvas.toDataURL('image/png');
+      this.activeCropDataUrl = cropCanvas.toDataURL('image/jpeg', 0.92);
     }
 
     if (prebakedText && typeof prebakedText === 'string' && prebakedText.trim()) {
@@ -4346,7 +4374,8 @@ export class MangaView {
       const res = await this.apiClient.request('/api/ocr/recognize', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ image: base64Data })
+        body: JSON.stringify({ image: base64Data }),
+        timeoutMs: 30000
       });
 
       if (res && res.text) {
@@ -4366,43 +4395,36 @@ export class MangaView {
     if (!sentence) return;
     this.recognizedText = sentence;
 
-    // 1. Tokenize sentence using Subtitle Annotator API (Sudachi / MeCab / OpenJLPT)
+    // 1. High-fidelity Morphological Tokenizer (Desktop / Backend SudachiPy first, Intl.Segmenter fallback)
     let tokens = [];
     try {
-      const annotateRes = await this.apiClient.annotateText(sentence);
-      if (annotateRes && annotateRes.cues && annotateRes.cues[0] && Array.isArray(annotateRes.cues[0].tokens)) {
-        tokens = annotateRes.cues[0].tokens;
-      }
-    } catch (err) {
-      console.debug('[MangaView] annotateText fallback to tokenize:', err);
-    }
-
-    // 2. High-fidelity Morphological Tokenizer (Offline WASM Sudachi / desktopAPI / Cloud /api/tokenize)
-    if (!tokens || tokens.length === 0) {
-      try {
-        const tokRes = await this.apiClient.tokenize(sentence, 'C');
-        if (tokRes && Array.isArray(tokRes.tokens) && tokRes.tokens.length > 0) {
-          tokens = tokRes.tokens.map(t => ({
-            surface: t.surface || t.surface_form || t.text || '',
-            lemma: t.dictionary_form || t.lemma || t.normalized || t.surface || '',
+      const tokRes = await this.apiClient.tokenize(sentence, 'C');
+      if (tokRes && Array.isArray(tokRes.tokens) && tokRes.tokens.length > 0) {
+        tokens = tokRes.tokens.map(t => {
+          const surface = t.surface || t.surface_form || t.text || '';
+          const rawLemma = t.dictionary_form || t.lemma || t.normalized || '';
+          return {
+            surface,
+            lemma: (rawLemma && rawLemma !== '*') ? rawLemma : surface,
             reading: t.reading || t.reading_form || '',
             pos: Array.isArray(t.part_of_speech) ? t.part_of_speech.join(', ') : (t.part_of_speech || t.pos || '')
-          }));
-        }
-      } catch (tokErr) {
-        console.debug('[MangaView] tokenize fallback to regex:', tokErr);
+          };
+        });
       }
+    } catch (tokErr) {
+      console.debug('[MangaView] tokenize fallback to annotateText:', tokErr);
     }
 
-    // 3. Fallback: if tokenization is completely unavailable, use regex tokenizer
+    // 2. Fallback to Subtitle Annotator API (Sudachi / OpenJLPT) if tokenize returned empty
     if (!tokens || tokens.length === 0) {
-      const matches = sentence.match(/[\u4e00-\u9faf\u3040-\u309f\u30a0-\u30ff]+|[^\u4e00-\u9faf\u3040-\u309f\u30a0-\u30ff\s]+/g) || [sentence];
-      tokens = matches.map(word => ({
-        surface: word,
-        lemma: word,
-        reading: '',
-        pos: ''
-      }));
+      try {
+        const annotateRes = await this.apiClient.annotateText(sentence);
+        if (annotateRes && annotateRes.cues && annotateRes.cues[0] && Array.isArray(annotateRes.cues[0].tokens)) {
+          tokens = annotateRes.cues[0].tokens;
+        }
+      } catch (err) {
+        console.debug('[MangaView] annotateText fallback:', err);
+      }
     }
 
     this.recognizedTokens = tokens;
@@ -4509,7 +4531,9 @@ export class MangaView {
     if (!token) return;
     this.activeToken = token;
 
-    const targetWord = (token.lemma || token.surface || token.text || '').trim();
+    const rawLemma = (token.lemma && token.lemma !== '*') ? token.lemma : '';
+    const surfaceWord = (token.surface || token.text || '').trim();
+    const targetWord = (rawLemma || surfaceWord).trim();
     if (!targetWord) return;
 
     // Highlight all matching clickable word spans in both sidebar and popover
@@ -4573,7 +4597,14 @@ export class MangaView {
     }
 
     try {
-      const captureData = await this.apiClient.captureText(targetWord);
+      let captureData = await this.apiClient.captureText(targetWord);
+      const hasEntries = captureData && (captureData.meaning || (captureData.entries && captureData.entries.length) || (captureData.dictionary_entries && captureData.dictionary_entries.length));
+      if (!hasEntries && surfaceWord && surfaceWord !== targetWord) {
+        const surfaceCapture = await this.apiClient.captureText(surfaceWord).catch(() => null);
+        if (surfaceCapture && (surfaceCapture.meaning || (surfaceCapture.entries && surfaceCapture.entries.length) || (surfaceCapture.dictionary_entries && surfaceCapture.dictionary_entries.length))) {
+          captureData = surfaceCapture;
+        }
+      }
       this.activeCaptureData = captureData;
 
       const reading = captureData.reading || token.reading || '';
@@ -4814,6 +4845,8 @@ export class MangaView {
     this.sidebarVisible = true;
     const sidebar = this.container?.querySelector('#manga-study-sidebar');
     if (sidebar) sidebar.style.display = 'flex';
+    const btnSidebar = this.container?.querySelector('#btn-toggle-study-sidebar');
+    if (btnSidebar) btnSidebar.classList.add('is-active');
     const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (cb) => setTimeout(cb, 0);
     raf(() => {
       this.applyZoom();
@@ -4825,6 +4858,8 @@ export class MangaView {
     this.sidebarVisible = false;
     const sidebar = this.container?.querySelector('#manga-study-sidebar');
     if (sidebar) sidebar.style.display = 'none';
+    const btnSidebar = this.container?.querySelector('#btn-toggle-study-sidebar');
+    if (btnSidebar) btnSidebar.classList.remove('is-active');
     const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (cb) => setTimeout(cb, 0);
     raf(() => {
       this.applyZoom();
@@ -4942,7 +4977,8 @@ export class MangaView {
       const res = await this.apiClient.request('/api/ocr/detect', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ image: fullPageB64, conf_threshold: 0.35 })
+        body: JSON.stringify({ image: fullPageB64, conf_threshold: 0.35 }),
+        timeoutMs: 30000
       });
 
       if (res && Array.isArray(res.boxes)) {
@@ -5127,6 +5163,10 @@ export class MangaView {
         e.stopPropagation();
         this.triggerHaptic('medium');
         this.selectedBubbleIndex = idx;
+        const activeBubbleLabel = this.container?.querySelector('#manga-active-bubble-label');
+        if (activeBubbleLabel) {
+          activeBubbleLabel.textContent = `ACTIVE BUBBLE · #${String(idx + 1).padStart(2, '0')}`;
+        }
         overlayLayer.querySelectorAll('.manga-bubble-hitbox').forEach(b => b.classList.remove('is-selected'));
         bubbleEl.classList.add('is-selected');
 
@@ -5154,11 +5194,12 @@ export class MangaView {
     }
     const label = this.container?.querySelector('#label-detect-bubbles');
     if (label) {
-      label.textContent = 'Detect Bubbles (AI)';
+      label.textContent = 'AI Bubbles';
     }
     const btn = this.container?.querySelector('#btn-detect-bubbles');
     if (btn && !this.isAutoDetecting) {
       btn.disabled = false;
+      btn.classList.remove('is-active');
     }
     this.detectedBubbles = [];
     this.selectedBubbleIndex = -1;
@@ -5542,7 +5583,8 @@ export class MangaView {
       const res = await this.apiClient.request('/api/ocr/detect', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ image: fullPageB64, conf_threshold: 0.35 })
+        body: JSON.stringify({ image: fullPageB64, conf_threshold: 0.35 }),
+        timeoutMs: 30000
       });
 
       if (res && Array.isArray(res.boxes)) {
@@ -5891,31 +5933,6 @@ export class MangaView {
     }
 
     this.updateUndoRedoButtonState();
-  }
-
-  async fetchCloudAnnotations(bookId) {
-    if (!bookId || typeof this.requestCloudApi !== 'function') return [];
-    try {
-      const res = await this.requestCloudApi(`/api/user/manga/${encodeURIComponent(bookId)}/annotations`);
-      const list = Array.isArray(res?.annotations) ? res.annotations : [];
-      for (const item of list) {
-        const pageNum = Number(item.page_number || 0);
-        const strokes = Array.isArray(item.strokes) ? item.strokes : [];
-        if (pageNum > 0 && strokes.length > 0) {
-          const key = `${bookId}_p${pageNum}`;
-          if (!this.pageAnnotationsMap.has(key)) {
-            this.pageAnnotationsMap.set(key, strokes);
-            try { await savePageAnnotations(bookId, pageNum, strokes); } catch (_) {}
-          }
-        }
-      }
-      if (list.length > 0 && this.currentBook?.id === bookId) {
-        await this.loadAndRenderPageAnnotations();
-      }
-      return list;
-    } catch (_) {
-      return [];
-    }
   }
 
   async clearCurrentPageAnnotations() {
@@ -6778,16 +6795,33 @@ export class MangaView {
 
   async fetchCloudBooks() {
     try {
-      // Sync cloud library folders & state
+      // Sync cloud library folders, bookmarks & state
       try {
         const stateRes = await this.requestCloudApi('/api/user/manga/library-state', { method: 'GET' });
-        if (stateRes && stateRes.ok && Array.isArray(stateRes.folders) && stateRes.folders.length > 0) {
-          const folderMap = new Map((this.folders || []).map(f => [f.id, f]));
-          for (const f of stateRes.folders) {
-            if (f && f.id) folderMap.set(f.id, f);
+        if (stateRes && stateRes.ok) {
+          if (Array.isArray(stateRes.folders) && stateRes.folders.length > 0) {
+            const folderMap = new Map((this.folders || []).map(f => [f.id, f]));
+            for (const f of stateRes.folders) {
+              if (f && f.id) folderMap.set(f.id, f);
+            }
+            this.folders = Array.from(folderMap.values());
+            this.saveFolders();
           }
-          this.folders = Array.from(folderMap.values());
-          this.saveFolders();
+          if (stateRes.bookmarks && typeof stateRes.bookmarks === 'object') {
+            this._cloudBookmarksByBook = stateRes.bookmarks;
+            let bmChanged = false;
+            for (const b of (this.books || this.library || [])) {
+              const cloudBms = stateRes.bookmarks[b.id];
+              if (Array.isArray(cloudBms) && cloudBms.length > 0) {
+                const existing = Array.isArray(b.bookmarks) ? b.bookmarks : [];
+                if (existing.length === 0) {
+                  b.bookmarks = cloudBms;
+                  bmChanged = true;
+                }
+              }
+            }
+            if (bmChanged) this.saveLibrary();
+          }
         }
       } catch (_) {}
 
@@ -7111,8 +7145,9 @@ export class MangaView {
       return;
     }
 
-    // Auto-clear stale queue if older than 90 seconds to prevent getting stuck
-    if (queue && queue.startedAt && Date.now() - queue.startedAt > 90000) {
+    // Auto-clear stale queue only if inactive for >15 minutes (large multi-volume syncs can exceed 90s)
+    const lastTouch = queue?.updatedAt || queue?.startedAt;
+    if (queue && lastTouch && Date.now() - lastTouch > 15 * 60 * 1000) {
       console.warn('[MangaSync] Clearing stale sync queue');
       localStorage.removeItem(STORAGE_KEY_SYNC_QUEUE);
       this.isSyncing = false;

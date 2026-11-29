@@ -444,14 +444,17 @@ async function quickAddAndSync(candidate, candidateElement, btnEl) {
 
     const isDup = Boolean(body?.is_duplicate || body?.status === "already_saved");
     if (typeof minedWordsSet !== "undefined") minedWordsSet.add(expr);
-    if (typeof lastCaptureSource !== "undefined" && lastCaptureSource?.type === "video") {
+    const isVideoContext = (typeof lastCaptureSource !== "undefined" && lastCaptureSource?.type === "video")
+      || (typeof currentMiningTab !== "undefined" && currentMiningTab === "video")
+      || Boolean(typeof animeSessionLoggerInstance !== "undefined" && animeSessionLoggerInstance?.cueHash);
+    if (isVideoContext) {
       if (typeof animeSessionLoggerInstance !== "undefined" && animeSessionLoggerInstance?.recordWordMined) {
         animeSessionLoggerInstance.recordWordMined(expr);
       }
       if (typeof chrome !== "undefined" && chrome.tabs?.query) {
         chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
           const tabId = tabs?.[0]?.id;
-          if (tabId) chrome.tabs.sendMessage(tabId, { type: "KIROKU_WORD_MINED", word: expr }).catch(() => {});
+          if (tabId) chrome.tabs.sendMessage(tabId, { type: "KIROKU_WORD_MINED", lemma: expr, surface: expr, word: expr }).catch(() => {});
         });
       }
     }

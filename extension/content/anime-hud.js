@@ -1473,7 +1473,8 @@
       getEl("hud-btn-open-panel")?.addEventListener("click", () => {
         try {
           if (typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
-            chrome.runtime.sendMessage({ type: "SP_OPEN_GRAMMAR" }).catch(() => {});
+            const cueText = String(this.currentCue?.text || "").trim();
+            chrome.runtime.sendMessage({ type: "SP_OPEN_GRAMMAR", text: cueText }).catch(() => {});
           }
         } catch (_) {}
       });

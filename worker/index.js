@@ -798,12 +798,12 @@ app.post('/api/user/manga/:book_id/progress', async (c) => {
   const chapterNumber = Number(body.chapter || body.chapter_number || 1);
   const completed = body.completed ? 1 : 0;
   const lastReadAt = Number(body.last_read_at || body.lastReadAt || Math.floor(Date.now() / 1000));
-  const bubbleDisplay = String(body.bubble_display || body.bubbleDisplay || 'show');
+  const bubbleDisplay = body.bubble_display || body.bubbleDisplay || null;
 
   await initTursoSchema(c);
   await queryTurso(c, `
     INSERT INTO user_manga_progress (user_id, manga_id, chapter_number, page_number, completed, last_read_at, bubble_display)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, COALESCE(?, 'show'))
     ON CONFLICT (user_id, manga_id, chapter_number) DO UPDATE SET
       page_number = excluded.page_number,
       completed = excluded.completed,
@@ -812,7 +812,7 @@ app.post('/api/user/manga/:book_id/progress', async (c) => {
     WHERE excluded.last_read_at >= user_manga_progress.last_read_at OR user_manga_progress.last_read_at IS NULL
   `, [userId, bookId, chapterNumber, pageNumber, completed, lastReadAt, bubbleDisplay]);
 
-  return c.json({ ok: true, book_id: bookId, page_number: pageNumber, completed, last_read_at: lastReadAt, bubble_display: bubbleDisplay });
+  return c.json({ ok: true, book_id: bookId, page_number: pageNumber, completed, last_read_at: lastReadAt, bubble_display: bubbleDisplay || 'show' });
 });
 
 app.post('/api/user/manga/:book_id/annotations', async (c) => {
@@ -902,7 +902,9 @@ app.post('/api/user/manga/upload', async (c) => {
       file_type = CASE WHEN excluded.file_type != '' THEN excluded.file_type ELSE user_manga_books.file_type END,
       size = CASE WHEN excluded.size > 0 THEN excluded.size ELSE user_manga_books.size END,
       total_pages = CASE WHEN excluded.total_pages > 0 THEN excluded.total_pages ELSE user_manga_books.total_pages END,
-      cover_url = CASE WHEN excluded.cover_url != '' THEN excluded.cover_url ELSE user_manga_books.cover_url END
+      uploaded_at = excluded.uploaded_at,
+      cover_url = CASE WHEN excluded.cover_url != '' THEN excluded.cover_url ELSE user_manga_books.cover_url END,
+      file_data = CASE WHEN excluded.file_data != '' THEN excluded.file_data ELSE user_manga_books.file_data END
   `, [
     userId,
     bookId,
@@ -916,6 +918,29 @@ app.post('/api/user/manga/upload', async (c) => {
     String(body?.file_data || '')
   ]);
   return c.json({ ok: true, book_id: bookId });
+});
+
+app.get('/api/user/manga/:book_id/file', async (c) => {
+  const auth = await authenticateRequest(c);
+  if (!auth.authenticated || !auth.user?.sub) return c.json({ error: 'Unauthorized' }, 401);
+  const userId = auth.user.sub;
+  const bookId = c.req.param('book_id');
+  await initTursoSchema(c);
+  const res = await queryTurso(
+    c,
+    `SELECT file_data, filename, file_type FROM user_manga_books WHERE user_id = ? AND book_id = ? LIMIT 1`,
+    [userId, bookId]
+  );
+  const row = res.rows?.[0];
+  const rawData = row ? String(_cellVal(row[0], '') || '') : '';
+  if (!rawData) return c.json({ error: 'Manga file not found' }, 404);
+  const b64 = rawData.includes(',') ? rawData.split(',', 2)[1] : rawData;
+  const binStr = atob(b64);
+  const bytes = new Uint8Array(binStr.length);
+  for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+  const fType = String(_cellVal(row[2], 'cbz') || 'cbz').toLowerCase();
+  const contentType = fType === 'pdf' ? 'application/pdf' : 'application/octet-stream';
+  return new Response(bytes, { status: 200, headers: { 'Content-Type': contentType } });
 });
 
 app.get('/api/user/manga/library-state', async (c) => {
@@ -1211,8 +1236,12 @@ app.get('/api/link/series', async (c, next) => {
         const parsedMined = JSON.parse(String(_cellVal(r[9], '[]') || '[]'));
         if (Array.isArray(parsedMined)) cMined = parsedMined.length;
       } catch (_) {}
-      if (!seriesMap.has(sName)) {
-        seriesMap.set(sName, {
+      const cSlug = _normSeriesSlug(sName);
+      let targetKey = seriesMap.has(sName) ? sName : (cSlug ? slugToKey.get(cSlug) : null);
+      if (!targetKey) {
+        targetKey = sName;
+        if (cSlug) slugToKey.set(cSlug, targetKey);
+        seriesMap.set(targetKey, {
           series: sName,
           title_english: sName,
           title_native: '',
@@ -1222,7 +1251,7 @@ app.get('/api/link/series', async (c, next) => {
           episodes: [],
         });
       }
-      seriesMap.get(sName).episodes.push({
+      seriesMap.get(targetKey).episodes.push({
         hash: cHash,
         title: cTitle || `Episode ${epNum}`,
         site,
@@ -1423,7 +1452,23 @@ app.delete('/api/link/episodes/:cue_hash', async (c, next) => {
       [userId, cueHash, synthMatch[1], Number(synthMatch[2])]
     );
   } else {
-    await queryTurso(c, `DELETE FROM user_anime_progress WHERE user_id = ? AND cue_hash = ?`, [userId, cueHash]);
+    const cueMeta = await queryTurso(
+      c,
+      `SELECT series, episode_number FROM user_episode_cues WHERE user_id = ? AND cue_hash = ? LIMIT 1`,
+      [userId, cueHash]
+    );
+    const metaRow = cueMeta.rows?.[0];
+    if (metaRow) {
+      const mSeries = String(_cellVal(metaRow[0], '') || '');
+      const mEp = Number(_cellVal(metaRow[1], 0)) || 0;
+      await queryTurso(
+        c,
+        `DELETE FROM user_anime_progress WHERE user_id = ? AND (cue_hash = ? OR (cue_hash = '' AND series_id = ? AND episode_number = ?))`,
+        [userId, cueHash, mSeries, mEp]
+      );
+    } else {
+      await queryTurso(c, `DELETE FROM user_anime_progress WHERE user_id = ? AND cue_hash = ?`, [userId, cueHash]);
+    }
   }
   await queryTurso(c, `DELETE FROM user_episode_cues WHERE user_id = ? AND cue_hash = ?`, [userId, cueHash]);
   return c.json({ deleted: true, hash: cueHash });
@@ -2802,36 +2847,6 @@ app.get('/api/user/progress/vocab/due', async (c, next) => {
     });
   }
   return c.json({ ok: true, count: dueCards.length, due_cards: dueCards });
-});
-
-app.post('/api/user/progress/anime', async (c, next) => {
-  if (!c.env?.TURSO_DATABASE_URL) return next();
-  const auth = await authenticateRequest(c);
-  if (!auth.authenticated || !auth.user?.sub) return c.json({ error: 'Unauthorized', message: 'Authentication required' }, 401);
-  const userId = auth.user.sub;
-  const body = await c.req.json().catch(() => ({}));
-  const seriesId = String(body?.series_id || '').trim();
-  if (!seriesId) return c.json({ error: 'series_id required' }, 400);
-  await initTursoSchema(c);
-  const nowTs = Date.now();
-  await queryTurso(c, `
-    INSERT INTO user_anime_progress (user_id, series_id, episode_number, last_position_ms, duration_ms, completed, last_watched_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT (user_id, series_id, episode_number) DO UPDATE SET
-      last_position_ms = MAX(user_anime_progress.last_position_ms, excluded.last_position_ms),
-      duration_ms = MAX(user_anime_progress.duration_ms, excluded.duration_ms),
-      completed = MAX(user_anime_progress.completed, excluded.completed),
-      last_watched_at = excluded.last_watched_at
-  `, [
-    userId,
-    seriesId,
-    Number(body?.episode_number || 1) || 1,
-    Number(body?.last_position_ms || 0) || 0,
-    Number(body?.duration_ms || 0) || 0,
-    body?.completed ? 1 : 0,
-    nowTs,
-  ]);
-  return c.json({ ok: true, series_id: seriesId });
 });
 
 app.get('/api/user/progress/anime/:series_id', async (c, next) => {

@@ -255,11 +255,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
   if (message?.type === "SP_OPEN_GRAMMAR") {
-    const sentence = String(message.text || "").trim();
+    const sentence = String(message.text || currentActiveCue?.text || "").trim();
+    if (typeof switchMiningTab === "function") {
+      switchMiningTab("text");
+    }
     if (sentence && typeof renderTextGrammar === "function") {
-      if (typeof switchMiningTab === "function") {
-        switchMiningTab("text");
-      }
       renderTextGrammar(sentence);
     }
     sendResponse?.({ ok: true });
@@ -283,7 +283,8 @@ if (typeof chrome !== "undefined" && chrome.storage?.onChanged) {
       if (typeof animeTranscriptInstance !== "undefined" && animeTranscriptInstance) {
         animeTranscriptInstance.setCues(loadedSubtitleCues);
       }
-      if (loadedSubtitleCues.length > 0) {
+      const needsAnnotation = loadedSubtitleCues.some((c) => c && (!Array.isArray(c.tokens) || c.tokens.length === 0));
+      if (loadedSubtitleCues.length > 0 && needsAnnotation) {
         annotateLoadedSubtitles(loadedSubtitleCues).catch(() => { });
       }
       if (changes.active_subtitle_filename?.newValue && subtitlesFileStatus) {

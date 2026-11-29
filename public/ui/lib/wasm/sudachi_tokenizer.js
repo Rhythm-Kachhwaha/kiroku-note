@@ -122,7 +122,7 @@ export async function tokenize(text, mode = 'C') {
       const timeout = setTimeout(() => {
         if (pendingRequests.has(currentId)) {
           pendingRequests.delete(currentId);
-          resolve(fallbackTokenize(text));
+          resolve({ tokens: [], error: 'Sudachi WASM timeout' });
         }
       }, 3000);
 
@@ -131,9 +131,9 @@ export async function tokenize(text, mode = 'C') {
           clearTimeout(timeout);
           resolve(result);
         },
-        reject: (_err) => {
+        reject: (err) => {
           clearTimeout(timeout);
-          resolve(fallbackTokenize(text));
+          resolve({ tokens: [], error: err?.message || 'Sudachi WASM error' });
         }
       });
 
@@ -141,22 +141,6 @@ export async function tokenize(text, mode = 'C') {
     });
   }
 
-  return fallbackTokenize(text);
-}
-
-export function fallbackTokenize(text) {
-  const matches = text.match(/[\u4e00-\u9faf\u3040-\u309f\u30a0-\u30ff]+|[a-zA-Z0-9]+|[^\s\w\u4e00-\u9faf\u3040-\u309f\u30a0-\u30ff]+/g) || [text];
-  return {
-    tokens: matches.map(word => ({
-      surface: word,
-      dictionary_form: word,
-      normalized_form: word,
-      reading: '',
-      part_of_speech: ['名詞', '普通名詞', '*', '*'],
-      inflection_type: '*',
-      inflection_form: '*'
-    })),
-    source: 'client_fallback'
-  };
+  return { tokens: [], error: 'Sudachi WASM not loaded' };
 }
 

@@ -96,20 +96,12 @@ export class AnimeView {
 
   _mergeEpisodesIntoList(curEps, incomingEps = []) {
     for (const ep of (incomingEps || [])) {
-      let epNum = Number(ep.episode_number || 0);
-      if (!epNum) {
-        const m = String(ep.title || ep.hash || '').match(/\d+/);
-        epNum = m ? parseInt(m[0], 10) : 1;
-      }
+      const epNum = this._parseEpisodeNum(ep) || 1;
 
       const existing = curEps.find(e => {
         if (e.hash && ep.hash && e.hash === ep.hash) return true;
         if (e.episode_key && ep.episode_key && e.episode_key === ep.episode_key) return true;
-        let eNum = Number(e.episode_number || 0);
-        if (!eNum) {
-          const m = String(e.title || e.hash || '').match(/\d+/);
-          eNum = m ? parseInt(m[0], 10) : 0;
-        }
+        const eNum = this._parseEpisodeNum(e) || 0;
         return epNum > 0 && eNum === epNum;
       });
 
@@ -3026,6 +3018,7 @@ export class AnimeView {
         if (confirmed) {
           try {
             await this.apiClient.request(`/api/link/series/${encodeURIComponent(seriesName)}`, { method: 'DELETE' });
+            this._syncCloudMutation(`/api/link/series/${encodeURIComponent(seriesName)}`, 'DELETE');
             this.seriesList = this.seriesList.filter(s => s.series !== seriesName);
             try {
               if (typeof localStorage !== 'undefined') {
@@ -3885,8 +3878,12 @@ export class AnimeView {
     if (this._delegatedContainer && this._delegatedClickHandler && typeof this._delegatedContainer.removeEventListener === 'function') {
       this._delegatedContainer.removeEventListener('click', this._delegatedClickHandler);
     }
+    if (this._delegatedContainer && this._delegatedChangeHandler && typeof this._delegatedContainer.removeEventListener === 'function') {
+      this._delegatedContainer.removeEventListener('change', this._delegatedChangeHandler);
+    }
     this._delegatedContainer = null;
     this._delegatedClickHandler = null;
+    this._delegatedChangeHandler = null;
     if (this._autoSyncTimer) {
       clearTimeout(this._autoSyncTimer);
       this._autoSyncTimer = null;

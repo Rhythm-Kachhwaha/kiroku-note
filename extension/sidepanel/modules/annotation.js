@@ -172,7 +172,15 @@ async function annotateLoadedSubtitles(cues) {
       if (!res || !res.ok) {
         try {
           const cloudUrl = typeof CLOUD_WORKER_URL !== "undefined" ? CLOUD_WORKER_URL : "https://kiroku-note.rhythmkach.workers.dev";
-          res = await fetch(`${cloudUrl}/api/subtitle/annotate`, fetchOpts);
+          const token = typeof getStoredCloudToken === "function" ? await getStoredCloudToken().catch(() => null) : null;
+          const cloudOpts = {
+            ...fetchOpts,
+            headers: {
+              ...fetchOpts.headers,
+              ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            },
+          };
+          res = await fetch(`${cloudUrl}/api/subtitle/annotate`, cloudOpts);
         } catch (_) {}
       }
 
@@ -206,19 +214,19 @@ async function annotateLoadedSubtitles(cues) {
           harvestMissedWords(currentActiveCue);
         }
       }
-
-      try {
-        if (typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
-          chrome.runtime.sendMessage({
-            type: "UPDATE_ANNOTATED_CUES",
-            cues: batch
-          }).catch(() => {});
-        }
-      } catch (_) {}
     } catch (err) {
       if (err.name === "AbortError") break;
     }
   }
+
+  try {
+    if (cueList.length > 0 && typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
+      chrome.runtime.sendMessage({
+        type: "UPDATE_ANNOTATED_CUES",
+        cues: cueList
+      }).catch(() => {});
+    }
+  } catch (_) {}
 
   if (Array.isArray(recentSubtitleCues) && recentSubtitleCues.length > 0 && typeof harvestMissedWords === "function") {
     harvestMissedWords(recentSubtitleCues);

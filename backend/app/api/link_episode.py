@@ -304,6 +304,8 @@ def post_episode_position(
                         completed=1 if request.completed else 0,
                         series_title=s_name,
                         media_type=request.media_type or "anime",
+                        poster_url=request.poster_url,
+                        synopsis=request.synopsis,
                         cue_hash=cue_hash,
                         last_watched_at=now_ts
                     ),
@@ -540,6 +542,10 @@ def delete_episode(
             from app.db.turso_client import get_turso_client
             turso = get_turso_client()
             if turso.is_configured:
+                cue_meta = turso.execute(
+                    "SELECT series, episode_number FROM user_episode_cues WHERE user_id = ? AND cue_hash = ? LIMIT 1",
+                    [user_id, episode_hash]
+                )
                 turso.execute(
                     "DELETE FROM user_episode_cues WHERE user_id = ? AND cue_hash = ?",
                     [user_id, episode_hash]
@@ -549,6 +555,13 @@ def delete_episode(
                     turso.execute(
                         "DELETE FROM user_anime_progress WHERE user_id = ? AND (cue_hash = ? OR (cue_hash = '' AND series_id = ? AND episode_number = ?))",
                         [user_id, episode_hash, synth_match.group(1), int(synth_match.group(2))]
+                    )
+                elif cue_meta.rows:
+                    c_series = str(cue_meta.rows[0][0] or "")
+                    c_ep = int(cue_meta.rows[0][1] or 0)
+                    turso.execute(
+                        "DELETE FROM user_anime_progress WHERE user_id = ? AND (cue_hash = ? OR (cue_hash = '' AND series_id = ? AND episode_number = ?))",
+                        [user_id, episode_hash, c_series, c_ep]
                     )
                 else:
                     turso.execute(
@@ -631,6 +644,8 @@ def put_series_category(
                 )
         except Exception as e:
             logger.warning(f"Error updating cloud category: {e}")
+        if not is_prod:
+            update_series_category(series_name=series_name, media_type=request.media_type)
         return {"series": series_name, "media_type": request.media_type, "updated": True}
 
     success = update_series_category(series_name=series_name, media_type=request.media_type)
