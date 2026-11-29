@@ -79,7 +79,7 @@ export class SettingsView {
     this.container.innerHTML = `
       <div class="settings-view-wrapper">
         <div class="settings-view-container">
-          <!-- Canonical Kiroku Brand Header with Prominent Animated Typing Cat Mascot -->
+          <!-- Canonical Kiroku Brand Header with Typing Cat Mascot -->
           <div class="grammar-header-row settings-header-row">
             <div class="settings-header-left">
               <div class="grammar-brand-header" aria-label="Settings 設定">
@@ -90,10 +90,9 @@ export class SettingsView {
                   <span class="hero-letter">設</span><span class="hero-letter">定</span>
                 </span>
               </div>
-              <p class="settings-subtitle">Personalize your Japanese study curriculum, dictionary, Anki mining, and system preferences.</p>
+              <p class="settings-subtitle">Study pace, dictionary, Anki mining, cloud sync, and media shortcuts.</p>
             </div>
 
-            <!-- Right Header Companion Mascot: Large Animated Typing Cat -->
             <div class="settings-header-companion">
               <div class="settings-cat-avatar" title="Kiroku Study Companion">
                 <img src="./ui/assets/mascot/Cat typing.svg" alt="Cat typing" class="settings-cat-img" />
@@ -107,283 +106,226 @@ export class SettingsView {
             <button type="button" class="btn-dismiss-error" id="btn-dismiss-settings-error" aria-label="Dismiss error"><svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></button>
           </div>
 
-          <!-- Top Segmented Category Navigation Bar (5 Categories) -->
-          <div class="settings-nav-bar" id="settings-nav-bar">
-            <nav class="tactile-segmented settings-tab-segmented" id="settings-nav-rail" role="tablist" aria-label="Settings Categories">
-              <button type="button" class="tactile-segmented-btn ${this.activeCategory === 'study' ? 'is-active' : ''}" data-category="study" data-target="settings-section-level" role="tab" aria-selected="${this.activeCategory === 'study'}" id="tab-btn-study">
-                <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M12 3L1 9l11 6 9-4.91V17h2V9L12 3zM5 13.18v4L12 21l7-3.82v-4L12 17l-7-3.82z"/></svg>
-                <span>Study &amp; Reading</span>
-              </button>
-              <button type="button" class="tactile-segmented-btn ${this.activeCategory === 'anki-dict' ? 'is-active' : ''}" data-category="anki-dict" data-target="settings-section-dictionary-anki" role="tab" aria-selected="${this.activeCategory === 'anki-dict'}" id="tab-btn-anki-dict">
-                <svg class="anki-logo-svg" role="img" viewBox="0 0 24 24" width="18" height="18" fill="var(--industrial-aqua)" xmlns="http://www.w3.org/2000/svg"><title>Anki</title><path d="m15.845 22.627-.169.131-.182.091c-.109.042-.23.069-.362.079-.27.021-.611-.036-.989-.16-.686-.223-1.537-.67-2.256-.973-.343-.145-.633-.281-.829-.254-.197.027-.44.236-.73.467-.611.486-1.311 1.145-1.91 1.546-.331.22-.644.368-.91.42-.13.026-.255.032-.37.021l-.201-.038-.196-.082-.177-.119-.143-.145a1.3 1.3 0 0 1-.187-.32c-.104-.25-.154-.593-.154-.99.001-.721.164-1.669.23-2.447.031-.37.07-.687-.016-.866-.087-.178-.359-.345-.67-.55-.65-.431-1.494-.893-2.06-1.34-.312-.246-.548-.498-.681-.735a1.3 1.3 0 0 1-.134-.345l-.025-.202.016-.213.059-.205.094-.18c.064-.097.145-.191.246-.277.207-.175.517-.33.895-.452.685-.222 1.637-.361 2.397-.539.362-.084.676-.145.819-.281.144-.138.217-.45.316-.808.209-.752.387-1.696.638-2.373.138-.373.305-.676.489-.874.091-.098.187-.176.286-.235l.185-.086.207-.051.214-.006.2.033c.113.03.226.079.339.148.231.143.473.389.706.711.424.584.85 1.446 1.253 2.114.192.318.347.598.522.692.174.094.494.068.865.052.78-.034 1.734-.157 2.455-.128.397.017.736.081.983.195.12.055.223.123.31.201l.14.148.112.181.072.201.03.202c.007.115-.005.238-.036.368-.063.263-.223.57-.457.891-.425.583-1.113 1.254-1.623 1.845-.244.281-.463.514-.498.71-.035.194.089.49.219.838.273.731.684 1.601.879 2.295.108.382.151.725.119.995-.015.131-.049.252-.095.358l-.098.179zm-1.54-18.929c-.018-.057-.07-.226-.122-.346-.17-.387-.418-.846-.544-1.216-.166-.483-.099-.88.102-1.096.201-.214.592-.308 1.086-.177.377.1.851.316 1.249.458.125.044.297.084.354.096.047-.032.193-.134.291-.221.316-.282.675-.659.988-.894.408-.305.807-.366 1.074-.241.266.124.476.468.504.977.021.391-.037.909-.049 1.331-.004.132.011.309.017.366.046.035.187.142.301.209.365.213.835.438 1.155.662.417.294.597.655.56.947-.035.293-.296.599-.773.782-.365.141-.875.246-1.28.364-.126.037-.29.106-.343.129-.019.056-.077.223-.105.351-.091.413-.159.93-.274 1.304-.151.487-.438.77-.727.826s-.661-.098-.983-.494c-.246-.303-.504-.756-.742-1.105-.074-.11-.19-.243-.229-.287-.058-.001-.235-.004-.366.009-.421.042-.933.135-1.324.141-.51.008-.867-.177-1.011-.435-.142-.257-.11-.659.167-1.088.212-.328.563-.713.822-1.047.08-.104.171-.256.202-.305"/></svg>
-                <span>Anki &amp; Dictionary</span>
-              </button>
-              <button type="button" class="tactile-segmented-btn ${this.activeCategory === 'account' ? 'is-active' : ''}" data-category="account" role="tab" aria-selected="${this.activeCategory === 'account'}" id="tab-btn-account">
-                <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 3c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3zm0 14.2c-2.5 0-4.71-1.28-6-3.22.03-1.99 4-3.08 6-3.08 1.99 0 5.97 1.09 6 3.08-1.29 1.94-3.5 3.22-6 3.22z"/></svg>
-                <span>Account &amp; Sync</span>
-              </button>
-              <button type="button" class="tactile-segmented-btn ${this.activeCategory === 'video' ? 'is-active' : ''}" data-category="video" data-target="settings-section-link" role="tab" aria-selected="${this.activeCategory === 'video'}" id="tab-btn-video">
-                <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M4 6.47L5.76 10H20v8H4V6.47M22 4h-4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4z"/></svg>
-                <span>Video &amp; Subtitles</span>
-              </button>
-              <button type="button" class="tactile-segmented-btn ${this.activeCategory === 'system' ? 'is-active' : ''}" data-category="system" data-target="settings-section-diagnostics" role="tab" aria-selected="${this.activeCategory === 'system'}" id="tab-btn-system">
-                <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-2 10h-4v4h-2v-4H7v-2h4V7h2v4h4v2z"/></svg>
-                <span>System &amp; Advanced</span>
-              </button>
+          <!-- Sticky Quick-Jump Bar + Saved Stamp -->
+          <div class="settings-quickjump-bar" id="settings-nav-bar">
+            <nav class="settings-quickjump-pills" id="settings-nav-rail" aria-label="Settings Sections">
+              <button type="button" class="quickjump-pill is-active" data-target="settings-section-study" id="tab-btn-study">Study &amp; Pace</button>
+              <button type="button" class="quickjump-pill" data-target="settings-section-anki" id="tab-btn-anki-dict">Anki &amp; Dict</button>
+              <button type="button" class="quickjump-pill" data-target="settings-section-sync" id="tab-btn-account">Sync &amp; Mobile</button>
+              <button type="button" class="quickjump-pill" data-target="settings-section-media" id="tab-btn-video">Subtitles, AI &amp; Keys</button>
+              <button type="button" class="quickjump-pill" data-target="settings-section-system" id="tab-btn-system">System</button>
             </nav>
+            <span class="settings-saved-stamp" id="settings-saved-stamp" aria-live="polite">SAVED</span>
           </div>
 
-          <!-- Category Panels Wrapper -->
-          <div class="settings-panels-wrapper mt-3">
-            <!-- 1. STUDY & READING CATEGORY -->
-            <div class="settings-category-panel ${this.activeCategory === 'study' ? 'is-active' : ''}" id="settings-panel-study" data-category="study" style="${this.activeCategory === 'study' ? 'display: block;' : 'display: none;'}">
-              <section class="settings-section" id="settings-section-level">
-                <div class="settings-cards-grid">
-                  <!-- Target JLPT Study Level Card -->
-                  <div class="settings-card tactile-card" id="settings-card-level">
-                    <div class="budget-slider-stage">
-                      <div class="budget-card">
-                        <div class="card-header">
-                          <div class="header-text">
-                            <span class="label">Universal JLPT Study Level</span>
-                            <span class="sub">Set your target Japanese study level.</span>
-                          </div>
-                          <span class="status-badge">
-                            <span class="tier" data-tier="safe"><span class="tier-icon"></span>Active</span>
-                          </span>
-                        </div>
+          <!-- Single-Page Neo-Brutalist Bento -->
+          <div class="settings-bento-flow">
 
-                        <div class="value-display">
-                          <span class="live-amount" id="jlpt-level-current" data-ghost="N3">N3</span>
-                          <span class="per-month">TARGET LEVEL</span>
+            <!-- 1. STUDY & READING -->
+            <section class="settings-bento-group" id="settings-section-study" data-group="study">
+              <div class="bento-group-header">
+                <span class="bento-stamp bento-stamp-vermilion">STUDY &amp; READING</span>
+              </div>
+              <div class="settings-bento-grid">
+                <!-- Target JLPT Study Level Card (Restored Original) -->
+                <div class="settings-card tactile-card bento-span-2" id="settings-card-level">
+                  <div class="budget-slider-stage">
+                    <div class="budget-card">
+                      <div class="card-header">
+                        <div class="header-text">
+                          <span class="label">Universal JLPT Study Level</span>
+                          <span class="sub">Set your target Japanese study level.</span>
                         </div>
+                        <span class="status-badge">
+                          <span class="tier" data-tier="safe"><span class="tier-icon"></span>Active</span>
+                        </span>
+                      </div>
 
-                        <div class="slider-wrap">
-                          <div class="live-tooltip" aria-hidden="true"></div>
-                          <div class="track-marks" aria-hidden="true">
-                            <span></span><span></span><span></span><span></span><span></span>
-                          </div>
-                          <div class="track-base">
-                            <div class="track-fill"></div>
-                          </div>
-                          <div class="fx-anchor" aria-hidden="true">
-                            <span class="shock-ring"></span><span class="shock-ring"></span>
-                            <span class="spark"></span><span class="spark"></span>
-                            <span class="spark"></span><span class="spark"></span>
-                            <span class="spark"></span><span class="spark"></span>
-                            <span class="spark"></span><span class="spark"></span>
-                            <span class="spark"></span><span class="spark"></span>
-                          </div>
-                          <div class="steps-row" id="settings-level-pills" role="radiogroup" aria-label="Universal JLPT study level">
-                            <input type="radio" name="jlpt-level" id="jlpt-n5" class="step" value="N5">
-                            <label for="jlpt-n5" class="tick" aria-label="N5"></label>
-                            <input type="radio" name="jlpt-level" id="jlpt-n4" class="step" value="N4">
-                            <label for="jlpt-n4" class="tick" aria-label="N4"></label>
-                            <input type="radio" name="jlpt-level" id="jlpt-n3" class="step" value="N3" checked>
-                            <label for="jlpt-n3" class="tick" aria-label="N3"></label>
-                            <input type="radio" name="jlpt-level" id="jlpt-n2" class="step" value="N2">
-                            <label for="jlpt-n2" class="tick" aria-label="N2"></label>
-                            <input type="radio" name="jlpt-level" id="jlpt-n1" class="step" value="N1">
-                            <label for="jlpt-n1" class="tick" aria-label="N1"></label>
-                          </div>
-                        </div>
+                      <div class="value-display">
+                        <span class="live-amount" id="jlpt-level-current" data-ghost="N3">N3</span>
+                        <span class="per-month">TARGET LEVEL</span>
+                      </div>
 
-                        <div class="scale">
-                          <span>N5</span><span>N4</span><span>N3</span><span>N2</span><span>N1</span>
+                      <div class="slider-wrap">
+                        <div class="live-tooltip" aria-hidden="true"></div>
+                        <div class="track-marks" aria-hidden="true">
+                          <span></span><span></span><span></span><span></span><span></span>
                         </div>
-                        <div class="card-footnote">
-                          Your target level sets the focus for Kanji, Vocabulary, Grammar, and Practice.
+                        <div class="track-base">
+                          <div class="track-fill"></div>
                         </div>
+                        <div class="fx-anchor" aria-hidden="true">
+                          <span class="shock-ring"></span><span class="shock-ring"></span>
+                          <span class="spark"></span><span class="spark"></span>
+                          <span class="spark"></span><span class="spark"></span>
+                          <span class="spark"></span><span class="spark"></span>
+                          <span class="spark"></span><span class="spark"></span>
+                          <span class="spark"></span><span class="spark"></span>
+                        </div>
+                        <div class="steps-row" id="settings-level-pills" role="radiogroup" aria-label="Universal JLPT study level">
+                          <input type="radio" name="jlpt-level" id="jlpt-n5" class="step" value="N5">
+                          <label for="jlpt-n5" class="tick" aria-label="N5"></label>
+                          <input type="radio" name="jlpt-level" id="jlpt-n4" class="step" value="N4">
+                          <label for="jlpt-n4" class="tick" aria-label="N4"></label>
+                          <input type="radio" name="jlpt-level" id="jlpt-n3" class="step" value="N3" checked>
+                          <label for="jlpt-n3" class="tick" aria-label="N3"></label>
+                          <input type="radio" name="jlpt-level" id="jlpt-n2" class="step" value="N2">
+                          <label for="jlpt-n2" class="tick" aria-label="N2"></label>
+                          <input type="radio" name="jlpt-level" id="jlpt-n1" class="step" value="N1">
+                          <label for="jlpt-n1" class="tick" aria-label="N1"></label>
+                        </div>
+                      </div>
+
+                      <div class="scale">
+                        <span>N5</span><span>N4</span><span>N3</span><span>N2</span><span>N1</span>
+                      </div>
+                      <div class="card-footnote">
+                        Your target level sets the focus for Kanji, Vocabulary, Grammar, and Practice.
                       </div>
                     </div>
                   </div>
+                </div>
 
-                  <!-- Reading & Furigana Preferences Card -->
-                  <div class="settings-card tactile-card" id="card-reading-preferences">
-                    <div class="card-header-row">
-                      <div>
-                        <h3 class="card-title">Reading &amp; Furigana Display</h3>
-                        <p class="card-desc">Configure ruby reading annotations and pitch accent highlights.</p>
-                      </div>
+                <!-- Reading & Display Preferences -->
+                <div class="settings-card tactile-card" id="card-reading-preferences">
+                  <div class="card-header-row">
+                    <div>
+                      <h3 class="card-title">Display &amp; Titles</h3>
+                      <p class="card-desc">Ruby furigana and anime title language.</p>
                     </div>
-                    <div class="form-field mt-3">
-                      <label for="select-furigana-mode">Furigana Mode</label>
+                  </div>
+                  <div class="bento-field-stack mt-3">
+                    <div class="bento-field">
+                      <label for="select-furigana-mode">Furigana Display</label>
                       <select id="select-furigana-mode" class="tactile-input font-mono text-sm">
-                        <option value="always">Always Show Furigana</option>
-                        <option value="hover">Show on Hover Only</option>
-                        <option value="hidden">Hide Furigana (Kanji Only)</option>
+                        <option value="always">Always Show</option>
+                        <option value="hover">Hover Only</option>
+                        <option value="hidden">Hide (Kanji Only)</option>
                       </select>
                     </div>
-                    <div class="mt-4 pt-3 border-t border-tactile flex items-center justify-between">
-                      <div>
-                        <span class="text-sm font-medium text-warm-paper block">Pitch Accent Highlights</span>
-                        <span class="text-xs text-muted block">Show pitch accent color drops and high/low contours on words.</span>
-                      </div>
-                      <label class="toggle-switch">
-                        <input type="checkbox" id="toggle-pitch-accent" checked />
-                        <span class="toggle-slider"></span>
-                      </label>
-                    </div>
-                  </div>
-
-                  <!-- Reader & Media Playback Defaults Card -->
-                  <div class="settings-card tactile-card" id="card-media-preferences">
-                    <div class="card-header-row">
-                      <div>
-                        <h3 class="card-title">Reader &amp; Playback Defaults</h3>
-                        <p class="card-desc">Default layout for manga reading and video playback speed.</p>
-                      </div>
-                    </div>
-                    <div class="form-row-pair mt-3">
-                      <div class="form-field">
-                        <label for="select-manga-spread">Manga Spread</label>
-                        <select id="select-manga-spread" class="tactile-input font-mono text-sm">
-                          <option value="single">Single Page</option>
-                          <option value="double">Two-Page Spread</option>
-                        </select>
-                      </div>
-                      <div class="form-field">
-                        <label for="select-default-rate">Default Video Speed</label>
-                        <select id="select-default-rate" class="tactile-input font-mono text-sm">
-                          <option value="0.75">0.75x</option>
-                          <option value="1.0" selected>1.0x (Normal)</option>
-                          <option value="1.25">1.25x</option>
-                        </select>
-                      </div>
+                    <div class="bento-field">
+                      <label for="select-anime-title-lang">Anime Title Language</label>
+                      <select id="select-anime-title-lang" class="tactile-input font-mono text-sm">
+                        <option value="en">English / Romaji</option>
+                        <option value="jp">Japanese</option>
+                      </select>
                     </div>
                   </div>
                 </div>
-              </section>
-            </div>
 
-            <!-- 2. ANKI & DICTIONARY CATEGORY -->
-            <div class="settings-category-panel ${this.activeCategory === 'anki-dict' ? 'is-active' : ''}" id="settings-panel-anki-dict" data-category="anki-dict" style="${this.activeCategory === 'anki-dict' ? 'display: block;' : 'display: none;'}">
-              <section class="settings-section" id="settings-section-dictionary-anki">
-                <div class="settings-cards-grid">
-                  <!-- AnkiConnect Sync Card -->
-                  <div class="settings-card tactile-card" id="card-anki-sync">
-                    <div class="card-header-row">
-                      <div class="flex items-center gap-2">
-                        <div class="anki-logo-badge">
-                          <svg class="anki-logo-svg" role="img" viewBox="0 0 24 24" width="18" height="18" fill="var(--industrial-aqua)" xmlns="http://www.w3.org/2000/svg"><title>Anki</title><path d="m15.845 22.627-.169.131-.182.091c-.109.042-.23.069-.362.079-.27.021-.611-.036-.989-.16-.686-.223-1.537-.67-2.256-.973-.343-.145-.633-.281-.829-.254-.197.027-.44.236-.73.467-.611.486-1.311 1.145-1.91 1.546-.331.22-.644.368-.91.42-.13.026-.255.032-.37.021l-.201-.038-.196-.082-.177-.119-.143-.145a1.3 1.3 0 0 1-.187-.32c-.104-.25-.154-.593-.154-.99.001-.721.164-1.669.23-2.447.031-.37.07-.687-.016-.866-.087-.178-.359-.345-.67-.55-.65-.431-1.494-.893-2.06-1.34-.312-.246-.548-.498-.681-.735a1.3 1.3 0 0 1-.134-.345l-.025-.202.016-.213.059-.205.094-.18c.064-.097.145-.191.246-.277.207-.175.517-.33.895-.452.685-.222 1.637-.361 2.397-.539.362-.084.676-.145.819-.281.144-.138.217-.45.316-.808.209-.752.387-1.696.638-2.373.138-.373.305-.676.489-.874.091-.098.187-.176.286-.235l.185-.086.207-.051.214-.006.2.033c.113.03.226.079.339.148.231.143.473.389.706.711.424.584.85 1.446 1.253 2.114.192.318.347.598.522.692.174.094.494.068.865.052.78-.034 1.734-.157 2.455-.128.397.017.736.081.983.195.12.055.223.123.31.201l.14.148.112.181.072.201.03.202c.007.115-.005.238-.036.368-.063.263-.223.57-.457.891-.425.583-1.113 1.254-1.623 1.845-.244.281-.463.514-.498.71-.035.194.089.49.219.838.273.731.684 1.601.879 2.295.108.382.151.725.119.995-.015.131-.049.252-.095.358l-.098.179zm-1.54-18.929c-.018-.057-.07-.226-.122-.346-.17-.387-.418-.846-.544-1.216-.166-.483-.099-.88.102-1.096.201-.214.592-.308 1.086-.177.377.1.851.316 1.249.458.125.044.297.084.354.096.047-.032.193-.134.291-.221.316-.282.675-.659.988-.894.408-.305.807-.366 1.074-.241.266.124.476.468.504.977.021.391-.037.909-.049 1.331-.004.132.011.309.017.366.046.035.187.142.301.209.365.213.835.438 1.155.662.417.294.597.655.56.947-.035.293-.296.599-.773.782-.365.141-.875.246-1.28.364-.126.037-.29.106-.343.129-.019.056-.077.223-.105.351-.091.413-.159.93-.274 1.304-.151.487-.438.77-.727.826s-.661-.098-.983-.494c-.246-.303-.504-.756-.742-1.105-.074-.11-.19-.243-.229-.287-.058-.001-.235-.004-.366.009-.421.042-.933.135-1.324.141-.51.008-.867-.177-1.011-.435-.142-.257-.11-.659.167-1.088.212-.328.563-.713.822-1.047.08-.104.171-.256.202-.305"/></svg>
-                        </div>
-                        <div>
-                          <h3 class="card-title">AnkiConnect Flashcard Sync</h3>
-                          <p class="card-desc">Direct 1-click synchronization to your Anki desktop collection.</p>
-                        </div>
-                      </div>
-                      <span class="status-dot" id="anki-status-tag" data-state="checking" title="Checking Anki connection..."></span>
+                <!-- SRS Study Pace -->
+                <div class="settings-card tactile-card" id="card-srs-pace">
+                  <div class="card-header-row">
+                    <div>
+                      <h3 class="card-title">SRS Study Pace</h3>
+                      <p class="card-desc">Daily review limits and target retention.</p>
                     </div>
-
-                    <div class="form-field mt-3">
-                      <label for="select-settings-deck">Target Mining Deck</label>
-                      <select id="select-settings-deck" class="tactile-input font-mono text-sm">
-                        <option value="">(Checking available Anki decks...)</option>
-                      </select>
-                    </div>
-
-                    <div class="card-actions-row mt-4">
-                      <button type="button" class="tactile-btn tactile-btn-primary" id="btn-test-anki">Test Connection</button>
-                    </div>
-
-                    <!-- Collapsible Advanced Endpoint -->
-                    <details class="settings-advanced-details mt-4">
-                      <summary>Advanced Network Endpoint (Default: 127.0.0.1:8765)</summary>
-                      <div class="settings-advanced-content">
-                        <div class="form-field">
-                          <label for="anki-url-input">AnkiConnect URL</label>
-                          <input type="text" id="anki-url-input" class="tactile-input font-mono text-xs" value="http://127.0.0.1:8765" />
-                        </div>
-                      </div>
-                    </details>
+                    <button type="button" class="tactile-btn tactile-btn-primary tactile-btn-sm" id="btn-save-srs-pace">Save Pace</button>
                   </div>
-
-                  <!-- Jimaku Subtitles Card (also in Anki & Dictionary for easy discovery) -->
-                  <div class="settings-card tactile-card" id="card-jimaku-subtitles-dict">
-                    <div class="card-header-row">
-                      <div>
-                        <h3 class="card-title">Jimaku Subtitles (jimaku.cc)</h3>
-                        <p class="card-desc">API key for searching and downloading Japanese subtitle tracks in the desktop player and floating browser HUD.</p>
-                      </div>
-                      <span class="tactile-pill text-xs font-mono px-2 py-0.5 text-muted" id="settings-jimaku-status-pill-dict">Checking...</span>
+                  <div class="bento-field-row mt-3">
+                    <div class="bento-field">
+                      <label for="setting-new-cards">New Cards / Day</label>
+                      <input type="number" id="setting-new-cards" class="tactile-input font-mono text-sm" min="1" max="200" value="20" />
                     </div>
-                    <div class="settings-form-row mt-3 flex items-center gap-3">
-                      <input type="password" id="setting-jimaku-api-key-dict" class="tactile-input flex-1 font-mono text-xs" placeholder="Enter Jimaku API Key" />
-                      <button type="button" class="tactile-btn tactile-btn-primary" id="btn-save-jimaku-key-dict">Save Key</button>
+                    <div class="bento-field">
+                      <label for="setting-max-reviews">Max Reviews / Day</label>
+                      <input type="number" id="setting-max-reviews" class="tactile-input font-mono text-sm" min="5" max="2000" value="200" />
                     </div>
-                    <div id="settings-jimaku-feedback-dict" class="card-desc mt-2 text-xs" style="display:none"></div>
                   </div>
-
-                  <!-- Built-in Offline Dictionary Card -->
-                  <div class="settings-card tactile-card" id="card-kiroku-dictionary">
-                    <div class="card-header-row">
-                      <div>
-                        <h3 class="card-title">Built-in Offline Dictionary</h3>
-                        <p class="card-desc">Local Japanese vocabulary (Jitendex) &amp; kanji (KANJIDIC) dictionary database for instant zero-latency popups.</p>
-                      </div>
-                      <span class="status-dot" id="dict-status-tag" data-state="checking" title="Checking dictionary..."></span>
+                  <div class="bento-field mt-3">
+                    <div class="flex items-center justify-between">
+                      <label for="setting-retention-range">Target Retention</label>
+                      <span class="tactile-pill font-mono text-xs" id="retention-val">90%</span>
                     </div>
-
-                    <div class="mt-2 text-xs font-mono text-muted" id="dict-info-row">
-                      <span id="dict-db-path-label">Database: checking...</span>
-                    </div>
-
-                    <!-- Progress container (hidden when idle) -->
-                    <div class="mt-3" id="dict-provision-container" style="display: none;">
-                      <div class="flex items-center justify-between text-xs font-mono mb-1">
-                        <span id="dict-provision-label">Updating dictionary...</span>
-                        <span id="dict-provision-pct">0%</span>
-                      </div>
-                      <div class="progress-bar-track">
-                        <div class="progress-bar-fill" id="dict-provision-bar" style="width: 0%;"></div>
-                      </div>
-                    </div>
-
-                    <div class="card-actions-row mt-3">
-                      <button type="button" class="tactile-btn tactile-btn-primary" id="btn-provision-dict">Check for Updates / Reinstall</button>
-                    </div>
-
-                    <!-- Secondary Yomitan Toggle -->
-                    <div class="mt-4 pt-3 border-t border-tactile flex items-center justify-between">
-                      <div>
-                        <span class="text-sm font-medium text-warm-paper block">Yomitan Secondary Fallback</span>
-                        <span class="text-xs text-muted block">Query Yomitan dictionary server as secondary fallback.</span>
-                      </div>
-                      <label class="toggle-switch">
-                        <input type="checkbox" id="toggle-yomitan-secondary" />
-                        <span class="toggle-slider"></span>
-                      </label>
-                    </div>
-
-                    <!-- Collapsed Legacy Yomitan details -->
-                    <details class="settings-legacy-details mt-3" id="settings-legacy-yomitan-details">
-                      <summary>
-                        <div class="flex items-center gap-2">
-                          <span class="font-mono text-xs text-muted uppercase">Legacy dictionary provider</span>
-                          <span class="status-dot" id="yomitan-status-tag" data-state="checking" title="Checking..."></span>
-                        </div>
-                        <span class="text-xs text-muted font-mono">Show / Hide</span>
-                      </summary>
-                      <div class="settings-legacy-content mt-2 p-2 rounded bg-surface-lowest">
-                        <div class="card-header-row">
-                          <h4 class="card-title text-xs">Yomitan Provider (Deprecated)</h4>
-                        </div>
-                        <p class="card-desc text-xs">Local Yomitan server integration for fast bilingual lookup.</p>
-                        <div class="mt-1">
-                          <span class="font-mono text-xs text-muted">Endpoint: loopback /api/yomitan/dictionaries</span>
-                        </div>
-                      </div>
-                    </details>
+                    <input type="range" id="setting-retention-range" class="bento-range mt-2" min="70" max="98" value="90" />
                   </div>
                 </div>
-              </section>
-            </div>
+              </div>
+            </section>
 
-            <!-- 3. ACCOUNT & SYNC CATEGORY -->
-            <div class="settings-category-panel ${this.activeCategory === 'account' ? 'is-active' : ''}" id="settings-panel-account" data-category="account" style="${this.activeCategory === 'account' ? 'display: block;' : 'display: none;'}">
-              <div class="settings-cards-grid">
+            <!-- 2. ANKI & DICTIONARY -->
+            <section class="settings-bento-group" id="settings-section-anki" data-group="anki">
+              <div class="bento-group-header">
+                <span class="bento-stamp bento-stamp-aqua">ANKI &amp; DICTIONARY</span>
+              </div>
+              <div class="settings-bento-grid">
+                <!-- AnkiConnect Integration Card (Intact with Icon) -->
+                <div class="settings-card tactile-card" id="card-anki-sync">
+                  <div class="card-header-row">
+                    <div class="flex items-center gap-2">
+                      <svg class="anki-logo-svg" role="img" viewBox="0 0 24 24" width="20" height="20" fill="var(--industrial-aqua)" xmlns="http://www.w3.org/2000/svg"><title>Anki</title><path d="m15.845 22.627-.169.131-.182.091c-.109.042-.23.069-.362.079-.27.021-.611-.036-.989-.16-.686-.223-1.537-.67-2.256-.973-.343-.145-.633-.281-.829-.254-.197.027-.44.236-.73.467-.611.486-1.311 1.145-1.91 1.546-.331.22-.644.368-.91.42-.13.026-.255.032-.37.021l-.201-.038-.196-.082-.177-.119-.143-.145a1.3 1.3 0 0 1-.187-.32c-.104-.25-.154-.593-.154-.99.001-.721.164-1.669.23-2.447.031-.37.07-.687-.016-.866-.087-.178-.359-.345-.67-.55-.65-.431-1.494-.893-2.06-1.34-.312-.246-.548-.498-.681-.735a1.3 1.3 0 0 1-.134-.345l-.025-.202.016-.213.059-.205.094-.18c.064-.097.145-.191.246-.277.207-.175.517-.33.895-.452.685-.222 1.637-.361 2.397-.539.362-.084.676-.145.819-.281.144-.138.217-.45.316-.808.209-.752.387-1.696.638-2.373.138-.373.305-.676.489-.874.091-.098.187-.176.286-.235l.185-.086.207-.051.214-.006.2.033c.113.03.226.079.339.148.231.143.473.389.706.711.424.584.85 1.446 1.253 2.114.192.318.347.598.522.692.174.094.494.068.865.052.78-.034 1.734-.157 2.455-.128.397.017.736.081.983.195.12.055.223.123.31.201l.14.148.112.181.072.201.03.202c.007.115-.005.238-.036.368-.063.263-.223.57-.457.891-.425.583-1.113 1.254-1.623 1.845-.244.281-.463.514-.498.71-.035.194.089.49.219.838.273.731.684 1.601.879 2.295.108.382.151.725.119.995-.015.131-.049.252-.095.358l-.098.179zm-1.54-18.929c-.018-.057-.07-.226-.122-.346-.17-.387-.418-.846-.544-1.216-.166-.483-.099-.88.102-1.096.201-.214.592-.308 1.086-.177.377.1.851.316 1.249.458.125.044.297.084.354.096.047-.032.193-.134.291-.221.316-.282.675-.659.988-.894.408-.305.807-.366 1.074-.241.266.124.476.468.504.977.021.391-.037.909-.049 1.331-.004.132.011.309.017.366.046.035.187.142.301.209.365.213.835.438 1.155.662.417.294.597.655.56.947-.035.293-.296.599-.773.782-.365.141-.875.246-1.28.364-.126.037-.29.106-.343.129-.019.056-.077.223-.105.351-.091.413-.159.93-.274 1.304-.151.487-.438.77-.727.826s-.661-.098-.983-.494c-.246-.303-.504-.756-.742-1.105-.074-.11-.19-.243-.229-.287-.058-.001-.235-.004-.366.009-.421.042-.933.135-1.324.141-.51.008-.867-.177-1.011-.435-.142-.257-.11-.659.167-1.088.212-.328.563-.713.822-1.047.08-.104.171-.256.202-.305"/></svg>
+                      <div>
+                        <h3 class="card-title">AnkiConnect Integration</h3>
+                        <p class="card-desc">Sync mined cards directly to Anki.</p>
+                      </div>
+                    </div>
+                    <span class="status-dot" id="anki-status-tag" data-state="checking" title="Checking Anki connection..."></span>
+                  </div>
+                  <div class="bento-field mt-3">
+                    <label for="select-settings-deck">Target Anki Deck</label>
+                    <div class="flex items-center gap-2">
+                      <select id="select-settings-deck" class="tactile-input font-mono text-sm flex-1">
+                        <option value="Default">Default</option>
+                      </select>
+                      <button type="button" class="tactile-btn tactile-btn-primary" id="btn-test-anki">Test</button>
+                    </div>
+                  </div>
+                  <div class="bento-field mt-3">
+                    <label for="anki-url-input">AnkiConnect URL</label>
+                    <input type="text" id="anki-url-input" class="tactile-input font-mono text-xs" value="http://127.0.0.1:8765" />
+                  </div>
+                </div>
+
+                <!-- Built-in Offline Dictionary Card -->
+                <div class="settings-card tactile-card" id="card-kiroku-dictionary">
+                  <div class="card-header-row">
+                    <div>
+                      <h3 class="card-title">Built-in Offline Dictionary</h3>
+                      <p class="card-desc">Local Jitendex &amp; KANJIDIC database for instant popups.</p>
+                    </div>
+                    <span class="status-dot" id="dict-status-tag" data-state="checking" title="Checking dictionary..."></span>
+                  </div>
+
+                  <div class="mt-2 text-xs font-mono text-muted" id="dict-info-row">
+                    <span id="dict-db-path-label">Database: checking...</span>
+                  </div>
+
+                  <div class="mt-3" id="dict-provision-container" style="display: none;">
+                    <div class="flex items-center justify-between text-xs font-mono mb-1">
+                      <span id="dict-provision-label">Updating dictionary...</span>
+                      <span id="dict-provision-pct">0%</span>
+                    </div>
+                    <div class="progress-bar-track">
+                      <div class="progress-bar-fill" id="dict-provision-bar" style="width: 0%;"></div>
+                    </div>
+                  </div>
+
+                  <div class="card-actions-row mt-3">
+                    <button type="button" class="tactile-btn tactile-btn-primary" id="btn-provision-dict">Check Updates / Reinstall</button>
+                  </div>
+
+                  <div class="mt-4 pt-3 border-t border-tactile flex items-center justify-between">
+                    <div>
+                      <span class="text-sm font-medium text-warm-paper block">Yomitan Secondary Fallback</span>
+                      <span class="text-xs text-muted block">Query Yomitan server as fallback.</span>
+                    </div>
+                    <label class="toggle-switch">
+                      <input type="checkbox" id="toggle-yomitan-secondary" />
+                      <span class="toggle-slider"></span>
+                    </label>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- 3. SYNC, CLOUD & MOBILE -->
+            <section class="settings-bento-group" id="settings-section-sync" data-group="sync">
+              <div class="bento-group-header">
+                <span class="bento-stamp bento-stamp-jade">SYNC &amp; MOBILE</span>
+              </div>
+              <div class="settings-bento-grid">
                 <!-- Kiroku Cloud Account Card -->
-                <div class="settings-card tactile-card" id="settings-account-card">
+                <div class="settings-card tactile-card bento-span-2" id="settings-account-card">
                   <div class="card-header-row">
                     <div class="flex items-center gap-2">
                       <h3 class="card-title">Kiroku Cloud Account</h3>
@@ -391,11 +333,11 @@ export class SettingsView {
                     </div>
                     <div class="flex items-center gap-2">
                       <button type="button" class="tactile-btn tactile-btn-sm" id="btn-account-sync">Sync Now</button>
-                      <button type="button" class="tactile-btn tactile-btn-sm" id="btn-account-action">Sign In</button>
+                      <button type="button" class="tactile-btn tactile-btn-primary tactile-btn-sm" id="btn-account-action">Sign In</button>
                     </div>
                   </div>
                   <p class="card-desc" id="settings-account-desc">
-                    Connect your account to sync vocabulary mining, study cards, and exam progress across devices.
+                    Sync vocabulary, kanji mastery, manga annotations, and preferences across devices.
                   </p>
                   <div class="account-details-row mt-3 text-xs font-mono text-paper-muted" id="settings-account-details">
                     <span id="settings-user-identity">Session: Guest (Local Storage)</span>
@@ -404,313 +346,166 @@ export class SettingsView {
                   </div>
                 </div>
 
-                <!-- iOS Shortcut & Mobile Capture Card -->
-                <div class="settings-card tactile-card" id="settings-shortcut-token-card">
-                  <div class="card-header-row">
+                <!-- Subtle Collapsible iOS Shortcut & Mobile Mining -->
+                <details class="settings-bento-dropdown bento-span-2" id="settings-shortcut-token-card">
+                  <summary class="bento-dropdown-summary">
                     <div class="flex items-center gap-2">
-                      <h3 class="card-title">iOS Shortcut &amp; Mobile Mining</h3>
+                      <span class="card-title">iOS Shortcut &amp; Mobile Mining</span>
                       <span class="tactile-pill text-xs font-mono px-2 py-0.5 text-gold" id="shortcut-token-status-badge">Ready</span>
                     </div>
-                  </div>
-                  <p class="card-desc">
-                    Capture Japanese text directly from iOS Safari, Books, or YouTube into your Kiroku study queue.
-                  </p>
-
-                  <div class="shortcut-token-field-wrapper mt-3">
-                    <label for="shortcut-token-input" class="text-xs text-muted block mb-1">Personal Secret Token</label>
-                    <div class="shortcut-token-input-row flex items-center gap-2">
-                      <div class="relative flex-1 flex items-center">
-                        <input type="password" id="shortcut-token-input" class="tactile-input font-mono text-xs w-full" readonly value="krk_live_••••••••••••••••••••" />
-                        <button type="button" class="btn-toggle-shortcut-visibility" id="btn-toggle-shortcut-token" title="Toggle visibility" aria-label="Toggle token visibility">
-                          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
-                            <path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"/>
-                          </svg>
-                        </button>
+                    <span class="bento-dropdown-hint font-mono text-xs">Configure Token</span>
+                  </summary>
+                  <div class="bento-dropdown-body">
+                    <p class="card-desc">Capture Japanese text directly from iOS Safari, Books, or YouTube into your Kiroku study queue.</p>
+                    <div class="shortcut-token-field-wrapper mt-3">
+                      <label for="shortcut-token-input" class="text-xs text-muted block mb-1">Personal Secret Token</label>
+                      <div class="shortcut-token-input-row flex items-center gap-2">
+                        <div class="relative flex-1 flex items-center">
+                          <input type="password" id="shortcut-token-input" class="tactile-input font-mono text-xs w-full" readonly value="krk_live_••••••••••••••••••••" />
+                          <button type="button" class="btn-toggle-shortcut-visibility" id="btn-toggle-shortcut-token" title="Toggle visibility" aria-label="Toggle token visibility">
+                            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                              <path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"/>
+                            </svg>
+                          </button>
+                        </div>
+                        <button type="button" class="tactile-btn tactile-btn-sm" id="btn-copy-shortcut-token">Copy</button>
+                        <button type="button" class="tactile-btn tactile-btn-ghost tactile-btn-sm" id="btn-regenerate-shortcut-token" title="Invalidate and regenerate token">Regenerate</button>
                       </div>
-                      <button type="button" class="tactile-btn tactile-btn-sm" id="btn-copy-shortcut-token">Copy Token</button>
-                      <button type="button" class="tactile-btn tactile-btn-ghost tactile-btn-sm" id="btn-regenerate-shortcut-token" title="Invalidate and regenerate token">Regenerate</button>
+                    </div>
+                    <div class="shortcut-install-row mt-3 pt-3 border-t border-tactile flex items-center justify-between">
+                      <span class="text-xs text-muted">Install iOS mining shortcut:</span>
+                      <button type="button" class="tactile-btn tactile-btn-primary tactile-btn-sm" id="btn-install-ios-shortcut">
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+                        <span>Install iOS Shortcut</span>
+                      </button>
                     </div>
                   </div>
+                </details>
+              </div>
+            </section>
 
-                  <div class="shortcut-install-row mt-3 pt-3 border-t border-tactile flex items-center justify-between">
-                    <span class="text-xs text-muted">Install iOS mining shortcut:</span>
-                    <button type="button" class="tactile-btn tactile-btn-primary tactile-btn-sm" id="btn-install-ios-shortcut">
-                      <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
-                        <path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/>
-                      </svg>
-                      <span>Install iOS Shortcut</span>
-                    </button>
+            <!-- 4. SUBTITLES, AI & HOTKEYS -->
+            <section class="settings-bento-group" id="settings-section-media" data-group="media">
+              <div class="bento-group-header">
+                <span class="bento-stamp bento-stamp-heat">SUBTITLES, AI &amp; KEYS</span>
+              </div>
+              <div class="settings-bento-grid">
+                <!-- Jimaku Subtitle Provider Card (Deduplicated & Cloud-Synced) -->
+                <div class="settings-card tactile-card" id="settings-jimaku-card">
+                  <div class="card-header-row">
+                    <div>
+                      <h3 class="card-title">Jimaku Subtitles</h3>
+                      <p class="card-desc">Universal API key for searching &amp; downloading Japanese subtitles across desktop and cloud.</p>
+                    </div>
+                    <span class="tactile-pill text-xs font-mono px-2 py-0.5 text-muted" id="settings-jimaku-status-pill">Checking...</span>
+                  </div>
+                  <div class="settings-form-row mt-3 flex items-center gap-2">
+                    <input type="password" id="setting-jimaku-api-key" class="tactile-input flex-1 font-mono text-xs" placeholder="Enter Jimaku API Key" />
+                    <button type="button" class="tactile-btn tactile-btn-primary" id="btn-save-jimaku-key">Save</button>
+                  </div>
+                  <div id="settings-jimaku-feedback" class="card-desc mt-2 text-xs" style="display:none"></div>
+                </div>
+
+                <!-- Improved AI / LLM Config Card -->
+                <div class="settings-card tactile-card" id="card-llm-settings">
+                  <div class="card-header-row">
+                    <div>
+                      <h3 class="card-title">AI / LLM Config</h3>
+                      <p class="card-desc">Encrypted key for sentence breakdowns &amp; explanations.</p>
+                    </div>
+                    <span class="status-dot" id="llm-status-tag" data-state="ready" title="Key Protected"></span>
+                  </div>
+                  <div class="bento-field-row mt-3">
+                    <div class="bento-field">
+                      <label for="llm-provider-select">Provider</label>
+                      <select id="llm-provider-select" class="tactile-input font-mono text-sm">
+                        <option value="groq">Groq</option>
+                        <option value="gemini">Google Gemini</option>
+                        <option value="openai">OpenAI</option>
+                        <option value="anthropic">Anthropic</option>
+                        <option value="openrouter">OpenRouter</option>
+                      </select>
+                    </div>
+                    <div class="bento-field">
+                      <label for="llm-model-input">Model</label>
+                      <input type="text" id="llm-model-input" class="tactile-input font-mono text-sm" placeholder="llama-3.3-70b-versatile" />
+                    </div>
+                  </div>
+                  <div class="bento-field mt-3">
+                    <label for="llm-key-input">API Key</label>
+                    <div class="relative flex items-center">
+                      <input type="password" id="llm-key-input" class="tactile-input font-mono text-sm w-full" style="padding-right: 2.2rem;" placeholder="Enter API key to update..." />
+                      <button type="button" class="btn-toggle-key-visibility" id="btn-toggle-key-visibility" title="Toggle visibility" aria-label="Toggle key visibility" style="position: absolute; right: 8px; background: none; border: none; color: var(--text-muted); cursor: pointer; padding: 4px; display: flex; align-items: center;">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"/></svg>
+                      </button>
+                    </div>
+                  </div>
+                  <div class="card-actions-row mt-3">
+                    <button type="button" class="tactile-btn tactile-btn-primary" id="btn-save-llm">Save</button>
+                    <button type="button" class="tactile-btn" id="btn-test-llm">Test Connection</button>
+                  </div>
+                  <div class="llm-test-result-box mt-3" id="llm-test-result" style="display: none;">
+                    <span class="font-mono text-xs text-muted" id="llm-test-output"></span>
+                  </div>
+                </div>
+
+                <!-- Global Hotkeys Card -->
+                <div class="settings-card tactile-card bento-span-2" id="settings-hotkeys-card">
+                  <div class="card-header-row">
+                    <div>
+                      <h3 class="card-title">Global Hotkeys</h3>
+                      <p class="card-desc">System-wide shortcuts for controlling video playback while mining.</p>
+                    </div>
+                    <label class="toggle-switch">
+                      <input type="checkbox" id="setting-global-hotkeys-enabled" class="tactile-checkbox" />
+                      <span class="toggle-slider"></span>
+                    </label>
+                  </div>
+                  <div class="hotkeys-grid mt-3">
+                    <div class="hotkey-chip"><span>Pause / Play</span><kbd>CmdOrCtrl+Alt+Space</kbd></div>
+                    <div class="hotkey-chip"><span>Prev Cue</span><kbd>CmdOrCtrl+Alt+Left</kbd></div>
+                    <div class="hotkey-chip"><span>Next Cue</span><kbd>CmdOrCtrl+Alt+Right</kbd></div>
+                    <div class="hotkey-chip"><span>Replay Cue</span><kbd>CmdOrCtrl+Alt+R</kbd></div>
+                    <div class="hotkey-chip"><span>Loop Cue</span><kbd>CmdOrCtrl+Alt+L</kbd></div>
                   </div>
                 </div>
               </div>
-            </div>
+            </section>
 
-            <!-- 4. VIDEO & SHORTCUTS CATEGORY -->
-            <div class="settings-category-panel ${this.activeCategory === 'video' ? 'is-active' : ''}" id="settings-panel-video" data-category="video" style="${this.activeCategory === 'video' ? 'display: block;' : 'display: none;'}">
-              <section class="settings-section" id="settings-section-link">
-                <div class="settings-cards-grid">
-                  <!-- Browser Extension Companion Card -->
-                  <div class="settings-card tactile-card">
-                    <div class="card-header-row">
-                      <div>
-                        <h3 class="card-title">Browser Extension Companion</h3>
-                        <p class="card-desc">Companion connection for Chrome/Edge extensions mining anime subtitles on Netflix, YouTube, and Crunchyroll.</p>
-                      </div>
-                      <div class="flex items-center gap-2">
-                        <span class="status-dot" id="settings-link-dot"></span>
-                        <span class="card-desc font-mono text-xs" id="settings-link-status-text">Not Connected</span>
-                      </div>
-                    </div>
-                    <div id="settings-link-feedback" class="card-desc mt-2" style="display:none"></div>
+            <!-- 5. SYSTEM (Collapsed Drawer) -->
+            <section class="settings-bento-group" id="settings-section-system" data-group="system">
+              <details class="settings-bento-dropdown" id="settings-system-drawer">
+                <summary class="bento-dropdown-summary">
+                  <div class="flex items-center gap-2">
+                    <span class="bento-stamp">SYSTEM</span>
+                    <span class="card-title">Hardware Acceleration</span>
                   </div>
-
-                  <!-- Jimaku Subtitle Provider Card -->
-                  <div class="settings-card tactile-card" id="settings-jimaku-card">
-                    <div class="card-header-row">
-                      <div>
-                        <h3 class="card-title">Jimaku Subtitles (jimaku.cc)</h3>
-                        <p class="card-desc">API key for searching and downloading Japanese subtitle tracks in the desktop player and floating browser HUD.</p>
-                      </div>
-                      <span class="tactile-pill text-xs font-mono px-2 py-0.5 text-muted" id="settings-jimaku-status-pill">Checking...</span>
-                    </div>
-                    <div class="settings-form-row mt-3 flex items-center gap-3">
-                      <input type="password" id="setting-jimaku-api-key" class="tactile-input flex-1 font-mono text-xs" placeholder="Enter Jimaku API Key" />
-                      <button type="button" class="tactile-btn tactile-btn-primary" id="btn-save-jimaku-key">Save Key</button>
-                    </div>
-                    <div id="settings-jimaku-feedback" class="card-desc mt-2 text-xs" style="display:none"></div>
-                  </div>
-
-                  <!-- Study-Pause Card -->
-                  <div class="settings-card tactile-card" id="settings-study-pause-card">
-                    <div class="card-header-row">
-                      <div>
-                        <h3 class="card-title">Study-Pause</h3>
-                        <p class="card-desc">Automatically pause video when a line contains unknown vocabulary gap words so you can inspect furigana or mine.</p>
-                      </div>
-                      <span class="tactile-pill text-xs font-mono px-2 py-0.5 text-muted">Default: Off</span>
-                    </div>
-                    <div class="settings-form-row mt-4 flex items-center justify-between gap-4">
-                      <label class="flex items-center gap-2 cursor-pointer">
-                        <input type="checkbox" id="setting-study-pause-enabled" class="tactile-checkbox" />
-                        <span class="text-sm text-warm-paper">Pause when line has &gt;= N gap words</span>
-                      </label>
-                      <div class="flex items-center gap-2">
-                        <label for="setting-study-pause-threshold" class="text-xs text-muted">N =</label>
-                        <select id="setting-study-pause-threshold" class="tactile-input font-mono text-xs w-16">
-                          <option value="1">1</option>
-                          <option value="2" selected>2</option>
-                          <option value="3">3</option>
-                          <option value="4">4</option>
-                          <option value="5">5</option>
-                        </select>
-                      </div>
-                    </div>
-                  </div>
-
-                  <!-- Global Hotkeys Card -->
-                  <div class="settings-card tactile-card full-width-card" id="settings-hotkeys-card">
-                    <div class="card-header-row">
-                      <div>
-                        <h3 class="card-title">Global Video Hotkeys</h3>
-                        <p class="card-desc">Keyboard shortcuts controlling video playback (Link companion and Theater): pause/play, cue jump, replay, and loop.</p>
-                      </div>
-                      <span class="tactile-pill text-xs font-mono px-2 py-0.5 text-muted">Default: Off</span>
-                    </div>
-                    <div class="settings-form-row mt-3">
-                      <label class="flex items-center gap-2 cursor-pointer">
-                        <input type="checkbox" id="setting-global-hotkeys-enabled" class="tactile-checkbox" />
-                        <span class="text-sm text-warm-paper">Enable global video playback shortcuts</span>
-                      </label>
-                    </div>
-                    <div class="hotkeys-table-wrapper mt-3 p-3 rounded border border-tactile bg-surface-lowest">
-                      <table class="w-full text-xs font-mono text-muted">
-                        <tbody>
-                          <tr class="border-b border-tactile"><td class="py-1 text-warm-paper">Pause / Play</td><td class="text-right">CmdOrCtrl+Alt+Space</td></tr>
-                          <tr class="border-b border-tactile"><td class="py-1 text-warm-paper">Previous Cue</td><td class="text-right">CmdOrCtrl+Alt+Left</td></tr>
-                          <tr class="border-b border-tactile"><td class="py-1 text-warm-paper">Next Cue</td><td class="text-right">CmdOrCtrl+Alt+Right</td></tr>
-                          <tr class="border-b border-tactile"><td class="py-1 text-warm-paper">Replay Cue</td><td class="text-right">CmdOrCtrl+Alt+R</td></tr>
-                          <tr><td class="py-1 text-warm-paper">Loop Cue</td><td class="text-right">CmdOrCtrl+Alt+L</td></tr>
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                </div>
-              </section>
-            </div>
-
-            <!-- 5. SYSTEM & ADVANCED CATEGORY -->
-            <div class="settings-category-panel ${this.activeCategory === 'system' ? 'is-active' : ''}" id="settings-panel-system" data-category="system" style="${this.activeCategory === 'system' ? 'display: block;' : 'display: none;'}">
-              <section class="settings-section" id="settings-section-diagnostics">
-                <div class="settings-cards-grid">
-                  <!-- Hardware Acceleration Card -->
+                  <span class="bento-dropdown-hint font-mono text-xs">Expand</span>
+                </summary>
+                <div class="bento-dropdown-body">
                   <div class="settings-card tactile-card" id="card-hardware-acceleration">
                     <div class="card-header-row">
                       <div>
-                        <h3 class="card-title">Hardware Acceleration</h3>
-                        <p class="card-desc">Toggles GPU rasterization. Disable if experiencing blank windows when streaming DRM video.</p>
+                        <h3 class="card-title">GPU Hardware Acceleration</h3>
+                        <p class="card-desc">Disable if you experience screen flickering or driver crashes.</p>
                       </div>
                       <span class="status-dot" id="gpu-status-dot" data-state="ready" title="Graphics Pipeline"></span>
                     </div>
-                    <div class="flex items-center justify-between mt-4">
-                      <label class="tactile-toggle-label flex items-center gap-2 cursor-pointer" for="toggle-hardware-acceleration">
+                    <div class="mt-3 flex items-center justify-between">
+                      <label class="toggle-switch">
                         <input type="checkbox" id="toggle-hardware-acceleration" class="tactile-checkbox" checked />
-                        <span class="text-sm font-medium text-warm-paper">Enable GPU Hardware Acceleration</span>
+                        <span class="toggle-slider"></span>
                       </label>
                       <button type="button" class="tactile-btn tactile-btn-primary tactile-btn-sm" id="btn-restart-app" style="display: none;">Restart App</button>
                     </div>
                     <div class="card-note mt-3" id="gpu-restart-notice" style="display: none;">
-                      Restart required for graphics acceleration changes to take effect.
+                      <span class="text-xs text-muted">Restart required for graphics pipeline change to take effect.</span>
                     </div>
-                  </div>
-
-                  <!-- AI Explanation Provider Card -->
-                  <div class="settings-card tactile-card" id="card-llm-settings">
-                    <div class="card-header-row">
-                      <div>
-                        <h3 class="card-title">AI Explanation Provider</h3>
-                        <p class="card-desc">Generates nuanced pedagogical grammar explanations and disambiguation advice.</p>
-                      </div>
-                      <span class="status-dot" id="llm-status-tag" data-state="ready" title="Key Protected"></span>
-                    </div>
-
-                    <div class="form-row-pair mt-3">
-                      <div class="form-field">
-                        <label for="llm-provider-select">Provider</label>
-                        <select id="llm-provider-select" class="tactile-input">
-                          <option value="none">None (Offline Pure Rule-Based)</option>
-                          <option value="groq">Groq (Ultra-Fast Llama-3)</option>
-                          <option value="gemini">Google Gemini</option>
-                          <option value="ollama">Ollama (Local Offline)</option>
-                        </select>
-                      </div>
-                      <div class="form-field">
-                        <label for="llm-model-input">Model Name</label>
-                        <input type="text" id="llm-model-input" class="tactile-input font-mono text-sm" placeholder="e.g. llama-3.3-70b-versatile" />
-                      </div>
-                    </div>
-
-                    <div class="form-field mt-3">
-                      <label for="llm-key-input">API Key (Protected by Windows DPAPI)</label>
-                      <div style="position: relative; display: flex; align-items: center;">
-                        <input type="password" id="llm-key-input" class="tactile-input font-mono text-sm" style="padding-right: 2.2rem; width: 100%;" placeholder="Enter API key to update..." />
-                        <button type="button" class="btn-toggle-key-visibility" id="btn-toggle-key-visibility" title="Toggle visibility" aria-label="Toggle key visibility" style="position: absolute; right: 8px; background: none; border: none; color: var(--text-muted); cursor: pointer; padding: 4px; display: flex; align-items: center;">
-                          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
-                            <path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"/>
-                          </svg>
-                        </button>
-                      </div>
-                    </div>
-
-                    <div class="card-actions-row mt-4">
-                      <button type="button" class="tactile-btn tactile-btn-primary" id="btn-save-llm">Save Settings</button>
-                      <button type="button" class="tactile-btn" id="btn-test-llm">Test LLM Connection</button>
-                    </div>
-
-                    <div class="llm-test-result-box mt-3" id="llm-test-result" style="display: none;">
-                      <span class="font-mono text-xs text-muted" id="llm-test-output"></span>
-                    </div>
-                  </div>
-
-                  <!-- Japanese Language Engine Card -->
-                  <div class="settings-card tactile-card" id="settings-language-engine-card">
-                    <section id="settings-section-language-engine">
-                      <div class="card-header-row">
-                        <div>
-                          <h3 class="card-title">Japanese Language Engine</h3>
-                          <p class="card-desc">Morphological tokenization powering subtitle sync and grammar analysis.</p>
-                        </div>
-                        <span class="status-dot" id="tokenizer-status-tag" data-state="checking" title="Checking..."></span>
-                      </div>
-
-                      <div class="form-row-pair mt-3">
-                        <div class="form-field">
-                          <label for="select-tokenizer-mode">Tokenizer Mode</label>
-                          <select id="select-tokenizer-mode" class="tactile-input font-mono text-sm">
-                            <option value="auto">Automatic (Recommended)</option>
-                            <option value="sudachi">SudachiPy (Deep Morphological)</option>
-                            <option value="legacy">Legacy Heuristic / Regex</option>
-                          </select>
-                        </div>
-                        <div class="form-field">
-                          <label>Lexicon Dictionary</label>
-                          <div class="tactile-card p-2 flex items-center justify-between" style="background-color: var(--surface-container-low); height: 38px;">
-                            <span class="font-mono text-xs text-warm-paper" id="tokenizer-dict-display">Dictionary: Core</span>
-                            <span class="status-dot" id="tokenizer-dict-dot" data-state="ready" title="Dictionary active"></span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div class="mt-4 flex items-center justify-between p-3 tactile-card" style="background-color: var(--surface-container-low);">
-                        <div>
-                          <span class="font-mono text-xs text-muted block uppercase">Engine State</span>
-                          <span class="font-mono text-sm text-warm-paper" id="tokenizer-ready-label">Checking runtime status...</span>
-                        </div>
-                        <button type="button" class="tactile-btn tactile-btn-sm" id="btn-probe-tokenizer">Verify Engine</button>
-                      </div>
-                    </section>
-                  </div>
-
-                  <!-- Manga-OCR Daemon Card -->
-                  <div class="settings-card tactile-card">
-                    <div class="card-header-row">
-                      <div>
-                        <h3 class="card-title">Manga-OCR Daemon</h3>
-                        <p class="card-desc">Isolated CPU-only manga-ocr background server on loopback port 21829.</p>
-                      </div>
-                      <span class="status-dot" id="ocr-status-tag" data-state="stopped" title="Stopped"></span>
-                    </div>
-
-                    <div class="card-actions-row mt-4">
-                      <button type="button" class="tactile-btn" id="btn-toggle-ocr">Start OCR Server</button>
-                    </div>
-                  </div>
-
-                  <!-- System Doctor Diagnostics & Process Supervisor Card -->
-                  <div class="settings-card tactile-card" id="card-system-doctor">
-                    <div class="card-header-row">
-                      <div>
-                        <h3 class="card-title">System Health &amp; Diagnostics</h3>
-                        <p class="card-desc">Database integrity verification and desktop process supervisor.</p>
-                      </div>
-                      <span class="status-dot" data-state="ready" title="Read-Only"></span>
-                    </div>
-
-                    <div class="doctor-summary-box mt-3" id="doctor-summary" style="display: none;">
-                      <div class="flex items-center gap-2 mb-1">
-                        <span class="tactile-pill tactile-pill-gold" id="doctor-status-badge">Integrity Verified</span>
-                        <span class="font-mono text-xs text-secondary" id="doctor-db-path">--</span>
-                      </div>
-                    </div>
-
-                    <div class="doctor-results-box mt-2" id="doctor-results" style="display: none;">
-                      <pre class="doctor-pre font-mono text-xs" id="doctor-output"></pre>
-                    </div>
-
-                    <div class="card-actions-row mt-4">
-                      <button type="button" class="tactile-btn tactile-btn-primary" id="btn-run-doctor">Run Health Check</button>
-                      <button type="button" class="tactile-btn" id="btn-open-appdata">Open App Data</button>
-                      <button type="button" class="tactile-btn" id="btn-restart-backend">Restart Backend Service</button>
-                    </div>
-                  </div>
-
-                  <!-- System Setup Checklist Card -->
-                  <div class="settings-card tactile-card full-width-card" id="card-setup-checklist" data-target="settings-section-checklist">
-                    <section id="settings-section-checklist">
-                      <div class="card-header-row">
-                        <div>
-                          <h3 class="card-title">System Setup &amp; Dependencies</h3>
-                          <p class="card-desc">Verify local SQLite database, backend services, extension pairing, and dependencies.</p>
-                        </div>
-                        <button type="button" class="tactile-btn tactile-btn-sm" id="btn-refresh-checklist">Refresh Checklist</button>
-                      </div>
-                      <div class="setup-checklist-list mt-3 flex flex-col gap-2" id="setup-checklist-items">
-                        <div class="text-xs font-mono text-muted">Loading checklist...</div>
-                      </div>
-                    </section>
                   </div>
                 </div>
-              </section>
-            </div>
+              </details>
+            </section>
+
           </div>
         </div>
       </div>
@@ -733,72 +528,66 @@ export class SettingsView {
     }
   }
 
-  switchCategory(category) {
-    if (!['study', 'anki-dict', 'account', 'video', 'system'].includes(category)) return;
-    this.activeCategory = category;
-    if (typeof localStorage !== 'undefined') {
-      try {
-        localStorage.setItem('kiroku:settings-active-tab', category);
-      } catch (err) {
-        console.warn('[Settings] Could not save active tab:', err);
-      }
-    }
+  showSavedStamp(label = 'SAVED') {
+    const stamp = document.getElementById('settings-saved-stamp');
+    if (!stamp) return;
+    stamp.textContent = label;
+    stamp.classList.add('is-visible');
+    if (this._savedStampTimer) clearTimeout(this._savedStampTimer);
+    this._savedStampTimer = setTimeout(() => {
+      stamp.classList.remove('is-visible');
+    }, 1800);
+  }
 
+  switchCategory(targetIdOrCat) {
     if (!this.container) return;
-    const buttons = this.container.querySelectorAll('.settings-tab-segmented .tactile-segmented-btn');
-    buttons.forEach((btn) => {
-      const match = btn.getAttribute('data-category') === category;
-      btn.classList.toggle('is-active', match);
-      btn.setAttribute('aria-selected', match ? 'true' : 'false');
+    const map = {
+      study: 'settings-section-study',
+      'anki-dict': 'settings-section-anki',
+      account: 'settings-section-sync',
+      video: 'settings-section-media',
+      system: 'settings-section-system'
+    };
+    const targetId = map[targetIdOrCat] || targetIdOrCat;
+    const pills = this.container.querySelectorAll('.settings-quickjump-pills .quickjump-pill');
+    pills.forEach((pill) => {
+      const match = pill.getAttribute('data-target') === targetId;
+      pill.classList.toggle('is-active', match);
     });
-
-    const panels = this.container.querySelectorAll('.settings-category-panel');
-    panels.forEach((panel) => {
-      const match = panel.getAttribute('data-category') === category;
-      panel.style.display = match ? 'block' : 'none';
-      panel.classList.toggle('is-active', match);
-    });
+    const el = document.getElementById(targetId);
+    if (el) {
+      if (targetId === 'settings-section-system') {
+        const drawer = document.getElementById('settings-system-drawer');
+        if (drawer) drawer.open = true;
+      }
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
   }
 
   setupTabNavigation() {
     if (!this.container) return;
-    const tabButtons = this.container.querySelectorAll('.settings-tab-segmented .tactile-segmented-btn');
-    tabButtons.forEach((btn) => {
-      btn.addEventListener('click', (e) => {
+    const pills = this.container.querySelectorAll('.settings-quickjump-pills .quickjump-pill');
+    pills.forEach((pill) => {
+      pill.addEventListener('click', (e) => {
         e.preventDefault();
-        const cat = btn.getAttribute('data-category');
-        if (cat) {
-          this.switchCategory(cat);
-        }
+        const target = pill.getAttribute('data-target');
+        if (target) this.switchCategory(target);
       });
     });
 
-    if (typeof window !== 'undefined') {
-      const handleHash = () => {
-        const hash = window.location.hash || '';
-        if (hash.includes('tab=')) {
-          const match = hash.match(/tab=([a-zA-Z0-9-]+)/);
-          if (match && match[1]) {
-            this.switchCategory(match[1]);
+    if (typeof IntersectionObserver !== 'undefined') {
+      if (this._scrollObserver) this._scrollObserver.disconnect();
+      const groups = this.container.querySelectorAll('.settings-bento-group');
+      this._scrollObserver = new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            const id = entry.target.id;
+            pills.forEach((p) => p.classList.toggle('is-active', p.getAttribute('data-target') === id));
+            break;
           }
-        } else if (hash.includes('checklist') || hash.includes('doctor') || hash.includes('system') || hash.includes('diagnostics') || hash.includes('llm')) {
-          this.switchCategory('system');
-          if (hash.includes('checklist')) {
-            const el = document.getElementById('card-setup-checklist');
-            if (el) el.scrollIntoView({ behavior: 'smooth' });
-          }
-        } else if (hash.includes('anki') || hash.includes('dictionary')) {
-          this.switchCategory('anki-dict');
-        } else if (hash.includes('account') || hash.includes('sync') || hash.includes('token') || hash.includes('shortcut')) {
-          this.switchCategory('account');
-        } else if (hash.includes('link') || hash.includes('hotkey') || hash.includes('pause') || hash.includes('video')) {
-          this.switchCategory('video');
-        } else if (hash.includes('level') || hash.includes('furigana') || hash.includes('study')) {
-          this.switchCategory('study');
         }
-      };
-      window.addEventListener('hashchange', handleHash);
-      handleHash();
+      }, { rootMargin: '-20% 0px -65% 0px', threshold: 0.01 });
+      groups.forEach((g) => this._scrollObserver.observe(g));
     }
   }
 
@@ -863,45 +652,68 @@ export class SettingsView {
       });
     }
 
-    // Pitch Accent Highlights Toggle
-    const togglePitchAccent = document.getElementById('toggle-pitch-accent');
-    if (togglePitchAccent && typeof localStorage !== 'undefined') {
-      const savedPitch = localStorage.getItem('kiroku:pitch-accent-enabled') !== 'false';
-      togglePitchAccent.checked = savedPitch;
-      togglePitchAccent.addEventListener('change', (e) => {
+    // Anime Title Language
+    const selectAnimeTitleLang = document.getElementById('select-anime-title-lang');
+    if (selectAnimeTitleLang && typeof localStorage !== 'undefined') {
+      const savedLang = localStorage.getItem('kiroku_anime_title_lang') || 'en';
+      selectAnimeTitleLang.value = savedLang;
+      selectAnimeTitleLang.addEventListener('change', (e) => {
         try {
-          localStorage.setItem('kiroku:pitch-accent-enabled', e.target.checked ? 'true' : 'false');
+          localStorage.setItem('kiroku_anime_title_lang', e.target.value);
+          window.dispatchEvent(new CustomEvent('kiroku:anime-title-lang-changed', { detail: { lang: e.target.value } }));
+          this.showSavedStamp('SAVED');
         } catch (err) {
-          console.debug('[Settings] Save pitch accent error:', err);
+          console.debug('[Settings] Save anime title lang error:', err);
         }
       });
     }
 
-    // Manga Spread Mode
-    const selectMangaSpread = document.getElementById('select-manga-spread');
-    if (selectMangaSpread && typeof localStorage !== 'undefined') {
-      const savedSpread = localStorage.getItem('kiroku:manga:spread') || localStorage.getItem('manga_spread_mode') || 'single';
-      selectMangaSpread.value = savedSpread;
-      selectMangaSpread.addEventListener('change', (e) => {
+    // SRS Study Pace
+    const retentionRange = document.getElementById('setting-retention-range');
+    const retentionVal = document.getElementById('retention-val');
+    if (retentionRange && retentionVal) {
+      retentionRange.addEventListener('input', (e) => {
+        retentionVal.textContent = `${e.target.value}%`;
+      });
+    }
+    const btnSaveSrsPace = document.getElementById('btn-save-srs-pace');
+    if (btnSaveSrsPace) {
+      btnSaveSrsPace.addEventListener('click', async () => {
+        const newCards = parseInt(document.getElementById('setting-new-cards')?.value || '20', 10);
+        const maxReviews = parseInt(document.getElementById('setting-max-reviews')?.value || '200', 10);
+        const desiredRetention = parseInt(document.getElementById('setting-retention-range')?.value || '90', 10) / 100;
+        btnSaveSrsPace.disabled = true;
         try {
-          localStorage.setItem('kiroku:manga:spread', e.target.value);
-          localStorage.setItem('manga_spread_mode', e.target.value);
+          await studyClient.updateSettings({
+            new_cards_per_day: Math.max(1, Math.min(200, newCards)),
+            max_reviews_per_day: Math.max(5, Math.min(2000, maxReviews)),
+            desired_retention: Math.max(0.7, Math.min(0.98, desiredRetention))
+          });
+          this.showSavedStamp('PACE SAVED');
         } catch (err) {
-          console.debug('[Settings] Save manga spread error:', err);
+          this.showError('Failed to save SRS pace: ' + err.message);
+        } finally {
+          btnSaveSrsPace.disabled = false;
         }
       });
     }
 
-    // Default Video Speed
-    const selectDefaultRate = document.getElementById('select-default-rate');
-    if (selectDefaultRate && typeof localStorage !== 'undefined') {
-      const savedRate = localStorage.getItem('kiroku:theater:rate') || '1.0';
-      selectDefaultRate.value = savedRate;
-      selectDefaultRate.addEventListener('change', (e) => {
-        try {
-          localStorage.setItem('kiroku:theater:rate', e.target.value);
-        } catch (err) {
-          console.debug('[Settings] Save default video rate error:', err);
+    // LLM Provider Preset Auto-fill
+    const llmProviderSelect = document.getElementById('llm-provider-select');
+    const llmModelInput = document.getElementById('llm-model-input');
+    if (llmProviderSelect && llmModelInput) {
+      const defaults = {
+        groq: 'llama-3.3-70b-versatile',
+        gemini: 'gemini-2.5-flash',
+        openai: 'gpt-4o-mini',
+        anthropic: 'claude-3-5-sonnet-latest',
+        openrouter: 'openai/gpt-4o-mini'
+      };
+      llmProviderSelect.addEventListener('change', (e) => {
+        const nextDefault = defaults[e.target.value] || '';
+        llmModelInput.placeholder = nextDefault || 'Enter model identifier...';
+        if (!llmModelInput.value.trim() || Object.values(defaults).includes(llmModelInput.value.trim())) {
+          llmModelInput.value = nextDefault;
         }
       });
     }
@@ -1439,11 +1251,16 @@ export class SettingsView {
         }
         if (typeof localStorage !== 'undefined') {
           localStorage.setItem('kiroku_jimaku_api_key', val);
+          localStorage.setItem('jimaku_api_key', val);
         }
         await apiClient.request('/api/link/jimaku-key', {
           method: 'POST',
           body: { api_key: val }
         }).catch(() => {});
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('kiroku:jimaku-key-updated', { detail: { configured: !!val } }));
+        }
+        this.showSavedStamp('JIMAKU SAVED');
 
         pills.forEach(pill => {
           if (pill) {

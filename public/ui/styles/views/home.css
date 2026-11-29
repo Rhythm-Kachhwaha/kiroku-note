@@ -1087,34 +1087,231 @@
 .home-bento-hero-row {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: clamp(0.5rem, 1vw, 0.75rem);
+  gap: clamp(0.55rem, 1vw, 0.8rem);
   width: 100%;
   min-width: 0;
   align-items: stretch;
 }
 
 .home-bento-hero-row .home-launcher-card {
-  min-height: 52px;
-  padding: 0.4rem clamp(0.6rem, 1vw, 0.85rem);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 0.55rem;
+  min-height: 112px;
+  padding: clamp(0.75rem, 1.2vh, 0.95rem) clamp(0.75rem, 1.1vw, 1rem);
   min-width: 0;
 }
 
-.home-bento-hero-row .launcher-glyph-side {
-  width: clamp(28px, 2.8vw, 36px);
-  height: clamp(28px, 2.8vw, 36px);
+.home-bento-hero-row .launcher-text-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
 }
 
 .home-bento-hero-row .launcher-title {
-  font-size: clamp(0.95rem, 1.2vw, 1.15rem);
+  font-size: clamp(1rem, 1.3vw, 1.2rem);
+  margin: 0;
+}
+
+.bento-pillar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+}
+
+.bento-pillar-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  border: 1.5px solid var(--tactile-stroke);
+  box-shadow: 2px 2px 0 var(--tactile-stroke);
+  flex-shrink: 0;
+  overflow: hidden;
+  transition: transform 180ms cubic-bezier(0.23, 1, 0.32, 1);
+  will-change: transform;
+}
+
+.bento-pillar-badge .launcher-glyph-wrap {
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.bento-pillar-badge .launcher-glyph-wrap svg {
+  width: 100%;
+  height: 100%;
+}
+
+.bento-pillar-badge--vocab {
+  background: var(--vermilion);
+  color: var(--warm-paper);
+}
+
+.bento-pillar-badge--kanji {
+  background: var(--elevated-surface);
+  color: var(--warm-paper);
+  border-color: var(--subtle-border);
+}
+
+.bento-pillar-badge--grammar {
+  background: var(--heat-marker);
+  color: var(--ink-black);
+  border-color: var(--tactile-stroke);
+}
+
+.bento-pillar-kanji {
+  font-size: 1.2rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.bento-progress-meta {
+  font-size: 0.72rem;
+  color: var(--paper-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bento-progress-bar {
+  width: 100%;
+  height: 5px;
+  border-radius: 9999px;
+  background: rgba(245, 241, 232, 0.1);
+  overflow: hidden;
+  margin-top: 0.15rem;
+}
+
+.bento-progress-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 9999px;
+  transition: width 360ms var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1));
+}
+
+.bento-progress-fill--vocab {
+  background: var(--vermilion);
+}
+
+.bento-progress-fill--kanji {
+  background: var(--warm-paper);
+}
+
+.bento-progress-fill--grammar {
+  background: var(--heat-marker);
+}
+
+/* Middle Row: Reviews + Word of the Day Side-by-Side */
+.home-bento-middle-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: clamp(0.55rem, 1vw, 0.8rem);
+  width: 100%;
+  min-width: 0;
+  align-items: stretch;
+}
+
+.home-bento-middle-row .home-review-zone {
+  margin: 0;
+  display: flex;
+  min-width: 0;
+}
+
+.home-bento-middle-row .home-review-widget {
+  width: 100%;
+  height: 100%;
+  justify-content: space-between;
+  box-sizing: border-box;
+}
+
+.home-bento-middle-row .home-wotd-zone {
+  margin: 0;
+  display: flex;
+  width: 100%;
+  min-width: 0;
+}
+
+.home-bento-middle-row .wotd-square-stamp {
+  width: 100%;
+  min-height: 0;
+  aspect-ratio: auto;
+  height: 100%;
 }
 
 .home-bento-sub-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: clamp(0.5rem, 1vw, 0.75rem);
+  gap: clamp(0.55rem, 1vw, 0.8rem);
   width: 100%;
   min-width: 0;
   align-items: stretch;
+}
+
+.bento-sub-leading {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  min-width: 0;
+}
+
+.bento-sub-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 46px;
+  border-radius: 8px;
+  background: var(--elevated-surface);
+  color: var(--warm-paper);
+  border: 1.5px solid var(--subtle-border);
+  box-shadow: 2px 2px 0 var(--tactile-stroke);
+  flex-shrink: 0;
+  overflow: hidden;
+  transition: transform 180ms cubic-bezier(0.23, 1, 0.32, 1);
+  will-change: transform;
+}
+
+.bento-sub-icon.has-thumb .bento-sub-fallback-svg {
+  display: none;
+}
+
+.bento-sub-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+@media (hover: hover) {
+  .home-launcher-card:hover .bento-pillar-badge {
+    transform: translateY(-2px) scale(1.06);
+  }
+
+  .home-launcher-card:hover .bento-sub-icon {
+    transform: translateY(-1px) scale(1.05);
+  }
+
+  .home-launcher-card:hover .launcher-arrow {
+    transform: translateX(3px);
+  }
+}
+
+.bento-sub-desc {
+  margin: 0.1rem 0 0;
+  font-size: 0.74rem;
+  color: var(--paper-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Grammar Bento Card */
@@ -1708,6 +1905,7 @@
   }
 
   .home-bento-hero-row,
+  .home-bento-middle-row,
   .home-bento-sub-row,
   .home-bento-wide-row {
     grid-template-columns: 1fr;
