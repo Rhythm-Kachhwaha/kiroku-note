@@ -2219,6 +2219,9 @@ export class KanjiView {
       this.renderKanjiReviewModal();
       try {
         await apiClient.markKnownWord(item.character);
+        apiClient.syncUserProgress?.({
+          kanji_practices: [{ kanji_char: item.character, mastery_flags: 1, accuracy_percent: 100 }]
+        }).catch(() => {});
         this.knownWordsSet.add(item.character);
         this._syncKanjiKnownInDom(item.character, true);
         sess.knownCount += 1;
@@ -2271,6 +2274,9 @@ export class KanjiView {
           await apiClient.saveCard(kanjiCard);
         }
         await apiClient.markKnownWord(item.character).catch(() => {});
+        apiClient.syncUserProgress?.({
+          kanji_practices: [{ kanji_char: item.character, mastery_flags: 3, accuracy_percent: 100 }]
+        }).catch(() => {});
         this.knownWordsSet.add(item.character);
         this._syncKanjiKnownInDom(item.character, true);
         sess.minedCount += 1;
@@ -2494,6 +2500,7 @@ export class KanjiView {
       }
       if (this._dataChangeListener) {
         window.addEventListener('kiroku:data-changed', this._dataChangeListener);
+        window.addEventListener('kiroku:cards-synced', this._dataChangeListener);
       }
     }
   }
@@ -2522,6 +2529,7 @@ export class KanjiView {
       }
       if (this._dataChangeListener) {
         window.removeEventListener('kiroku:data-changed', this._dataChangeListener);
+        window.removeEventListener('kiroku:cards-synced', this._dataChangeListener);
       }
     }
   }

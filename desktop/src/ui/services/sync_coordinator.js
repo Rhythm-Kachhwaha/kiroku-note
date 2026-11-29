@@ -52,11 +52,16 @@ export class SyncCoordinator {
       this.overlay.show('Syncing with Kiroku Cloud...', 'Refreshing settings, kanji & vocab states...', 1, 2);
     }
     try {
-      await Promise.allSettled([
+      const results = await Promise.allSettled([
         this.api.request('/api/learner/settings'),
         this.api.request('/api/kanji/seen'),
         this.api.request('/api/known-words'),
       ]);
+      const failed = results.filter((r) => r.status === 'rejected');
+      if (failed.length === results.length) {
+        const firstErr = failed[0]?.reason;
+        throw firstErr || new Error('Network error');
+      }
       if (showOverlay) {
         this.overlay.updateProgress(2, 2, 'Cloud state up to date!');
         if (typeof onProgress === 'function') onProgress(2, 2, 'Cloud state up to date!');
@@ -205,6 +210,7 @@ export class SyncCoordinator {
 
       // 4. Synchronize study progress, settings (JLPT/deck), kanji mastery & vocab states
       let progressRes = null;
+      let progressWarning = null;
       reportPct(90, 'Syncing settings & progress...');
       try {
         progressRes = await this.api.request('/api/cloud/sync/progress', {
@@ -213,7 +219,11 @@ export class SyncCoordinator {
           timeoutMs: 30000
         });
       } catch (progErr) {
-        console.warn('[SyncCoordinator] Progress/settings sync warning:', progErr?.message || progErr);
+        if (progErr?.status === 401 || String(progErr?.message || '').includes('401')) {
+          throw new Error('Session expired — please sign in again.');
+        }
+        progressWarning = progErr?.message || String(progErr);
+        console.warn('[SyncCoordinator] Progress/settings sync warning:', progressWarning);
       }
 
       const knownPulled = Number(progressRes?.known_words_pulled || 0);
@@ -254,7 +264,8 @@ export class SyncCoordinator {
         ok: true,
         pushed: totalPushed,
         pulled: totalPulled,
-        imported_new: totalImported
+        imported_new: totalImported,
+        ...(progressWarning ? { progress_warning: progressWarning } : {})
       };
     } catch (err) {
       this._lastFailedAt = Date.now();

@@ -167,6 +167,12 @@ async function handleSyncPush(c) {
       `,
       args: [itemId, userId, opType, payloadStr, nowIso]
     });
+    if (opType === 'card_delete' && itemId.startsWith('del_')) {
+      statements.push({
+        sql: `DELETE FROM user_op_log WHERE user_id = ? AND id = ?`,
+        args: [userId, `card_${itemId.slice(4)}`]
+      });
+    }
     createdIds.push(itemId);
   }
 

@@ -119,6 +119,7 @@ export class VocabMainView {
       window.addEventListener('kiroku:auth-changed', this._authListener);
       window.addEventListener('kiroku:anki-deck-changed', this._deckListener);
       window.addEventListener('kiroku:data-changed', this._dataChangedListener);
+      window.addEventListener('kiroku:cards-synced', this._dataChangedListener);
     }
     this._lastRefreshAt = Date.now();
 
@@ -175,6 +176,8 @@ export class VocabMainView {
       if (this._dataChangedListener) {
         window.removeEventListener('kiroku:data-changed', this._dataChangedListener);
         window.addEventListener('kiroku:data-changed', this._dataChangedListener);
+        window.removeEventListener('kiroku:cards-synced', this._dataChangedListener);
+        window.addEventListener('kiroku:cards-synced', this._dataChangedListener);
       }
     }
     if (this._outsideClickListener && typeof document !== 'undefined') {
@@ -206,6 +209,7 @@ export class VocabMainView {
       }
       if (this._dataChangedListener) {
         window.removeEventListener('kiroku:data-changed', this._dataChangedListener);
+        window.removeEventListener('kiroku:cards-synced', this._dataChangedListener);
       }
     }
     if (this._outsideClickListener && typeof document !== 'undefined') {

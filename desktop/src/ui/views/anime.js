@@ -3979,6 +3979,7 @@ export class AnimeView {
                 media_type: cp.media_type || 'anime',
                 poster_url: cp.poster_url || '',
                 synopsis: cp.synopsis || '',
+                source_url: cp.source_url || '',
               })
             });
             hadCloudUpdates = true;
@@ -3986,34 +3987,45 @@ export class AnimeView {
         }
       }
 
-      // Pull missing cues for cloud episodes so local SQLite has full analytics & transcripts
-      for (const ce of cloudEpisodes) {
+      // Pull missing cues for cloud episodes with bounded concurrency so local SQLite has full analytics & transcripts
+      const missingCueEpisodes = cloudEpisodes.filter((ce) => {
         const ceHash = (ce.hash || '').trim();
-        if (!ceHash) continue;
+        if (!ceHash) return false;
         const localEp = localEpByHash.get(ceHash);
-        if (!localEp || !localEp.has_cues) {
-          try {
-            const cueDetail = await this.requestCloudApi(`/api/link/episodes/${encodeURIComponent(ceHash)}/cues`);
-            if (cueDetail && Array.isArray(cueDetail.cues) && cueDetail.cues.length > 0) {
-              await this.apiClient.request('/api/link/episodes/sync', {
-                method: 'POST',
-                body: JSON.stringify({
-                  hash: ceHash,
-                  title: cueDetail.title || ce.title || '',
-                  series: cueDetail.series || ce.series || '',
-                  episode_number: cueDetail.episode_number || ce.episode_number || 1,
-                  episode_key: cueDetail.episode_key || ce.episode_key || '',
-                  site: cueDetail.site || ce.site || 'generic',
-                  media_type: cueDetail.media_type || ce.media_type || 'anime',
-                  cues: cueDetail.cues,
-                  duration_ms: cueDetail.duration_ms || ce.duration_ms || 0,
-                  mined_words: cueDetail.mined_words || [],
-                })
-              });
-              hadCloudUpdates = true;
-            }
-          } catch (_) {}
-        }
+        return !localEp || !localEp.has_cues;
+      });
+      if (missingCueEpisodes.length > 0) {
+        const pullConcurrency = 4;
+        let pullIdx = 0;
+        const pullWorker = async () => {
+          while (pullIdx < missingCueEpisodes.length) {
+            const ce = missingCueEpisodes[pullIdx++];
+            const ceHash = (ce.hash || '').trim();
+            try {
+              const cueDetail = await this.requestCloudApi(`/api/link/episodes/${encodeURIComponent(ceHash)}/cues`);
+              if (cueDetail && Array.isArray(cueDetail.cues) && cueDetail.cues.length > 0) {
+                await this.apiClient.request('/api/link/episodes/sync', {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    hash: ceHash,
+                    title: cueDetail.title || ce.title || '',
+                    series: cueDetail.series || ce.series || '',
+                    episode_number: cueDetail.episode_number || ce.episode_number || 1,
+                    episode_key: cueDetail.episode_key || ce.episode_key || '',
+                    site: cueDetail.site || ce.site || 'generic',
+                    media_type: cueDetail.media_type || ce.media_type || 'anime',
+                    source_url: cueDetail.source_url || ce.source_url || '',
+                    cues: cueDetail.cues,
+                    duration_ms: cueDetail.duration_ms || ce.duration_ms || 0,
+                    mined_words: cueDetail.mined_words || [],
+                  })
+                });
+                hadCloudUpdates = true;
+              }
+            } catch (_) {}
+          }
+        };
+        await Promise.all(Array.from({ length: Math.min(pullConcurrency, missingCueEpisodes.length) }, pullWorker));
       }
 
       // 4.5 On Desktop, push local episode cues & grammar that are missing in Cloud Turso
@@ -4031,74 +4043,82 @@ export class AnimeView {
             const hasGrammarSynced = typeof localStorage !== 'undefined' && localStorage.getItem(`kiroku_grammar_synced_${leHash}`) === '1';
             return !hasCloudCues || !hasGrammarSynced;
           });
-          for (let idx = 0; idx < toUpload.length; idx++) {
-            const le = toUpload[idx];
-            const leHash = String(le.hash).trim();
-            const cloudMatch = cloudEpMap.get(leHash);
-            const hasCloudCues = cloudMatch && Number(cloudMatch.total_lines || 0) > 0;
-            if (!options.silent) {
-              const pct = 55 + Math.round(((idx + 1) / Math.max(1, toUpload.length)) * 18);
-              this.updateSyncProgress(pct, `Uploading subtitle cues & grammar (${idx + 1}/${toUpload.length})...`);
-            }
-            try {
-              const localDetail = hasCloudCues
-                ? { cues: [] }
-                : await this.apiClient.request(`/api/link/episodes/${encodeURIComponent(leHash)}/cues`);
-              const rawCues = Array.isArray(localDetail?.cues) ? localDetail.cues : [];
-              if (!hasCloudCues && rawCues.length === 0) continue;
-              let grammarPoints = [];
+          let uploadDone = 0;
+          let uploadCursor = 0;
+          const uploadConcurrency = 3;
+          const uploadWorker = async () => {
+            while (uploadCursor < toUpload.length) {
+              const le = toUpload[uploadCursor++];
+              const leHash = String(le.hash).trim();
+              const cloudMatch = cloudEpMap.get(leHash);
+              const hasCloudCues = cloudMatch && Number(cloudMatch.total_lines || 0) > 0;
               try {
-                const insp = await this.apiClient.getEpisodeInspector(leHash, this.learnerLevel || 'N4');
-                if (Array.isArray(insp?.grammar_points)) grammarPoints = insp.grammar_points;
-              } catch (_) {}
-              const compactCues = rawCues.map((q, idx) => {
-                const out = {
-                  i: q?.i ?? idx,
-                  s: Number(q?.s ?? q?.startTime ?? 0) || 0,
-                  e: Number(q?.e ?? q?.endTime ?? 0) || 0,
-                  text: String(q?.text || '').slice(0, 2000)
-                };
-                if (Array.isArray(q?.tokens) && q.tokens.length > 0) {
-                  out.tokens = q.tokens.map(t => ({
-                    surface: t?.surface || t?.text || '',
-                    lemma: t?.lemma || t?.surface || '',
-                    reading: t?.reading || '',
-                    pos: Array.isArray(t?.pos) ? (t.pos[0] || '') : (t?.pos || ''),
-                    jlpt_level: t?.jlpt_level || t?.jlpt || '',
-                    status: t?.status || 'unstyled',
-                    meaning: t?.meaning || t?.gloss || ''
-                  }));
+                const localDetail = hasCloudCues
+                  ? { cues: [] }
+                  : await this.apiClient.request(`/api/link/episodes/${encodeURIComponent(leHash)}/cues`);
+                const rawCues = Array.isArray(localDetail?.cues) ? localDetail.cues : [];
+                if (!hasCloudCues && rawCues.length === 0) continue;
+                let grammarPoints = [];
+                try {
+                  const insp = await this.apiClient.getEpisodeInspector(leHash, this.learnerLevel || 'N4');
+                  if (Array.isArray(insp?.grammar_points)) grammarPoints = insp.grammar_points;
+                } catch (_) {}
+                const compactCues = rawCues.map((q, qIdx) => {
+                  const out = {
+                    i: q?.i ?? qIdx,
+                    s: Number(q?.s ?? q?.startTime ?? 0) || 0,
+                    e: Number(q?.e ?? q?.endTime ?? 0) || 0,
+                    text: String(q?.text || '').slice(0, 2000)
+                  };
+                  if (Array.isArray(q?.tokens) && q.tokens.length > 0) {
+                    out.tokens = q.tokens.map(t => ({
+                      surface: t?.surface || t?.text || '',
+                      lemma: t?.lemma || t?.surface || '',
+                      reading: t?.reading || '',
+                      pos: Array.isArray(t?.pos) ? (t.pos[0] || '') : (t?.pos || ''),
+                      jlpt_level: t?.jlpt_level || t?.jlpt || '',
+                      status: t?.status || 'unstyled',
+                      meaning: t?.meaning || t?.gloss || ''
+                    }));
+                  }
+                  return out;
+                });
+                const matchedLocalSeries = localSeries.find(s => (s.episodes || []).some(e => e.hash === leHash));
+                await this.requestCloudApi('/api/link/episodes/sync', {
+                  method: 'POST',
+                  timeoutMs: 45000,
+                  body: JSON.stringify({
+                    hash: leHash,
+                    title: localDetail.title || le.title || '',
+                    series: localDetail.series || le.series || matchedLocalSeries?.series || '',
+                    episode_number: localDetail.episode_number || le.episode_number || this._parseEpisodeNum(le),
+                    episode_key: localDetail.episode_key || le.episode_key || '',
+                    site: localDetail.site || le.site || 'generic',
+                    media_type: localDetail.media_type || le.media_type || matchedLocalSeries?.media_type || 'anime',
+                    poster_url: matchedLocalSeries?.poster_url || '',
+                    synopsis: matchedLocalSeries?.synopsis || '',
+                    known_pct: Number(le.known_pct || 0) || 0,
+                    cues: compactCues,
+                    grammar_points: grammarPoints,
+                    duration_ms: localDetail.duration_ms || le.duration_ms || 0,
+                    mined_words: localDetail.mined_words || []
+                  })
+                });
+                if (grammarPoints.length > 0 && typeof localStorage !== 'undefined') {
+                  try { localStorage.setItem(`kiroku_grammar_synced_${leHash}`, '1'); } catch (_) {}
                 }
-                return out;
-              });
-              const matchedLocalSeries = localSeries.find(s => (s.episodes || []).some(e => e.hash === leHash));
-              await this.requestCloudApi('/api/link/episodes/sync', {
-                method: 'POST',
-                timeoutMs: 45000,
-                body: JSON.stringify({
-                  hash: leHash,
-                  title: localDetail.title || le.title || '',
-                  series: localDetail.series || le.series || matchedLocalSeries?.series || '',
-                  episode_number: localDetail.episode_number || le.episode_number || this._parseEpisodeNum(le),
-                  episode_key: localDetail.episode_key || le.episode_key || '',
-                  site: localDetail.site || le.site || 'generic',
-                  media_type: localDetail.media_type || le.media_type || matchedLocalSeries?.media_type || 'anime',
-                  poster_url: matchedLocalSeries?.poster_url || '',
-                  synopsis: matchedLocalSeries?.synopsis || '',
-                  known_pct: Number(le.known_pct || 0) || 0,
-                  cues: compactCues,
-                  grammar_points: grammarPoints,
-                  duration_ms: localDetail.duration_ms || le.duration_ms || 0,
-                  mined_words: localDetail.mined_words || []
-                })
-              });
-              if (grammarPoints.length > 0 && typeof localStorage !== 'undefined') {
-                try { localStorage.setItem(`kiroku_grammar_synced_${leHash}`, '1'); } catch (_) {}
+              } catch (epPushErr) {
+                console.debug('[AnimeSync] Cue upload notice for', leHash, epPushErr?.message);
+              } finally {
+                uploadDone += 1;
+                if (!options.silent) {
+                  const pct = 55 + Math.round((uploadDone / Math.max(1, toUpload.length)) * 18);
+                  this.updateSyncProgress(pct, `Uploading subtitle cues & grammar (${uploadDone}/${toUpload.length})...`);
+                }
               }
-            } catch (epPushErr) {
-              console.debug('[AnimeSync] Cue upload notice for', leHash, epPushErr?.message);
             }
-          }
+          };
+          await Promise.all(Array.from({ length: Math.min(uploadConcurrency, toUpload.length) }, uploadWorker));
         } catch (_) {}
       }
 
@@ -4113,7 +4133,7 @@ export class AnimeView {
             method: 'POST',
             body: cloudToken ? { token: cloudToken } : {}
           });
-          if (syncRes && (syncRes.pulled > 0 || syncRes.imported > 0)) {
+          if (syncRes && (syncRes.pulled > 0 || syncRes.imported_new > 0 || syncRes.imported > 0)) {
             hadCloudUpdates = true;
           }
         } catch (cardSyncErr) {

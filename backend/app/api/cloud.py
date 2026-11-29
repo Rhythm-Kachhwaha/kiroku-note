@@ -966,7 +966,7 @@ async def save_user_manga_progress(request: Request, authorization: Optional[str
     page = int(body.get("page_number") or body.get("current_page") or 1)
     completed = 1 if body.get("completed") else 0
     mined = int(body.get("mined_card_count") or 0)
-    now_sec = int(time.time())
+    now_sec = int(body.get("last_read_at") or body.get("lastReadAt") or time.time())
 
     turso.execute(
         """
@@ -978,6 +978,8 @@ async def save_user_manga_progress(request: Request, authorization: Optional[str
             completed = MAX(user_manga_progress.completed, excluded.completed),
             mined_card_count = MAX(user_manga_progress.mined_card_count, excluded.mined_card_count),
             last_read_at = excluded.last_read_at
+        WHERE excluded.last_read_at >= user_manga_progress.last_read_at
+           OR user_manga_progress.last_read_at IS NULL
         """,
         [user_id, manga_id, chapter, page, completed, mined, now_sec]
     )

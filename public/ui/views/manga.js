@@ -4122,11 +4122,22 @@ export class MangaView {
     try {
       const res = await this.requestCloudApi(`/api/user/manga/${encodeURIComponent(bookId)}/annotations`);
       const list = Array.isArray(res?.annotations) ? res.annotations : [];
+      const localUpdatedByPage = new Map();
+      try {
+        const allLocal = await getAllStoredAnnotations();
+        for (const rec of (allLocal || [])) {
+          if (rec && rec.bookId === bookId && rec.pageNum) {
+            localUpdatedByPage.set(Number(rec.pageNum), Math.floor((rec.updatedAt || 0) / 1000));
+          }
+        }
+      } catch (_) {}
       for (const item of list) {
         const pageNum = Number(item.page_number || 0);
         const strokes = Array.isArray(item.strokes)
           ? item.strokes
           : (Array.isArray(item.data) ? item.data : []);
+        const cloudUpdatedSec = Number(item.updated_at || 0);
+        const localUpdatedSec = localUpdatedByPage.get(pageNum) || 0;
         if (pageNum > 0 && strokes.length > 0) {
           const key = `${bookId}_p${pageNum}`;
           let existing = this.pageAnnotationsMap.get(key);
@@ -4135,7 +4146,7 @@ export class MangaView {
               existing = await getPageAnnotations(bookId, pageNum);
             } catch (_) {}
           }
-          if (!existing || existing.length === 0) {
+          if (!existing || existing.length === 0 || (cloudUpdatedSec > 0 && cloudUpdatedSec > localUpdatedSec)) {
             this.pageAnnotationsMap.set(key, strokes);
             try { await storePageAnnotations(bookId, pageNum, strokes); } catch (_) {}
           }
@@ -6548,56 +6559,62 @@ export class MangaView {
     if (!this.apiClient) return;
     this._isFlushingOutbox = true;
     try {
-      const items = await peekSyncOutbox(25);
-      for (const item of items) {
-        try {
-          let responseData = null;
-          if (item.type === 'reading_progress') {
-            responseData = await this.requestCloudApi(`/api/user/manga/${encodeURIComponent(item.bookId)}/progress`, {
-              method: 'POST',
-              body: item.payload
-            });
-          } else if (item.type === 'annotations') {
-            responseData = await this.requestCloudApi(`/api/user/manga/${encodeURIComponent(item.bookId)}/annotations`, {
-              method: 'POST',
-              body: item.payload
-            });
-          } else if (item.type === 'delete_annotations') {
-            try {
-              responseData = await this.requestCloudApi(`/api/user/manga/${encodeURIComponent(item.bookId)}/annotations/${item.payload.pageNum}`, {
-                method: 'DELETE'
+      for (let batch = 0; batch < 10; batch++) {
+        const items = await peekSyncOutbox(25);
+        if (!items || items.length === 0) break;
+        let halted = false;
+        for (const item of items) {
+          try {
+            let responseData = null;
+            if (item.type === 'reading_progress') {
+              responseData = await this.requestCloudApi(`/api/user/manga/${encodeURIComponent(item.bookId)}/progress`, {
+                method: 'POST',
+                body: item.payload
               });
-            } catch (delErr) {
-              // Deletions are idempotent: if server already returned 404 (already deleted), treat as success
-              if (delErr?.status === 404) {
-                responseData = { ok: true, deleted: true, idempotent: true };
-              } else {
-                throw delErr;
+            } else if (item.type === 'annotations') {
+              responseData = await this.requestCloudApi(`/api/user/manga/${encodeURIComponent(item.bookId)}/annotations`, {
+                method: 'POST',
+                body: item.payload
+              });
+            } else if (item.type === 'delete_annotations') {
+              try {
+                responseData = await this.requestCloudApi(`/api/user/manga/${encodeURIComponent(item.bookId)}/annotations/${item.payload.pageNum}`, {
+                  method: 'DELETE'
+                });
+              } catch (delErr) {
+                // Deletions are idempotent: if server already returned 404 (already deleted), treat as success
+                if (delErr?.status === 404) {
+                  responseData = { ok: true, deleted: true, idempotent: true };
+                } else {
+                  throw delErr;
+                }
               }
             }
-          }
 
-          // Validate server confirmed acknowledgement
-          if (responseData && (responseData.ok === true || responseData.success === true || item.type === 'delete_annotations')) {
-            await removeSyncOutbox(item.id);
-          } else {
-            throw new Error(`Server returned unacknowledged payload: ${JSON.stringify(responseData || {})}`);
-          }
-        } catch (err) {
-          const status = err?.status || err?.data?.status;
-          // HTTP 400 series error (e.g. invalid payload format): keep record with failure details, do not drop silently
-          await updateSyncOutboxItem(item.id, {
-            attempts: (item.attempts || 0) + 1,
-            lastError: String(err?.message || err),
-            lastStatus: status || null,
-            updatedAt: Date.now()
-          });
+            // Validate server confirmed acknowledgement
+            if (responseData && (responseData.ok === true || responseData.success === true || item.type === 'delete_annotations')) {
+              await removeSyncOutbox(item.id);
+            } else {
+              throw new Error(`Server returned unacknowledged payload: ${JSON.stringify(responseData || {})}`);
+            }
+          } catch (err) {
+            const status = err?.status || err?.data?.status;
+            // HTTP 400 series error (e.g. invalid payload format): keep record with failure details, do not drop silently
+            await updateSyncOutboxItem(item.id, {
+              attempts: (item.attempts || 0) + 1,
+              lastError: String(err?.message || err),
+              lastStatus: status || null,
+              updatedAt: Date.now()
+            });
 
-          // If network failure or 5xx server error, break batch to retry on next cycle
-          if (!status || status >= 500) {
-            break;
+            // If network failure or 5xx server error, break batch to retry on next cycle
+            if (!status || status >= 500) {
+              halted = true;
+              break;
+            }
           }
         }
+        if (halted || items.length < 25) break;
       }
     } catch (_) {}
     finally {
@@ -7308,10 +7325,17 @@ export class MangaView {
               const cloudBms = stateRes.bookmarks[b.id];
               if (Array.isArray(cloudBms) && cloudBms.length > 0) {
                 const existing = Array.isArray(b.bookmarks) ? b.bookmarks : [];
-                if (existing.length === 0) {
-                  b.bookmarks = cloudBms;
-                  bmChanged = true;
+                const seenKeys = new Set(existing.map((bm) => (typeof bm === 'object' ? `${bm.page ?? bm.pageNumber ?? ''}:${bm.label ?? ''}` : String(bm))));
+                const merged = [...existing];
+                for (const bm of cloudBms) {
+                  const key = typeof bm === 'object' ? `${bm.page ?? bm.pageNumber ?? ''}:${bm.label ?? ''}` : String(bm);
+                  if (!seenKeys.has(key)) {
+                    seenKeys.add(key);
+                    merged.push(bm);
+                    bmChanged = true;
+                  }
                 }
+                if (bmChanged) b.bookmarks = merged;
               }
             }
             if (bmChanged) this.saveLibrary();
@@ -7574,14 +7598,17 @@ export class MangaView {
           });
         }
 
-        // Reading progress task
-        tasks.push({
-          type: 'progress',
-          bookId: book.id,
-          chapterNumber: 1,
-          pageNumber: book.currentPage || 1,
-          completed: (book.currentPage && book.totalPages && book.currentPage >= book.totalPages) ? 1 : 0
-        });
+        // Reading progress task (include lastReadAt for LWW conflict safety; skip unstarted cloud-only books)
+        if (!book.isCloudOnly || book.lastRead) {
+          tasks.push({
+            type: 'progress',
+            bookId: book.id,
+            chapterNumber: 1,
+            pageNumber: book.currentPage || 1,
+            completed: (book.currentPage && book.totalPages && book.currentPage >= book.totalPages) ? 1 : 0,
+            lastReadAt: book.lastRead ? Math.floor(book.lastRead / 1000) : 0
+          });
+        }
       }
 
       // Tasks: annotations (include updated_at for conflict-safe cloud upsert)
@@ -7715,13 +7742,17 @@ export class MangaView {
             }
           }
         } else if (task.type === 'progress') {
+          const progBody = {
+            chapter_number: task.chapterNumber || 1,
+            page_number: task.pageNumber || 1,
+            completed: task.completed || 0
+          };
+          if (task.lastReadAt && task.lastReadAt > 0) {
+            progBody.last_read_at = task.lastReadAt;
+          }
           await this.requestCloudApi(`/api/user/manga/${encodeURIComponent(task.bookId)}/progress`, {
             method: 'POST',
-            body: {
-              chapter_number: task.chapterNumber || 1,
-              page_number: task.pageNumber || 1,
-              completed: task.completed || 0
-            }
+            body: progBody
           });
         } else if (task.type === 'annotation') {
           let strokes = [];
@@ -7743,6 +7774,7 @@ export class MangaView {
         task.retries = (task.retries || 0) + 1;
         if (task.retries < 3) {
           hasFailures = true;
+          queue.updatedAt = Date.now();
           localStorage.setItem(STORAGE_KEY_SYNC_QUEUE, JSON.stringify(queue));
           break;
         } else {
@@ -7759,6 +7791,7 @@ export class MangaView {
       // Dequeue task and persist immediately for crash resilience
       queue.tasks.shift();
       queue.completed = (queue.completed || 0) + 1;
+      queue.updatedAt = Date.now();
       this.syncProgress = { completed: queue.completed, total: queue.total };
       localStorage.setItem(STORAGE_KEY_SYNC_QUEUE, JSON.stringify(queue));
       this.updateSyncButtonUI();

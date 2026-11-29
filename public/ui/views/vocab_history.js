@@ -53,6 +53,8 @@ export class VocabHistoryView {
     if (this._dataChangeListener) {
       window.removeEventListener('kiroku:data-changed', this._dataChangeListener);
       window.addEventListener('kiroku:data-changed', this._dataChangeListener);
+      window.removeEventListener('kiroku:cards-synced', this._dataChangeListener);
+      window.addEventListener('kiroku:cards-synced', this._dataChangeListener);
     }
     if (this._escapeListener) {
       window.removeEventListener('keydown', this._escapeListener);
@@ -74,6 +76,7 @@ export class VocabHistoryView {
     }
     if (this._dataChangeListener) {
       window.removeEventListener('kiroku:data-changed', this._dataChangeListener);
+      window.removeEventListener('kiroku:cards-synced', this._dataChangeListener);
     }
     if (this._escapeListener) {
       window.removeEventListener('keydown', this._escapeListener);
@@ -128,6 +131,7 @@ export class VocabHistoryView {
     window.addEventListener('kiroku:learner-level-changed', this._levelListener);
     window.addEventListener('kiroku:auth-changed', this._authListener);
     window.addEventListener('kiroku:data-changed', this._dataChangeListener);
+    window.addEventListener('kiroku:cards-synced', this._dataChangeListener);
     this.activeListenerCount = 3;
     this._lastLoadAt = Date.now();
 

@@ -248,18 +248,21 @@ class CloudSyncService:
                 logger.warning("Skipping pulled cloud op %s: expression exceeds 200 chars (%d)", cloud_id, len(str(expression)))
             return (0, False)
 
-        # Check if this op originated from this device and is already recorded
+        # Check if this op originated from this device and is already recorded at same/newer timestamp
+        cloud_updated_ts = payload.get("updated_at") or payload.get("created_at") or ""
+        is_delete_op = (item.get("op_type") == "card_delete" or payload.get("op_type") == "card_delete")
         with db_session(self.db_path) as conn:
-            if cloud_id:
+            if cloud_id and not is_delete_op:
                 already_recorded = conn.execute(
-                    "SELECT card_id FROM card_cloud_sync WHERE cloud_op_id = ?",
+                    "SELECT card_id, synced_at FROM card_cloud_sync WHERE cloud_op_id = ?",
                     (cloud_id,)
                 ).fetchone()
                 if already_recorded:
-                    return (already_recorded[0], False)
+                    recorded_synced_at = already_recorded[1] or ""
+                    if not cloud_updated_ts or (recorded_synced_at and recorded_synced_at >= cloud_updated_ts):
+                        return (already_recorded[0], False)
 
         now_str = datetime.now(timezone.utc).isoformat()
-        is_delete_op = (item.get("op_type") == "card_delete" or payload.get("op_type") == "card_delete")
 
         if is_delete_op:
             with db_session(self.db_path) as conn:
@@ -502,6 +505,25 @@ class CloudSyncService:
             except Exception as e:
                 logger.debug("Grammar progress gather note: %s", e)
 
+            kanji_practices = []
+            try:
+                kp_rows = conn.execute(
+                    """SELECT expression, state FROM word_states
+                       WHERE LENGTH(expression) = 1 AND state IN ('known', 'learning')
+                       LIMIT 500"""
+                ).fetchall()
+                for kr in kp_rows:
+                    ch = str(kr[0] or "").strip()
+                    st = str(kr[1] or "").strip().lower()
+                    if ch and ("\u4e00" <= ch <= "\u9fff" or "\u3400" <= ch <= "\u4dbf"):
+                        kanji_practices.append({
+                            "kanji_char": ch,
+                            "mastery_flags": 3 if st == "known" else 1,
+                            "accuracy_percent": 100 if st == "known" else 50,
+                        })
+            except Exception as e:
+                logger.debug("Kanji progress gather note: %s", e)
+
         return {
             "sync_id": f"progress_{datetime.now(timezone.utc).timestamp()}",
             "daily": {
@@ -512,7 +534,7 @@ class CloudSyncService:
                 "good_count": good_count,
             },
             "vocab_reviews": [],
-            "kanji_practices": [],
+            "kanji_practices": kanji_practices,
             "grammar_reviews": grammar_reviews,
             "anime_progress": anime_progress,
         }

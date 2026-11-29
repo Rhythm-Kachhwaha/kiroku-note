@@ -199,6 +199,8 @@ export class VocabInventoryComponent {
       if (this._dataChangeListener) {
         window.removeEventListener('kiroku:data-changed', this._dataChangeListener);
         window.addEventListener('kiroku:data-changed', this._dataChangeListener);
+        window.removeEventListener('kiroku:cards-synced', this._dataChangeListener);
+        window.addEventListener('kiroku:cards-synced', this._dataChangeListener);
       }
     }
   }
@@ -213,6 +215,7 @@ export class VocabInventoryComponent {
       }
       if (this._dataChangeListener) {
         window.removeEventListener('kiroku:data-changed', this._dataChangeListener);
+        window.removeEventListener('kiroku:cards-synced', this._dataChangeListener);
       }
     }
     if (this._searchTimer) {
@@ -283,6 +286,7 @@ export class VocabInventoryComponent {
       window.addEventListener('kiroku:learner-level-changed', this._levelListener);
       window.addEventListener('kiroku:auth-changed', this._authListener);
       window.addEventListener('kiroku:data-changed', this._dataChangeListener);
+      window.addEventListener('kiroku:cards-synced', this._dataChangeListener);
     }
 
     if (this.activeSubView === 'shelves') {
