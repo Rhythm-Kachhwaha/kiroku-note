@@ -52,7 +52,7 @@ export class ApiClient {
         throw err;
       }
 
-      this._notifyMutation(method, endpoint);
+      this._notifyMutation(method, endpoint, options);
       return res.data;
     }
 
@@ -158,7 +158,7 @@ export class ApiClient {
         data = text;
       }
     }
-    this._notifyMutation(method, endpoint);
+    this._notifyMutation(method, endpoint, options);
     return data;
   }
 
@@ -211,7 +211,8 @@ export class ApiClient {
     }
   }
 
-  _notifyMutation(method, endpoint) {
+  _notifyMutation(method, endpoint, options = {}) {
+    if (options?.skipMutationNotify) return;
     if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
       const isMutation = ['POST', 'PUT', 'DELETE', 'PATCH'].includes(method);
       const nonMutatingEndpoints = [
@@ -221,7 +222,11 @@ export class ApiClient {
         '/api/grammar/analyze',
         '/api/subtitle/annotate',
         '/api/llm/test',
-        '/api/link/primer'
+        '/api/link/primer',
+        '/api/link/episodes/sync',
+        '/api/ocr/',
+        '/api/manga/ticket',
+        '/api/user/progress/'
       ];
       const isSyncOp = nonMutatingEndpoints.some(ep => endpoint.includes(ep));
       if (isMutation && !isSyncOp) {

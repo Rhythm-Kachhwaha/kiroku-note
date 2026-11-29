@@ -440,29 +440,75 @@ export class TopChrome {
     }
   }
 
-  async triggerCloudSync({ silent = false } = {}) {
+  applySyncStatus(detail = {}) {
     const btnSync = document.getElementById('btn-chrome-sync');
-    if (btnSync) btnSync.classList.add('is-syncing');
+    if (!btnSync) return;
 
+    clearTimeout(this._syncedResetTimer);
+    this._syncedResetTimer = null;
+
+    const status = detail.status || 'idle';
+    const hasPending = Boolean(detail.hasPending);
+    const lastError = detail.lastError || detail.error || '';
+
+    btnSync.classList.remove('is-syncing', 'is-synced', 'is-error', 'is-offline');
+    btnSync.classList.toggle('has-pending', hasPending);
+
+    if (status === 'syncing') {
+      btnSync.classList.add('is-syncing');
+      btnSync.title = 'Syncing with Kiroku Cloud...';
+      btnSync.setAttribute('aria-label', 'Syncing with Kiroku Cloud');
+    } else if (status === 'synced') {
+      btnSync.classList.add('is-synced');
+      btnSync.title = 'Synced with Kiroku Cloud';
+      btnSync.setAttribute('aria-label', 'Synced with Kiroku Cloud');
+      this._syncedResetTimer = setTimeout(() => {
+        const el = document.getElementById('btn-chrome-sync');
+        if (el) el.classList.remove('is-synced');
+      }, 2000);
+    } else if (status === 'offline') {
+      btnSync.classList.add('is-offline');
+      btnSync.title = hasPending
+        ? 'Offline — changes queued for cloud sync'
+        : 'Offline — Kiroku Cloud unreachable';
+      btnSync.setAttribute('aria-label', 'Cloud Sync Offline');
+    } else if (status === 'error') {
+      btnSync.classList.add('is-error');
+      btnSync.title = lastError
+        ? `Sync error: ${lastError} — Click to retry`
+        : 'Sync error — Click to retry';
+      btnSync.setAttribute('aria-label', 'Cloud Sync Error');
+    } else if (status === 'unauthenticated') {
+      btnSync.title = 'Sign in to sync with Kiroku Cloud';
+      btnSync.setAttribute('aria-label', 'Sign in to sync with Kiroku Cloud');
+    } else {
+      btnSync.title = hasPending
+        ? 'Pending changes — Click to sync with Kiroku Cloud'
+        : 'Sync with Kiroku Cloud';
+      btnSync.setAttribute('aria-label', 'Sync with Cloud');
+    }
+  }
+
+  async triggerCloudSync({ silent = false } = {}) {
     try {
-      const res = await this.syncCoordinator.runSync({ showOverlay: !silent });
-      if (res && res.ok && btnSync) {
-        btnSync.classList.add('is-synced');
-        setTimeout(() => btnSync.classList.remove('is-synced'), 2000);
-      }
+      const res = await this.syncCoordinator.runSync({
+        showOverlay: !silent,
+        coalesce: silent
+      });
+      return res;
     } catch (err) {
       console.warn('[TopChrome] Trigger cloud sync notice:', err);
-    } finally {
-      if (btnSync) btnSync.classList.remove('is-syncing');
-      if (this._hasPendingSync) {
-        this._hasPendingSync = false;
-        setTimeout(() => this.triggerCloudSync({ silent: true }), 800);
-      }
+      return { ok: false, error: err?.message || String(err) };
     }
   }
 
   setupAutoSync() {
     if (typeof window === 'undefined') return;
+
+    this._onSyncStatus = (e) => this.applySyncStatus(e?.detail || {});
+    window.removeEventListener('kiroku:sync-status', this._onSyncStatus);
+    window.addEventListener('kiroku:sync-status', this._onSyncStatus);
+
     if (this.syncCoordinator.isCloudWebMode()) {
       const btnSync = document.getElementById('btn-chrome-sync');
       if (btnSync) btnSync.style.display = 'none';
@@ -482,26 +528,20 @@ export class TopChrome {
       return;
     }
 
-    let autoSyncDebounceTimer = null;
-    this._hasPendingSync = false;
-
-    const triggerDebouncedSync = () => {
-      clearTimeout(autoSyncDebounceTimer);
-      autoSyncDebounceTimer = setTimeout(async () => {
-        const token = await this.syncCoordinator.getAuthToken();
-        if (!token) return;
-        if (this.syncCoordinator.isSyncing) {
-          this._hasPendingSync = true;
-          return;
-        }
-        await this.triggerCloudSync({ silent: true });
-      }, 1500);
+    this._onDataChangedForSync = async () => {
+      const token = await this.syncCoordinator.getAuthToken();
+      if (!token) return;
+      this.syncCoordinator.scheduleSync({ delayMs: 1500, silent: true });
     };
 
-    window.removeEventListener('kiroku:data-changed', triggerDebouncedSync);
-    window.addEventListener('kiroku:data-changed', triggerDebouncedSync);
-    window.removeEventListener('kiroku:study-bank-updated', triggerDebouncedSync);
-    window.addEventListener('kiroku:study-bank-updated', triggerDebouncedSync);
+    window.removeEventListener('kiroku:data-changed', this._onDataChangedForSync);
+    window.addEventListener('kiroku:data-changed', this._onDataChangedForSync);
+    window.removeEventListener('kiroku:study-bank-updated', this._onDataChangedForSync);
+    window.addEventListener('kiroku:study-bank-updated', this._onDataChangedForSync);
+
+    if (!this.syncCoordinator.isOnline()) {
+      this.applySyncStatus({ status: 'offline', hasPending: this.syncCoordinator.hasPendingSync });
+    }
   }
 
   _isJwtExpired(token) {
@@ -719,8 +759,21 @@ export class TopChrome {
 
   destroy() {
     this.stopTelemetryPolling();
+    clearTimeout(this._syncedResetTimer);
+    this._syncedResetTimer = null;
+    this.syncCoordinator?.destroy?.();
     if (typeof window !== 'undefined') {
       window.removeEventListener('kiroku:learner-level-changed', this.handleLevelChanged);
+      if (this._onSyncStatus) {
+        window.removeEventListener('kiroku:sync-status', this._onSyncStatus);
+      }
+      if (this._onDataChangedForSync) {
+        window.removeEventListener('kiroku:data-changed', this._onDataChangedForSync);
+        window.removeEventListener('kiroku:study-bank-updated', this._onDataChangedForSync);
+      }
+      if (this._onCloudVisibilityChange && typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', this._onCloudVisibilityChange);
+      }
       if (this.handleSectionChanged) {
         window.removeEventListener('kiroku:section-changed', this.handleSectionChanged);
         window.removeEventListener('hashchange', this.handleSectionChanged);

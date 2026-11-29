@@ -260,6 +260,15 @@
   transform: scale(1.15);
 }
 
+.chrome-action-btn-sync.is-error svg {
+  color: var(--brand-crimson);
+}
+
+.chrome-action-btn-sync.is-offline svg {
+  color: var(--paper-muted);
+  opacity: 0.65;
+}
+
 @keyframes syncRotate {
   from {
     transform: rotate(0deg);

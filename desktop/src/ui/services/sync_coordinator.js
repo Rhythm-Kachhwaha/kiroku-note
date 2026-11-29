@@ -11,8 +11,135 @@ import { ApiClient } from './api_client.js';
 export class SyncCoordinator {
   constructor(options = {}) {
     this.api = options.apiClient || new ApiClient();
-    this.overlay = new SyncLoaderOverlay();
+    this.overlay = options.overlay || new SyncLoaderOverlay();
     this.isSyncing = false;
+    this.status = 'idle'; // 'idle' | 'syncing' | 'synced' | 'offline' | 'error' | 'unauthenticated'
+    this.lastSyncedAt = null;
+    this.lastError = null;
+    this.hasPendingSync = false;
+    this._pendingFollowUp = false;
+    this._consecutiveFailures = 0;
+    this._lastFailedAt = 0;
+    this._debounceTimer = null;
+    this._retryTimer = null;
+    this._maxAutoRetries = options.maxAutoRetries ?? 4;
+    this._retryDelaysMs = options.retryDelaysMs || [500, 1200];
+
+    this._onOnline = () => {
+      if (this.hasPendingSync || this.status === 'offline' || this.status === 'error') {
+        this._consecutiveFailures = 0;
+        this._lastFailedAt = 0;
+        this.scheduleSync({ delayMs: 400, silent: true });
+      } else if (!this.isSyncing) {
+        this._setStatus('idle');
+      }
+    };
+    this._onOffline = () => {
+      if (!this.isSyncing) {
+        this._setStatus('offline', { reason: 'network_offline' });
+      }
+    };
+
+    if (options.listenNetwork !== false && typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('online', this._onOnline);
+      window.addEventListener('offline', this._onOffline);
+    }
+  }
+
+  destroy() {
+    clearTimeout(this._debounceTimer);
+    clearTimeout(this._retryTimer);
+    this._debounceTimer = null;
+    this._retryTimer = null;
+    if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+      window.removeEventListener('online', this._onOnline);
+      window.removeEventListener('offline', this._onOffline);
+    }
+  }
+
+  isOnline() {
+    return !(typeof navigator !== 'undefined' && navigator.onLine === false);
+  }
+
+  _setStatus(status, detail = {}) {
+    this.status = status;
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('kiroku:sync-status', {
+        detail: {
+          status,
+          isSyncing: this.isSyncing,
+          hasPending: this.hasPendingSync,
+          lastSyncedAt: this.lastSyncedAt,
+          lastError: this.lastError,
+          ...detail,
+        },
+      }));
+    }
+  }
+
+  _isTransientError(err) {
+    if (!err) return false;
+    if (err.status === 401 || err.status === 403 || err.status === 400 || err.status === 404 || err.status === 422) {
+      return false;
+    }
+    if (err.status === 429 || (err.status >= 500 && err.status < 600)) {
+      return true;
+    }
+    const msg = String(err.message || err || '').toLowerCase();
+    if (msg.includes('401') || msg.includes('session expired') || msg.includes('unauthorized')) {
+      return false;
+    }
+    return (
+      err.name === 'TypeError' ||
+      err.name === 'AbortError' ||
+      msg.includes('failed to fetch') ||
+      msg.includes('network') ||
+      msg.includes('timeout') ||
+      msg.includes('timed out') ||
+      msg.includes('econnreset') ||
+      msg.includes('etimedout') ||
+      msg.includes('econnrefused') ||
+      msg.includes('502') ||
+      msg.includes('503') ||
+      msg.includes('504')
+    );
+  }
+
+  async _requestWithRetry(path, options = {}) {
+    const maxRetries = options.maxRetries ?? this._retryDelaysMs.length;
+    let lastErr;
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      try {
+        return await this.api.request(path, options);
+      } catch (err) {
+        lastErr = err;
+        if (attempt >= maxRetries || !this._isTransientError(err) || !this.isOnline()) {
+          throw err;
+        }
+        const delayMs = this._retryDelaysMs[Math.min(attempt, this._retryDelaysMs.length - 1)] ?? 500;
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+      }
+    }
+    throw lastErr;
+  }
+
+  scheduleSync({ delayMs = 1500, silent = true } = {}) {
+    this.hasPendingSync = true;
+    if (this.isSyncing) {
+      this._pendingFollowUp = true;
+      this._setStatus('syncing', { hasPending: true });
+      return;
+    }
+    if (!this.isOnline()) {
+      this._setStatus('offline', { reason: 'network_offline' });
+      return;
+    }
+    this._setStatus(this.status === 'error' ? 'error' : 'idle', { hasPending: true });
+    clearTimeout(this._debounceTimer);
+    this._debounceTimer = setTimeout(() => {
+      this._debounceTimer = null;
+      this.runSync({ showOverlay: !silent, coalesce: true }).catch(() => {});
+    }, Math.max(0, delayMs));
   }
 
   async getAuthToken() {
@@ -47,7 +174,20 @@ export class SyncCoordinator {
     return Boolean(host && host !== '127.0.0.1' && host !== 'localhost');
   }
 
-  async runCloudRefreshSync({ showOverlay = true, onProgress = null } = {}) {
+  async runCloudRefreshSync({ showOverlay = true, onProgress = null, _fromRunSync = false } = {}) {
+    if (!_fromRunSync) {
+      if (this.isSyncing) {
+        this._pendingFollowUp = true;
+        return { ok: false, reason: 'already_syncing', queued: true };
+      }
+      if (!this.isOnline()) {
+        this.hasPendingSync = true;
+        this._setStatus('offline', { reason: 'network_offline' });
+        return { ok: false, reason: 'offline' };
+      }
+      this.isSyncing = true;
+      this._setStatus('syncing', { showOverlay });
+    }
     if (showOverlay) {
       this.overlay.show('Syncing with Kiroku Cloud...', 'Refreshing settings, kanji & vocab states...', 1, 2);
     }
@@ -62,6 +202,13 @@ export class SyncCoordinator {
         const firstErr = failed[0]?.reason;
         throw firstErr || new Error('Network error');
       }
+      this._consecutiveFailures = 0;
+      this._lastFailedAt = 0;
+      this.lastSyncedAt = Date.now();
+      this.lastError = null;
+      this.hasPendingSync = false;
+      this._setStatus('synced', { mode: 'cloud_web' });
+
       if (showOverlay) {
         this.overlay.updateProgress(2, 2, 'Cloud state up to date!');
         if (typeof onProgress === 'function') onProgress(2, 2, 'Cloud state up to date!');
@@ -73,43 +220,94 @@ export class SyncCoordinator {
       }
       return { ok: true, mode: 'cloud_web' };
     } catch (err) {
+      const errMsg = err?.message || String(err);
+      this._consecutiveFailures += 1;
+      this._lastFailedAt = Date.now();
+      this.lastError = errMsg;
+      if (!this.isOnline() || this._isTransientError(err)) {
+        this._setStatus('offline', { error: errMsg });
+      } else {
+        this._setStatus('error', { error: errMsg });
+      }
       if (showOverlay) {
-        this.overlay.updateProgress(0, 0, `Refresh paused: ${err?.message || 'Network error'}`);
+        this.overlay.updateProgress(0, 0, `Refresh paused: ${errMsg || 'Network error'}`);
         setTimeout(() => this.overlay.hide(), 1400);
       }
-      return { ok: false, error: err?.message || String(err) };
+      return { ok: false, error: errMsg };
+    } finally {
+      if (!_fromRunSync) {
+        this.isSyncing = false;
+      }
     }
   }
 
-  async runSync({ showOverlay = true, onProgress = null } = {}) {
+  async runSync({ showOverlay = true, onProgress = null, coalesce = false } = {}) {
     if (this.isSyncing) {
+      if (coalesce || !showOverlay) {
+        this._pendingFollowUp = true;
+        this.hasPendingSync = true;
+        this._setStatus('syncing', { hasPending: true });
+        return { ok: false, reason: 'already_syncing', queued: true };
+      }
       console.debug('[SyncCoordinator] Sync already in progress, skipping duplicate call.');
       return { ok: false, reason: 'already_syncing' };
     }
 
-    const now = Date.now();
-    if (!showOverlay && this._lastFailedAt && (now - this._lastFailedAt < 60000)) {
-      return { ok: false, reason: 'cooldown' };
-    }
-
-    this.isSyncing = true;
     const token = await this.getAuthToken();
     if (!token) {
-      this.isSyncing = false;
+      this.hasPendingSync = false;
+      this._pendingFollowUp = false;
+      this._setStatus('unauthenticated', { reason: 'unauthenticated' });
       return { ok: false, reason: 'unauthenticated' };
     }
 
+    if (!this.isOnline()) {
+      this.hasPendingSync = true;
+      this._setStatus('offline', { reason: 'network_offline' });
+      return { ok: false, reason: 'offline' };
+    }
+
+    const now = Date.now();
+    if (!showOverlay && this._lastFailedAt && this._consecutiveFailures > 0) {
+      const backoffMs = Math.min(60000, 3000 * Math.pow(2, Math.max(0, this._consecutiveFailures - 1)));
+      const remainingMs = backoffMs - (now - this._lastFailedAt);
+      if (remainingMs > 0) {
+        this.hasPendingSync = true;
+        if (this._consecutiveFailures <= this._maxAutoRetries && !this._retryTimer) {
+          this._retryTimer = setTimeout(() => {
+            this._retryTimer = null;
+            this.runSync({ showOverlay: false, coalesce: true }).catch(() => {});
+          }, remainingMs);
+        }
+        return { ok: false, reason: 'cooldown', retryAfterMs: remainingMs };
+      }
+    }
+
+    clearTimeout(this._debounceTimer);
+    this._debounceTimer = null;
+    clearTimeout(this._retryTimer);
+    this._retryTimer = null;
+
+    this.isSyncing = true;
+    this.lastError = null;
+    this._setStatus('syncing', { showOverlay });
+
     try {
       if (this.isCloudWebMode()) {
-        return await this.runCloudRefreshSync({ showOverlay, onProgress });
+        return await this.runCloudRefreshSync({ showOverlay, onProgress, _fromRunSync: true });
       }
 
       // 1. Check initial status
       let status = null;
       try {
-        status = await this.api.request('/api/cloud/sync/status');
+        status = await this._requestWithRetry('/api/cloud/sync/status', { maxRetries: 1 });
       } catch (e) {
         console.warn('[SyncCoordinator] Could not get sync status from backend:', e);
+        this._consecutiveFailures += 1;
+        this._lastFailedAt = Date.now();
+        this.hasPendingSync = true;
+        this.lastError = e?.message || 'Backend offline';
+        this._setStatus('offline', { reason: 'backend_offline', error: this.lastError });
         return { ok: false, reason: 'backend_offline' };
       }
 
@@ -143,7 +341,7 @@ export class SyncCoordinator {
       const maxPushBatches = Math.ceil(pendingPush / PUSH_BATCH_SIZE) + 5;
       while (remaining > 0 && pushBatches < maxPushBatches) {
         pushBatches++;
-        const pushRes = await this.api.request('/api/cloud/sync/push-batch', {
+        const pushRes = await this._requestWithRetry('/api/cloud/sync/push-batch', {
           method: 'POST',
           body: { batch_size: PUSH_BATCH_SIZE, token },
           timeoutMs: 30000
@@ -175,7 +373,7 @@ export class SyncCoordinator {
       const PULL_LIMIT = 50;
       while (hasMore) {
         pullBatches++;
-        const pullRes = await this.api.request('/api/cloud/sync/pull-batch', {
+        const pullRes = await this._requestWithRetry('/api/cloud/sync/pull-batch', {
           method: 'POST',
           body: { limit: PULL_LIMIT, token },
           timeoutMs: 30000
@@ -213,7 +411,7 @@ export class SyncCoordinator {
       let progressWarning = null;
       reportPct(90, 'Syncing settings & progress...');
       try {
-        progressRes = await this.api.request('/api/cloud/sync/progress', {
+        progressRes = await this._requestWithRetry('/api/cloud/sync/progress', {
           method: 'POST',
           body: { token },
           timeoutMs: 30000
@@ -240,6 +438,20 @@ export class SyncCoordinator {
         this.overlay.updateProgress(100, 100, summary);
         setTimeout(() => this.overlay.hide(), 1000);
       }
+
+      this._consecutiveFailures = 0;
+      this._lastFailedAt = 0;
+      this.lastSyncedAt = Date.now();
+      this.lastError = progressWarning || null;
+      this.hasPendingSync = Boolean(this._pendingFollowUp);
+      this._setStatus('synced', {
+        pushed: totalPushed,
+        pulled: totalPulled,
+        imported: totalImported,
+        known_words_pulled: knownPulled,
+        known_words_pushed: knownPushed,
+        ...(progressWarning ? { progress_warning: progressWarning } : {}),
+      });
 
       // Notify other views that cards/reviews/settings synced
       if (typeof window !== 'undefined') {
@@ -268,15 +480,37 @@ export class SyncCoordinator {
         ...(progressWarning ? { progress_warning: progressWarning } : {})
       };
     } catch (err) {
+      this._consecutiveFailures += 1;
       this._lastFailedAt = Date.now();
-      console.debug('[SyncCoordinator] Cloud sync failed:', err?.message || err);
+      const errMsg = err?.message || String(err);
+      this.lastError = errMsg;
+      this.hasPendingSync = true;
+      console.debug('[SyncCoordinator] Cloud sync failed:', errMsg);
+
+      if (!this.isOnline() || this._isTransientError(err)) {
+        this._setStatus('offline', { error: errMsg });
+        if (!showOverlay && this._consecutiveFailures <= this._maxAutoRetries && this.isOnline() && !this._retryTimer) {
+          const backoffMs = Math.min(60000, 3000 * Math.pow(2, Math.max(0, this._consecutiveFailures - 1)));
+          this._retryTimer = setTimeout(() => {
+            this._retryTimer = null;
+            this.runSync({ showOverlay: false, coalesce: true }).catch(() => {});
+          }, backoffMs);
+        }
+      } else {
+        this._setStatus('error', { error: errMsg });
+      }
+
       if (showOverlay) {
-        this.overlay.updateProgress(0, 0, `Sync paused: ${err?.message || 'Check network connection.'}`);
+        this.overlay.updateProgress(0, 0, `Sync paused: ${errMsg || 'Check network connection.'}`);
         setTimeout(() => this.overlay.hide(), 1600);
       }
-      return { ok: false, error: err?.message || String(err) };
+      return { ok: false, error: errMsg };
     } finally {
       this.isSyncing = false;
+      if (this._pendingFollowUp) {
+        this._pendingFollowUp = false;
+        this.scheduleSync({ delayMs: 400, silent: true });
+      }
     }
   }
 }

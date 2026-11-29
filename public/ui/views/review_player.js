@@ -181,15 +181,28 @@ export class ReviewPlayer {
     }
   }
 
+  _notifyMutation(method, path) {
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+      const upper = String(method || 'GET').toUpperCase();
+      if (['POST', 'PUT', 'DELETE', 'PATCH'].includes(upper)) {
+        window.dispatchEvent(new CustomEvent('kiroku:data-changed', {
+          detail: { method: upper, endpoint: path }
+        }));
+      }
+    }
+  }
+
   async sendApiRequest(path, options = {}) {
-    const method = options.method || 'GET';
+    const method = (options.method || 'GET').toUpperCase();
     const body = options.body || undefined;
     const query = options.query || undefined;
 
     if (typeof window !== 'undefined' && window.desktopAPI?.api?.request) {
       try {
         const raw = await window.desktopAPI.api.request({ path, method, body, query });
-        return unwrapResponse(raw);
+        const result = unwrapResponse(raw);
+        this._notifyMutation(method, path);
+        return result;
       } catch (err) {
         console.debug('[Review] IPC request error, falling back to fetch:', err);
       }
@@ -213,7 +226,11 @@ export class ReviewPlayer {
       headers: { 'Content-Type': 'application/json' },
       body: body ? JSON.stringify(body) : undefined
     });
-    return await res.json();
+    const data = await res.json();
+    if (res.ok) {
+      this._notifyMutation(method, path);
+    }
+    return data;
   }
 
   async loadOverviewData() {
