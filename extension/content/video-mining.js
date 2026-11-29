@@ -2920,7 +2920,7 @@
     _ensureWordMinedCacheListener() {
       if (this._wordMinedListenerBound || typeof window === "undefined") return;
       this._wordMinedListenerBound = true;
-      window.addEventListener("kiroku:word-mined", (e) => {
+      this._boundWordMined = (e) => {
         const detail = e?.detail || {};
         const minedTerm = detail.lemma || detail.surface;
         if (minedTerm && this.sessionLogger) {
@@ -2956,7 +2956,8 @@
         if (changed && this._activeBatchCueHash) {
           this._saveCachedCueTokens(this._activeBatchCueHash, cues).catch(() => { });
         }
-      });
+      };
+      window.addEventListener("kiroku:word-mined", this._boundWordMined);
     }
 
     handleCuesLoaded(cues, filename = "") {
@@ -4432,6 +4433,19 @@
       this.detector.stop();
       this.syncEngine.detach();
       this.renderer.unmount();
+      if (this.animeHud && typeof this.animeHud.detach === "function") {
+        this.animeHud.detach();
+      }
+      if (this.hudHost && typeof this.hudHost.destroy === "function") {
+        this.hudHost.destroy();
+      }
+      if (this._boundMessageHandler && typeof chrome !== "undefined" && chrome.runtime?.onMessage?.removeListener) {
+        chrome.runtime.onMessage.removeListener(this._boundMessageHandler);
+      }
+      if (this._boundWordMined && typeof window !== "undefined") {
+        window.removeEventListener("kiroku:word-mined", this._boundWordMined);
+        this._wordMinedListenerBound = false;
+      }
       this.recentCues = [];
       this.activeVideo = null;
     }

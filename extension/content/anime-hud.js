@@ -56,12 +56,13 @@
       this._loadStoredPrefs().catch(() => {});
 
       // Listen to runtime messages for Link connection status
+      this._boundRuntimeMessage = (msg) => {
+        if (msg?.type === "LINK_STATUS" && msg.status) {
+          this.setLinkStatus(msg.status === "ok" || msg.status === "connected" ? "connected" : msg.status);
+        }
+      };
       if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
-        chrome.runtime.onMessage.addListener((msg) => {
-          if (msg?.type === "LINK_STATUS" && msg.status) {
-            this.setLinkStatus(msg.status === "ok" || msg.status === "connected" ? "connected" : msg.status);
-          }
-        });
+        chrome.runtime.onMessage.addListener(this._boundRuntimeMessage);
       }
 
       // Query initial status gracefully
@@ -1779,6 +1780,13 @@
     }
 
     detach() {
+      if (this._noSubsTimer) {
+        clearTimeout(this._noSubsTimer);
+        this._noSubsTimer = null;
+      }
+      if (this._boundRuntimeMessage && typeof chrome !== "undefined" && chrome.runtime?.onMessage?.removeListener) {
+        chrome.runtime.onMessage.removeListener(this._boundRuntimeMessage);
+      }
       if (this.video) {
         this.video.removeEventListener("play", this._boundPlay);
         this.video = null;

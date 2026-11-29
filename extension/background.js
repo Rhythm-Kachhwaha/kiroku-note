@@ -219,6 +219,10 @@ async function drainAnimeOutbox() {
 
       if (item.type === "position") {
         const cueHash = item.cueHash || item.hash || item.payload?.cue_hash;
+        if (!cueHash) {
+          await persistItemResult(item.id, "dead_letter", { error: "Missing cueHash" }, itemVersion);
+          continue;
+        }
         localUrl = `http://127.0.0.1:21828/api/link/episodes/${encodeURIComponent(cueHash)}/position`;
         cloudUrl = `${CLOUD_WORKER_URL}/api/link/episodes/${encodeURIComponent(cueHash)}/position`;
       } else if (item.type === "subtitles") {
@@ -496,13 +500,19 @@ async function drainPendingCardsQueue() {
 function safeFetch(url, options = {}, timeoutMs = 2500) {
   const signal = options.signal || (typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(timeoutMs) : null);
   const fetchOpts = signal ? { ...options, signal } : options;
+  let timer = null;
   return Promise.race([
     fetch(url, fetchOpts),
     new Promise((_, reject) => {
-      const timer = setTimeout(() => reject(new Error("FETCH_TIMEOUT")), timeoutMs);
+      timer = setTimeout(() => reject(new Error("FETCH_TIMEOUT")), timeoutMs);
       if (typeof timer.unref === "function") timer.unref();
     })
-  ]);
+  ]).finally(() => {
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  });
 }
 
 function safeSendTabMessage(tabId, message, options) {
@@ -792,8 +802,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           "kiroku.mining.enabled": isMiningModeEnabled
         }).catch(() => {});
         const tabs = await chrome.tabs.query({}).catch(() => []);
+        const notifiedTabs = new Set();
         for (const tab of tabs) {
           if (tab?.id && tab?.url && !tab.url.startsWith("chrome://")) {
+            notifiedTabs.add(tab.id);
             safeSendTabMessage(tab.id, { type: "MINING_MODE_CHANGED", enabled: isMiningModeEnabled });
           }
         }
@@ -801,7 +813,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const tab = await activeTab().catch(() => null);
         if (tab?.id) {
           await ensureContentScript(tab.id);
-          await safeSendTabMessage(tab.id, { type: "MINING_MODE_CHANGED", enabled: isMiningModeEnabled });
+          if (!notifiedTabs.has(tab.id)) {
+            await safeSendTabMessage(tab.id, { type: "MINING_MODE_CHANGED", enabled: isMiningModeEnabled });
+          }
         }
         sendResponse({ ok: true, stage: "content-script" });
       } catch (err) {
@@ -1199,10 +1213,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
         // Crop image using OffscreenCanvas
         let croppedDataUrl = null;
+        let bitmap = null;
         try {
           const resp = await fetch(dataUrl);
           const blob = await resp.blob();
-          const bitmap = await createImageBitmap(blob);
+          bitmap = await createImageBitmap(blob);
 
           const scaleX = bitmap.width / (message.viewport?.innerWidth || 1);
           const scaleY = bitmap.height / (message.viewport?.innerHeight || 1);
@@ -1228,6 +1243,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         } catch (cropErr) {
           console.warn("[Background] Offscreen crop failed, using full frame:", cropErr);
           croppedDataUrl = dataUrl;
+        } finally {
+          if (bitmap && typeof bitmap.close === "function") {
+            try { bitmap.close(); } catch (_) {}
+          }
         }
 
         // Call OCR Backend
@@ -1508,12 +1527,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           return;
         }
         const payload = {
+          id: grammar.id || ("mine_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8)),
           expression: grammar.pattern || "Grammar",
           reading: grammar.level || "",
           meaning: grammar.meaning || "",
           example_sentence: grammar.sentence || "",
           deck_name: targetDeck,
-          source_type: "grammar"
+          source_type: "grammar",
+          source_url: grammar.source_url || sender?.tab?.url || ""
         };
         try {
           const resp = await safeFetch("http://127.0.0.1:21828/api/cards/save", {
@@ -1525,6 +1546,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             const data = await resp.json();
             const cid = data.card_id || data.id;
             if (cid) {
+              payload.id = cid;
               fetch(`http://127.0.0.1:21828/api/cards/${cid}/sync`, {
                 method: "POST",
                 signal: AbortSignal.timeout(4000)
@@ -1532,14 +1554,21 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             }
             const token = await getStoredCloudToken();
             if (token) {
-              fetch(`${CLOUD_WORKER_URL}/sync/push`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-                body: JSON.stringify({ ops: [payload] }),
-                signal: AbortSignal.timeout(5000)
-              }).catch(() => {});
+              try {
+                const cResp = await fetch(`${CLOUD_WORKER_URL}/sync/push`, {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                  body: JSON.stringify({ ops: [payload] }),
+                  signal: AbortSignal.timeout(5000)
+                });
+                if (!cResp.ok) {
+                  await queueCardLocally(payload, "cloud");
+                }
+              } catch (_) {
+                await queueCardLocally(payload, "cloud");
+              }
             }
-            sendResponse({ ok: true, data, card_id: data.card_id || data.id });
+            sendResponse({ ok: true, data, card_id: payload.id });
             return;
           }
         } catch (_) {}
@@ -1686,7 +1715,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "QUEUE_CARD") {
     (async () => {
       try {
-        const ok = await queueCardLocally(message.card || message.payload || {});
+        const cardPayload = message.card || message.payload || {};
+        const target = message.target || cardPayload.target || "both";
+        const ok = await queueCardLocally(cardPayload, target);
         sendResponse({ ok });
       } catch (err) {
         sendResponse({ ok: false, error: err?.message });
@@ -1719,7 +1750,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           image: card.image || "",
           audio: card.audio || "",
           source_type: card.source_type || "video",
-          source_url: card.source_url || "",
+          source_url: card.source_url || sender?.tab?.url || "",
           tags: card.tags || "",
           hint: card.hint || "",
           notes: card.notes || ""
@@ -2027,6 +2058,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           } else if (token && !data.cloud_synced) {
             await queueAnimeOutboxLocally({ type: "subtitles", payload: message.payload || {} });
             sendResponse({ ok: true, queued: true, data, message: "Saved locally. Queued for cloud sync." });
+            drainAnimeOutbox().catch(() => {});
             return;
           }
           sendResponse({ ok: true, data });
@@ -2333,8 +2365,17 @@ if (typeof chrome !== "undefined") {
   // 60-second heartbeat alarm for session logging & retries
   if (chrome.alarms?.create) {
     try {
-      chrome.alarms.create("kiroku_session_heartbeat", { periodInMinutes: 1 });
-      chrome.alarms.create("kiroku_sync_drain", { periodInMinutes: 15 });
+      const ensureAlarm = (name, opts) => {
+        if (typeof chrome.alarms.get === "function") {
+          chrome.alarms.get(name, (existing) => {
+            if (!existing) chrome.alarms.create(name, opts);
+          });
+        } else {
+          chrome.alarms.create(name, opts);
+        }
+      };
+      ensureAlarm("kiroku_session_heartbeat", { periodInMinutes: 1 });
+      ensureAlarm("kiroku_sync_drain", { periodInMinutes: 15 });
       chrome.alarms.onAlarm.addListener((alarm) => {
         if (alarm.name === "kiroku_session_heartbeat") {
           chrome.runtime.sendMessage({ type: "SESSION_HEARTBEAT_ALARM" }).catch(() => {});

@@ -192,12 +192,18 @@ async function annotateLoadedSubtitles(cues) {
         if (!resCue) continue;
         const cueIdStr = resCue.id !== undefined && resCue.id !== null ? String(resCue.id) : null;
         if (cueIdStr !== null) {
+          if (annotatedCuesCache.size > 2000) {
+            annotatedCuesCache.delete(annotatedCuesCache.keys().next().value);
+          }
           annotatedCuesCache.set(cueIdStr, resCue.tokens || []);
         }
         const origCue = cueIdStr !== null ? cuesById.get(cueIdStr) : null;
         if (origCue) {
           origCue.tokens = resCue.tokens || [];
           if (origCue.text) {
+            if (annotatedCuesCache.size > 2000) {
+              annotatedCuesCache.delete(annotatedCuesCache.keys().next().value);
+            }
             annotatedCuesCache.set(origCue.text, resCue.tokens || []);
           }
         }
@@ -218,6 +224,8 @@ async function annotateLoadedSubtitles(cues) {
       if (err.name === "AbortError") break;
     }
   }
+
+  if (signal && signal.aborted) return;
 
   try {
     if (cueList.length > 0 && typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {

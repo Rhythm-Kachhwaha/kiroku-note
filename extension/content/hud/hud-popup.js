@@ -67,6 +67,9 @@
       this.isMining = false;
       this.activeTab = "word"; // 'word' | 'grammar'
       this.grammarData = null;
+      this._lookupSeq = 0;
+      this._grammarSeq = 0;
+      this._inflightTokenize = new Set();
 
       this._userDragged = false;
       this._isDragging = false;
@@ -806,7 +809,7 @@
         this.close();
         return;
       }
-      if (e.altKey && (e.key.toLowerCase() === "m" || e.code === "KeyM")) {
+      if (e.altKey && ((e.key || "").toLowerCase() === "m" || e.code === "KeyM")) {
         e.preventDefault();
         e.stopPropagation();
         if (this.activeTab === "grammar") {
@@ -948,8 +951,9 @@
     }
 
     _fetchSudachiTokens(sentence) {
-      if (!sentence || sentenceTokensCache.has(sentence)) return;
+      if (!sentence || sentenceTokensCache.has(sentence) || this._inflightTokenize.has(sentence)) return;
       if (typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
+        this._inflightTokenize.add(sentence);
         chrome.runtime.sendMessage({ type: "TOKENIZE_SENTENCE", text: sentence }).then((resp) => {
           if (resp?.ok && Array.isArray(resp.tokens) && resp.tokens.length > 0) {
             const cleanTokens = resp.tokens.map(t => ({
@@ -999,7 +1003,9 @@
               }
             }
           }
-        }).catch(() => {});
+        }).catch(() => {}).finally(() => {
+          this._inflightTokenize.delete(sentence);
+        });
       }
     }
 
@@ -1258,6 +1264,7 @@
     }
 
     async loadWordDetails(term) {
+      const seq = ++this._lookupSeq;
       const cached = lookupCache.get(term);
       if (cached) {
         this._applyEnrichment(cached);
@@ -1271,6 +1278,7 @@
             type: "HUD_LOOKUP",
             text: term
           });
+          if (!this.isOpen || seq !== this._lookupSeq) return;
           if (resp && resp.ok && resp.data) {
             lookupCache.set(term, resp.data);
             this._applyEnrichment(resp.data);
@@ -1280,6 +1288,7 @@
           }
         }
       } catch (_) {
+        if (!this.isOpen || seq !== this._lookupSeq) return;
         this._renderMeaningError("Kiroku backend offline");
       }
     }
@@ -1360,6 +1369,7 @@
     }
 
     async loadGrammarDetails() {
+      const seq = ++this._grammarSeq;
       const sentence = this.activeContextSentence || this.activeCue?.text || "";
       const grammarEl = this.popupEl?.querySelector(".hud-grammar-content");
       if (!grammarEl) return;
@@ -1381,6 +1391,7 @@
             type: "GRAMMAR_ANALYZE",
             sentence
           });
+          if (!this.isOpen || seq !== this._grammarSeq) return;
           if (resp && resp.ok && resp.data) {
             grammarCache.set(sentence, resp.data);
             this._renderGrammar(resp.data);
@@ -1389,6 +1400,7 @@
           }
         }
       } catch (_) {
+        if (!this.isOpen || seq !== this._grammarSeq) return;
         grammarEl.innerHTML = `<span class="hud-grammar-error">Grammar analysis unavailable</span>`;
       }
     }
@@ -2058,6 +2070,11 @@
         document.removeEventListener("pointerdown", this._boundDocClick);
         document.removeEventListener("pointermove", this._boundDragMove, true);
         document.removeEventListener("pointerup", this._boundDragEnd, true);
+        if (this._boundFsChange) {
+          document.removeEventListener("fullscreenchange", this._boundFsChange);
+          document.removeEventListener("webkitfullscreenchange", this._boundFsChange);
+          this._boundFsChange = null;
+        }
       }
       if (typeof window !== "undefined") {
         window.removeEventListener("resize", this._boundReposition);

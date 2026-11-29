@@ -221,7 +221,7 @@
   }, true);
 
   document.addEventListener("keyup", (event) => {
-    if (event.key === "Shift" || event.key.startsWith("Arrow")) {
+    if (event.key === "Shift" || event.key?.startsWith("Arrow")) {
       captureSelection();
     }
   }, true);
@@ -230,15 +230,16 @@
 
   if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
     document.addEventListener("keydown", (event) => {
+      const keyLower = event.key?.toLowerCase() || "";
       // Alt+O: Trigger OCR Selection Overlay
-      if (event.altKey && (event.key.toLowerCase() === "o" || event.code === "KeyO")) {
+      if (event.altKey && (keyLower === "o" || event.code === "KeyO")) {
         if (!isEditableElement(document.activeElement)) {
           event.preventDefault();
           chrome.runtime.sendMessage({ type: "START_OCR_CAPTURE" }).catch(() => {});
         }
       }
       // Alt+G: Grammar selection analysis
-      if (event.altKey && (event.key.toLowerCase() === "g" || event.code === "KeyG")) {
+      if (event.altKey && (keyLower === "g" || event.code === "KeyG")) {
         if (!isEditableElement(document.activeElement)) {
           event.preventDefault();
           const captureUtils = getCaptureUtils();
@@ -260,6 +261,7 @@
     let notifiedThisFrame = false;
     let scanTimer = null;
     let obs = null;
+    let onVideoEvent = null;
 
     function notifyOnce() {
       if (notifiedThisFrame) return;
@@ -271,6 +273,13 @@
       if (scanTimer) {
         clearTimeout(scanTimer);
         scanTimer = null;
+      }
+      if (onVideoEvent) {
+        document.removeEventListener("loadedmetadata", onVideoEvent, true);
+        document.removeEventListener("play", onVideoEvent, true);
+        document.removeEventListener("playing", onVideoEvent, true);
+        document.removeEventListener("loadeddata", onVideoEvent, true);
+        onVideoEvent = null;
       }
       try {
         setTimeout(() => {
@@ -340,16 +349,18 @@
       }
     }
 
-    const onVideoEvent = (e) => {
+    onVideoEvent = (e) => {
       if (notifiedThisFrame) return;
       if (e.target && e.target.tagName === "VIDEO") {
         notifyOnce();
       }
     };
-    document.addEventListener("loadedmetadata", onVideoEvent, true);
-    document.addEventListener("play", onVideoEvent, true);
-    document.addEventListener("playing", onVideoEvent, true);
-    document.addEventListener("loadeddata", onVideoEvent, true);
+    if (!notifiedThisFrame) {
+      document.addEventListener("loadedmetadata", onVideoEvent, true);
+      document.addEventListener("play", onVideoEvent, true);
+      document.addEventListener("playing", onVideoEvent, true);
+      document.addEventListener("loadeddata", onVideoEvent, true);
+    }
 
     // One-time delayed fallback check for late-mounted players (no continuous interval)
     if (!notifiedThisFrame) {

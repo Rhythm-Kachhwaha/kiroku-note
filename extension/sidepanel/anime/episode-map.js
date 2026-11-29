@@ -28,6 +28,7 @@
       this.data = null;
       this.isLoading = false;
       this.error = null;
+      this._analysisSeq = 0;
       this.onWordClick = options.onWordClick || null;
       this.onSeek = options.onSeek || null;
 
@@ -165,6 +166,7 @@
 
     async loadAnalysis(cueHash) {
       if (!cueHash) return;
+      const reqSeq = ++this._analysisSeq;
       this.cueHash = cueHash;
       this.isLoading = true;
       this.error = null;
@@ -177,6 +179,7 @@
         try {
           const cacheKey = `kiroku.episode_analysis.${cueHash}`;
           const cached = await chrome.storage.local.get(cacheKey);
+          if (reqSeq !== this._analysisSeq) return;
           if (cached?.[cacheKey] && typeof cached[cacheKey] === "object") {
             this.data = cached[cacheKey];
             this.renderData(this.data);
@@ -220,6 +223,7 @@
         if (cues.length === 0 && this.cues.length > 0) {
           cues = this.cues;
         }
+        if (reqSeq !== this._analysisSeq) return;
 
         if (cues.length > 0) {
           this.cues = cues;
@@ -237,6 +241,7 @@
 
           // Fetch grammar points
           const grammarPoints = await this.fetchEpisodeGrammar(cueHash, cues);
+          if (reqSeq !== this._analysisSeq) return;
           this.data.grammarPoints = grammarPoints;
 
           this.renderData(this.data);
@@ -251,6 +256,7 @@
           throw new Error("No subtitle cues found for this episode.");
         }
       } catch (err) {
+        if (reqSeq !== this._analysisSeq) return;
         if (!this.data) {
           this.error = err.message || "Failed to load episode map";
           if (this.elements.error) {
@@ -259,8 +265,10 @@
           }
         }
       } finally {
-        this.isLoading = false;
-        if (this.elements.loading) this.elements.loading.hidden = true;
+        if (reqSeq === this._analysisSeq) {
+          this.isLoading = false;
+          if (this.elements.loading) this.elements.loading.hidden = true;
+        }
       }
     }
 

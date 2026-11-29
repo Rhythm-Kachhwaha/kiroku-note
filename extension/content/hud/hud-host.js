@@ -806,7 +806,7 @@
       }
       if (e.ctrlKey || e.altKey || e.metaKey) return;
 
-      const key = e.key.toLowerCase();
+      const key = (e.key || "").toLowerCase();
       if (key === "a") {
         e.preventDefault();
         this.seekRelativeCue(-1);
@@ -846,6 +846,10 @@
         cancelAnimationFrame(this._posRafId);
         this._posRafId = null;
       }
+      if (this._syncBadgeTimer) {
+        clearTimeout(this._syncBadgeTimer);
+        this._syncBadgeTimer = null;
+      }
       if (this.video && typeof this.video.removeEventListener === "function") {
         this.video.removeEventListener("play", this._boundVideoPlay);
         this.video.removeEventListener("playing", this._boundVideoPlay);
@@ -868,8 +872,14 @@
       if (typeof window !== "undefined") {
         window.removeEventListener("pagehide", this._boundPageHide);
         window.removeEventListener("resize", this._boundReposition);
+        window.removeEventListener("yt-navigate-finish", this._boundSpaNavigation);
+        window.removeEventListener("popstate", this._boundSpaNavigation);
+        window.removeEventListener("hashchange", this._boundSpaNavigation);
         window.removeEventListener("keydown", this._boundKeyDown);
         if (window.__kirokuHud === this) window.__kirokuHud = null;
+      }
+      if (typeof chrome !== "undefined" && chrome.runtime?.onMessage?.removeListener) {
+        chrome.runtime.onMessage.removeListener(this._boundRuntimeMessage);
       }
 
       if (this.hostEl && this.hostEl.parentElement) {

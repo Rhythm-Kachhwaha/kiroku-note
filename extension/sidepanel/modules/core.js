@@ -91,17 +91,26 @@ async function saveCardWithCloudFallback(payload) {
     });
     if (response.ok) {
       const data = await response.json().catch(() => ({}));
+      const cloudPayload = { ...payload };
+      if (data?.card_id || data?.id) cloudPayload.id = data.card_id || data.id;
       const token = await getStoredCloudToken();
       if (token) {
-        fetch(`${CLOUD_WORKER_URL}/sync/push`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "Authorization": `Bearer ${token}`
-          },
-          body: JSON.stringify({ ops: [payload] }),
-          signal: AbortSignal.timeout(5000)
-        }).catch(() => {});
+        try {
+          const cResp = await fetch(`${CLOUD_WORKER_URL}/sync/push`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "Authorization": `Bearer ${token}`
+            },
+            body: JSON.stringify({ ops: [cloudPayload] }),
+            signal: AbortSignal.timeout(5000)
+          });
+          if (!cResp.ok) {
+            await queueCardLocally({ ...cloudPayload, target: "cloud" });
+          }
+        } catch (_) {
+          await queueCardLocally({ ...cloudPayload, target: "cloud" });
+        }
       }
       return { ok: true, source: "local", data };
     }

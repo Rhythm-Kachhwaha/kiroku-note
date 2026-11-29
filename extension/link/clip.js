@@ -125,7 +125,13 @@
             const resp = await new Promise((resolve) => {
               chrome.runtime.sendMessage(
                 { type: "CAPTURE_VIDEO_FRAME", format: "jpeg", quality: 85 },
-                (res) => resolve(res)
+                (res) => {
+                  if (chrome.runtime?.lastError) {
+                    resolve({ ok: false, error: chrome.runtime.lastError.message });
+                    return;
+                  }
+                  resolve(res);
+                }
               );
             });
             if (resp && resp.ok && resp.dataUrl) {
