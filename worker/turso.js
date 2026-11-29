@@ -259,6 +259,7 @@ export async function initTursoSchema(c) {
       synopsis TEXT DEFAULT '',
       media_type TEXT DEFAULT 'anime',
       cue_hash TEXT DEFAULT '',
+      source_url TEXT DEFAULT '',
       PRIMARY KEY (user_id, series_id, episode_number)
     )`,
 
@@ -448,6 +449,9 @@ export async function initTursoSchema(c) {
         } catch (_) {}
         try {
           await queryTurso(c, `ALTER TABLE user_anime_progress ADD COLUMN cue_hash TEXT DEFAULT ''`);
+        } catch (_) {}
+        try {
+          await queryTurso(c, `ALTER TABLE user_anime_progress ADD COLUMN source_url TEXT DEFAULT ''`);
         } catch (_) {}
         try {
           await queryTurso(c, `ALTER TABLE user_manga_books ADD COLUMN cover_url TEXT DEFAULT ''`);

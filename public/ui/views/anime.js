@@ -96,20 +96,12 @@ export class AnimeView {
 
   _mergeEpisodesIntoList(curEps, incomingEps = []) {
     for (const ep of (incomingEps || [])) {
-      let epNum = Number(ep.episode_number || 0);
-      if (!epNum) {
-        const m = String(ep.title || ep.hash || '').match(/\d+/);
-        epNum = m ? parseInt(m[0], 10) : 1;
-      }
+      const epNum = this._parseEpisodeNum(ep) || 1;
 
       const existing = curEps.find(e => {
         if (e.hash && ep.hash && e.hash === ep.hash) return true;
         if (e.episode_key && ep.episode_key && e.episode_key === ep.episode_key) return true;
-        let eNum = Number(e.episode_number || 0);
-        if (!eNum) {
-          const m = String(e.title || e.hash || '').match(/\d+/);
-          eNum = m ? parseInt(m[0], 10) : 0;
-        }
+        const eNum = this._parseEpisodeNum(e) || 0;
         return epNum > 0 && eNum === epNum;
       });
 
@@ -1055,6 +1047,7 @@ export class AnimeView {
         }
         try {
           await this.apiClient.request(`/api/link/episodes/${encodeURIComponent(hash)}`, { method: 'DELETE' });
+          await this._syncCloudMutation(`/api/link/episodes/${encodeURIComponent(hash)}`, { method: 'DELETE' });
         } catch (err) {
           console.warn('[AnimeView] Failed to delete episode record:', err);
         }
@@ -3025,6 +3018,7 @@ export class AnimeView {
         if (confirmed) {
           try {
             await this.apiClient.request(`/api/link/series/${encodeURIComponent(seriesName)}`, { method: 'DELETE' });
+            this._syncCloudMutation(`/api/link/series/${encodeURIComponent(seriesName)}`, 'DELETE');
             this.seriesList = this.seriesList.filter(s => s.series !== seriesName);
             try {
               if (typeof localStorage !== 'undefined') {
@@ -3122,7 +3116,7 @@ export class AnimeView {
         if (bookmarkBtn) {
           e.stopPropagation();
           const sName = card.getAttribute('data-series');
-          this.toggleSeriesBookmark(sName);
+          this.toggleSeriesPin(sName);
           return;
         }
         const moreBtn = e.target.closest('.anime-poster-more-btn');
@@ -3143,35 +3137,6 @@ export class AnimeView {
         }
       };
     }
-
-    const cards = this.container.querySelectorAll('.anime-poster-card');
-    cards.forEach(card => {
-      card.onclick = (e) => {
-        const bookmarkBtn = e.target.closest('.anime-card-bookmark-btn');
-        if (bookmarkBtn) {
-          e.stopPropagation();
-          const sName = card.getAttribute('data-series');
-          this.toggleSeriesBookmark(sName);
-          return;
-        }
-        const moreBtn = e.target.closest('.anime-poster-more-btn');
-        if (moreBtn) {
-          e.stopPropagation();
-          const sName = card.getAttribute('data-series');
-          if (!sName) return;
-          this.showCardOptionsPopover(moreBtn, sName);
-          return;
-        }
-
-        const sName = card.getAttribute('data-series');
-        const found = this.seriesList.find(s => s.series === sName || s.series?.toLowerCase() === (sName || '').toLowerCase());
-        if (found) {
-          const posterWrap = card.querySelector('.poster-image-wrap') || card;
-          const rect = typeof posterWrap.getBoundingClientRect === 'function' ? posterWrap.getBoundingClientRect() : null;
-          this.openSeriesDetail(found, rect);
-        }
-      };
-    });
   }
 
   setupDetailEvents() {
@@ -3206,6 +3171,10 @@ export class AnimeView {
         this.selectedSeries.media_type = newCat;
         try {
           await this.apiClient.updateSeriesCategory(this.selectedSeries.series, newCat);
+          await this._syncCloudMutation(`/api/link/series/${encodeURIComponent(this.selectedSeries.series)}/category`, {
+            method: 'PUT',
+            body: JSON.stringify({ media_type: newCat })
+          });
         } catch (e) {
           console.warn('[AnimeView] Failed to update category:', e);
         }
@@ -3240,6 +3209,7 @@ export class AnimeView {
         if (!confirmed) return;
         try {
           await this.apiClient.request(`/api/link/series/${encodeURIComponent(sName)}`, { method: 'DELETE' });
+          await this._syncCloudMutation(`/api/link/series/${encodeURIComponent(sName)}`, { method: 'DELETE' });
           this.seriesList = this.seriesList.filter(s => s.series !== sName);
           try {
             if (typeof localStorage !== 'undefined') {
@@ -3319,6 +3289,7 @@ export class AnimeView {
         }
         try {
           await this.apiClient.request(`/api/link/episodes/${encodeURIComponent(hash)}`, { method: 'DELETE' });
+          await this._syncCloudMutation(`/api/link/episodes/${encodeURIComponent(hash)}`, { method: 'DELETE' });
         } catch (err) {
           console.warn('[AnimeView] Failed to delete episode record:', err);
         }
@@ -3459,7 +3430,7 @@ export class AnimeView {
     };
 
     const controller = new AbortController();
-    const timeoutMs = options.timeout || 25000;
+    const timeoutMs = options.timeoutMs || options.timeout || 25000;
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
     try {
@@ -3480,6 +3451,18 @@ export class AnimeView {
     }
   }
 
+  async _syncCloudMutation(endpoint, options = {}) {
+    const isDesktop = typeof window !== 'undefined' && Boolean(window.desktopAPI?.isDesktop);
+    if (!isDesktop) return;
+    try {
+      const token = await this._getCloudAuthToken();
+      if (!token) return;
+      await this.requestCloudApi(endpoint, options);
+    } catch (err) {
+      console.debug('[AnimeSync] Cloud mutation sync skipped:', err?.message || err);
+    }
+  }
+
   _parseEpisodeNum(ep) {
     const explicit = Number(ep?.episode_number || 0);
     if (explicit > 1) return explicit;
@@ -3488,7 +3471,7 @@ export class AnimeView {
       /S\d+\s*E(\d+)/i,
       /第\s*(\d+)\s*話/,
       /(?:ep|episode|#)\s*(\d+)/i,
-      /(?:^|[\s\-_])(\d{1,3})(?:\s*$|[\s\-_\[.(])/,
+      /[\s\-_](\d{1,3})(?:\s*$|[\s\-_\[.(])/,
     ]) {
       const m = text.match(pat);
       if (m) {
@@ -3501,6 +3484,10 @@ export class AnimeView {
 
   async syncAnimeToCloud(options = {}) {
     if (this.isSyncing) return;
+    if (options.silent && typeof window !== 'undefined' && window.desktopAPI?.isDesktop) {
+      const token = await this._getCloudAuthToken();
+      if (!token) return;
+    }
     this.isSyncing = true;
     this.syncStatus = 'syncing';
     this.updateSyncButtonUI();
@@ -3660,7 +3647,7 @@ export class AnimeView {
         const targetHash = (ep && ep.hash) || cpHash || `${cp.series_id || 'ep'}_ep${cp.episode_number || 1}`;
         const currentLocalPos = Number(ep?.last_position_ms || 0);
         const currentLocalDur = Number(ep?.duration_ms || 0);
-        const needsLocalPersist = !ep || cpPos > currentLocalPos || cpDur > currentLocalDur || (cpCompleted && !ep.completed);
+        const needsLocalPersist = !ep || cpPos > currentLocalPos || cpDur > currentLocalDur || (cpCompleted && !ep.completed) || Boolean(cp.poster_url && !matched?.poster_url) || Boolean(cp.synopsis && !matched?.synopsis);
 
         if (needsLocalPersist) {
           try {
@@ -3675,6 +3662,7 @@ export class AnimeView {
                 episode_number: cp.episode_number || 1,
                 media_type: cp.media_type || 'anime',
                 poster_url: cp.poster_url || '',
+                synopsis: cp.synopsis || '',
               })
             });
             hadCloudUpdates = true;
@@ -3770,7 +3758,7 @@ export class AnimeView {
               const matchedLocalSeries = localSeries.find(s => (s.episodes || []).some(e => e.hash === leHash));
               await this.requestCloudApi('/api/link/episodes/sync', {
                 method: 'POST',
-                timeout: 45000,
+                timeoutMs: 45000,
                 body: JSON.stringify({
                   hash: leHash,
                   title: localDetail.title || le.title || '',
@@ -3890,8 +3878,12 @@ export class AnimeView {
     if (this._delegatedContainer && this._delegatedClickHandler && typeof this._delegatedContainer.removeEventListener === 'function') {
       this._delegatedContainer.removeEventListener('click', this._delegatedClickHandler);
     }
+    if (this._delegatedContainer && this._delegatedChangeHandler && typeof this._delegatedContainer.removeEventListener === 'function') {
+      this._delegatedContainer.removeEventListener('change', this._delegatedChangeHandler);
+    }
     this._delegatedContainer = null;
     this._delegatedClickHandler = null;
+    this._delegatedChangeHandler = null;
     if (this._autoSyncTimer) {
       clearTimeout(this._autoSyncTimer);
       this._autoSyncTimer = null;

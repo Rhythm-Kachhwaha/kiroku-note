@@ -4391,14 +4391,81 @@ export class MangaView {
     }
   }
 
+  _normalizeJapaneseOcrSpacing(text) {
+    if (!text || typeof text !== 'string') return '';
+    // Strip OCR-inserted whitespace between Japanese characters (hiragana, katakana, kanji, fullwidth/CJK punctuation)
+    return text.replace(/([\u3000-\u303f\u3040-\u309f\u30a0-\u30ff\u4e00-\u9faf\uff01-\uff60])\s+(?=[\u3000-\u303f\u3040-\u309f\u30a0-\u30ff\u4e00-\u9faf\uff01-\uff60])/g, '$1');
+  }
+
+  _mergeMangaTokens(tokens) {
+    if (!Array.isArray(tokens) || tokens.length === 0) return [];
+    const merged = [];
+    for (let i = 0; i < tokens.length; i++) {
+      const cur = tokens[i];
+      const next = tokens[i + 1];
+      const next2 = tokens[i + 2];
+      const s0 = (cur.surface || '').trim();
+      const s1 = (next?.surface || '').trim();
+      const s2 = (next2?.surface || '').trim();
+
+      // すみ + ませ + ん -> すみません
+      if (s0 === 'すみ' && s1 === 'ませ' && s2 === 'ん') {
+        merged.push({ surface: 'すみません', lemma: 'すみません', reading: 'すみません', pos: '感動詞' });
+        i += 2;
+        continue;
+      }
+      if (s0 === 'すみ' && s1 === 'ません') {
+        merged.push({ surface: 'すみません', lemma: 'すみません', reading: 'すみません', pos: '感動詞' });
+        i += 1;
+        continue;
+      }
+      // なん (代名詞) + で (助詞) -> なんで (何で)
+      if (s0 === 'なん' && (cur.pos || '').includes('代名詞') && s1 === 'で' && (next?.pos || '').includes('助詞')) {
+        merged.push({ surface: 'なんで', lemma: '何で', reading: 'なんで', pos: '副詞' });
+        i += 1;
+        continue;
+      }
+      // ちゃっ + た -> ちゃった (ちゃう), じゃっ + た -> じゃった (じゃう)
+      if ((s0 === 'ちゃっ' || s0 === 'じゃっ') && s1 === 'た' && (next?.pos || '').includes('助動詞')) {
+        merged.push({
+          surface: s0 + s1,
+          lemma: cur.lemma || (s0 === 'ちゃっ' ? 'ちゃう' : 'じゃう'),
+          reading: (cur.reading || s0) + (next.reading || s1),
+          pos: cur.pos || '助動詞'
+        });
+        i += 1;
+        continue;
+      }
+      // ませ + ん -> ません, なかっ + た -> なかった
+      if (((s0 === 'ませ' && s1 === 'ん') || (s0 === 'なかっ' && s1 === 'た')) && (next?.pos || '').includes('助動詞')) {
+        merged.push({
+          surface: s0 + s1,
+          lemma: cur.lemma || (s0 === 'ませ' ? 'ます' : 'ない'),
+          reading: (cur.reading || s0) + (next.reading || s1),
+          pos: cur.pos || '助動詞'
+        });
+        i += 1;
+        continue;
+      }
+      // Standalone pronoun なん -> lemma 何 so dictionary lookup finds 何 instead of 難
+      if (s0 === 'なん' && (cur.pos || '').includes('代名詞') && cur.lemma === 'なん') {
+        merged.push({ ...cur, lemma: '何' });
+        continue;
+      }
+      merged.push(cur);
+    }
+    return merged;
+  }
+
   async processRecognizedSentence(sentence, anchor) {
     if (!sentence) return;
-    this.recognizedText = sentence;
+    const normalizedSentence = this._normalizeJapaneseOcrSpacing(sentence);
+    this.recognizedText = normalizedSentence;
 
-    // 1. High-fidelity Morphological Tokenizer (Desktop / Backend SudachiPy first, Intl.Segmenter fallback)
+    // 1. High-fidelity Morphological Tokenizer (Desktop / Backend SudachiPy)
     let tokens = [];
     try {
-      const tokRes = await this.apiClient.tokenize(sentence, 'C');
+      const tokRes = await this.apiClient.tokenize(normalizedSentence, 'C');
       if (tokRes && Array.isArray(tokRes.tokens) && tokRes.tokens.length > 0) {
         tokens = tokRes.tokens.map(t => {
           const surface = t.surface || t.surface_form || t.text || '';
@@ -4418,7 +4485,7 @@ export class MangaView {
     // 2. Fallback to Subtitle Annotator API (Sudachi / OpenJLPT) if tokenize returned empty
     if (!tokens || tokens.length === 0) {
       try {
-        const annotateRes = await this.apiClient.annotateText(sentence);
+        const annotateRes = await this.apiClient.annotateText(normalizedSentence);
         if (annotateRes && annotateRes.cues && annotateRes.cues[0] && Array.isArray(annotateRes.cues[0].tokens)) {
           tokens = annotateRes.cues[0].tokens;
         }
@@ -4427,8 +4494,9 @@ export class MangaView {
       }
     }
 
+    tokens = this._mergeMangaTokens(tokens);
     this.recognizedTokens = tokens;
-    this.renderSentenceWords(tokens, sentence);
+    this.renderSentenceWords(tokens, normalizedSentence);
 
     // Auto-inspect primary word: prefer first token with kanji or length > 1, otherwise tokens[0]
     let primaryToken = tokens.find(t => {

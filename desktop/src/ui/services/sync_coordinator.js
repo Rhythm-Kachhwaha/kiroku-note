@@ -140,10 +140,14 @@ export class SyncCoordinator {
         pushBatches++;
         const pushRes = await this.api.request('/api/cloud/sync/push-batch', {
           method: 'POST',
-          body: { batch_size: PUSH_BATCH_SIZE, token }
+          body: { batch_size: PUSH_BATCH_SIZE, token },
+          timeoutMs: 30000
         });
 
         if (pushRes?.error) {
+          if (String(pushRes.error).includes('401')) {
+            throw new Error('Session expired — please sign in again.');
+          }
           throw new Error(pushRes.error);
         }
 
@@ -168,11 +172,15 @@ export class SyncCoordinator {
         pullBatches++;
         const pullRes = await this.api.request('/api/cloud/sync/pull-batch', {
           method: 'POST',
-          body: { limit: PULL_LIMIT, token }
+          body: { limit: PULL_LIMIT, token },
+          timeoutMs: 30000
         });
 
         if (pullRes?.error) {
           console.warn('[SyncCoordinator] Pull warning:', pullRes.error);
+          if (String(pullRes.error).includes('401')) {
+            throw new Error('Session expired — please sign in again.');
+          }
           throw new Error(`Cloud pull error: ${pullRes.error}`);
         }
 
@@ -201,7 +209,8 @@ export class SyncCoordinator {
       try {
         progressRes = await this.api.request('/api/cloud/sync/progress', {
           method: 'POST',
-          body: { token }
+          body: { token },
+          timeoutMs: 30000
         });
       } catch (progErr) {
         console.warn('[SyncCoordinator] Progress/settings sync warning:', progErr?.message || progErr);

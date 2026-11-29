@@ -167,6 +167,7 @@ def get_vocab_inventory(
         # Assemble tracked inventory items
         tracked_items: list[VocabInventoryItem] = []
         seen_expressions: set[str] = set()
+        tracked_state_by_reading: dict[str, str] = {}
 
         for r in tracked_rows:
             expr = str(r["expression"] or "")
@@ -174,6 +175,8 @@ def get_vocab_inventory(
             seq_id = r["sequence_id"]
             st = str(r["state"] or "unseen")
             seen_expressions.add(expr)
+            if read and st != "unseen" and read not in tracked_state_by_reading:
+                tracked_state_by_reading[read] = st
 
             # Resolve JLPT level
             lvl = r["card_jlpt_level"]
@@ -333,6 +336,11 @@ def get_vocab_inventory(
                         else:
                             rw_pos = classify_pos_heuristic(expr, rw_read, rw_mean)
                             rw_cats = [rw_pos] if rw_pos else []
+                        inherited_state = (
+                            tracked_state_by_reading.get(expr)
+                            or (tracked_state_by_reading.get(rw_read) if rw_read and rw_read == expr else None)
+                            or "unseen"
+                        )
                         tracked_items.append(
                             VocabInventoryItem(
                                 id=None,
@@ -340,7 +348,7 @@ def get_vocab_inventory(
                                 reading=rw_read,
                                 meaning=rw_mean,
                                 jlpt_level=rw["jlpt_level"],
-                                state="unseen",
+                                state=inherited_state,
                                 categories=rw_cats,
                                 encounters_count=0,
                                 last_seen_at=None,

@@ -1101,7 +1101,8 @@ app.get('/api/link/series', async (c, next) => {
       COALESCE(NULLIF(p.cue_hash, ''), c.cue_hash, '') AS cue_hash,
       CASE WHEN c.cue_hash IS NOT NULL THEN 1 ELSE 0 END AS has_cues,
       COALESCE(c.known_pct, 0.0) AS known_pct,
-      COALESCE(c.title, '') AS cue_title
+      COALESCE(c.title, '') AS cue_title,
+      COALESCE(p.source_url, '') AS source_url
     FROM user_anime_progress p
     LEFT JOIN user_episode_cues c
       ON c.user_id = p.user_id
@@ -1134,6 +1135,7 @@ app.get('/api/link/series', async (c, next) => {
     const hasCues = Boolean(Number(_cellVal(r[14], 0)));
     const knownPct = Number(_cellVal(r[15], 0)) || 0;
     const cueTitle = String(_cellVal(r[16], '') || '');
+    const sourceUrl = String(_cellVal(r[17], '') || '');
 
     if (_isTestFixtureSeries(seriesId) && _isTestFixtureSeries(seriesTitle)) continue;
     const rawName = seriesTitle || seriesId || 'Anime';
@@ -1194,6 +1196,7 @@ app.get('/api/link/series', async (c, next) => {
       last_watched_at: lastWatched,
       has_cues: hasCues || Boolean(cueHash),
       episode_number: epNum,
+      source_url: sourceUrl,
     };
     const existingEp = targetGroup.episodes.find(e => e.episode_number === epNum);
     if (existingEp) {
@@ -1202,6 +1205,7 @@ app.get('/api/link/series', async (c, next) => {
       existingEp.mined = Math.max(existingEp.mined || 0, epObj.mined);
       existingEp.completed = Boolean(existingEp.completed || epObj.completed);
       existingEp.has_cues = Boolean(existingEp.has_cues || epObj.has_cues);
+      if (!existingEp.source_url && epObj.source_url) existingEp.source_url = epObj.source_url;
       if (!existingEp.known_pct && epObj.known_pct) existingEp.known_pct = epObj.known_pct;
       if (epObj.last_watched_at > (existingEp.last_watched_at || 0)) {
         existingEp.last_watched_at = epObj.last_watched_at;
@@ -1949,8 +1953,8 @@ app.post('/api/user/progress/anime', async (c, next) => {
     INSERT INTO user_anime_progress (
       user_id, series_id, episode_number, last_position_ms, duration_ms,
       completed, mined_card_count, last_watched_at, poster_url,
-      series_title, title_native, title_english, synopsis, media_type, cue_hash
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      series_title, title_native, title_english, synopsis, media_type, cue_hash, source_url
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (user_id, series_id, episode_number) DO UPDATE SET
       last_position_ms = MAX(user_anime_progress.last_position_ms, excluded.last_position_ms),
       duration_ms = MAX(user_anime_progress.duration_ms, excluded.duration_ms),
@@ -1963,14 +1967,15 @@ app.post('/api/user/progress/anime', async (c, next) => {
       title_english = CASE WHEN excluded.title_english != '' THEN excluded.title_english ELSE user_anime_progress.title_english END,
       synopsis = CASE WHEN LENGTH(excluded.synopsis) > LENGTH(user_anime_progress.synopsis) THEN excluded.synopsis ELSE user_anime_progress.synopsis END,
       media_type = excluded.media_type,
-      cue_hash = CASE WHEN excluded.cue_hash != '' THEN excluded.cue_hash ELSE user_anime_progress.cue_hash END
+      cue_hash = CASE WHEN excluded.cue_hash != '' THEN excluded.cue_hash ELSE user_anime_progress.cue_hash END,
+      source_url = CASE WHEN excluded.source_url != '' THEN excluded.source_url ELSE user_anime_progress.source_url END
   `, [
     userId, String(r.series_id || 'Anime'), Number(r.episode_number || 1),
     Number(r.last_position_ms || 0), Number(r.duration_ms || 0), r.completed ? 1 : 0,
     Number(r.mined_card_count || 0), lastWatched,
     String(r.poster_url || ''), String(r.series_title || ''), String(r.title_native || ''),
     String(r.title_english || ''), String(r.synopsis || ''), String(r.media_type || 'anime'),
-    String(r.cue_hash || '')
+    String(r.cue_hash || ''), String(r.source_url || '')
   ]);
   return c.json({ ok: true, persisted: true });
 });
@@ -1995,8 +2000,8 @@ app.post('/api/user/progress/anime/batch', async (c, next) => {
         INSERT INTO user_anime_progress (
           user_id, series_id, episode_number, last_position_ms, duration_ms,
           completed, mined_card_count, last_watched_at, poster_url,
-          series_title, title_native, title_english, synopsis, media_type, cue_hash
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          series_title, title_native, title_english, synopsis, media_type, cue_hash, source_url
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (user_id, series_id, episode_number) DO UPDATE SET
           last_position_ms = MAX(user_anime_progress.last_position_ms, excluded.last_position_ms),
           duration_ms = MAX(user_anime_progress.duration_ms, excluded.duration_ms),
@@ -2009,7 +2014,8 @@ app.post('/api/user/progress/anime/batch', async (c, next) => {
           title_english = CASE WHEN excluded.title_english != '' THEN excluded.title_english ELSE user_anime_progress.title_english END,
           synopsis = CASE WHEN LENGTH(excluded.synopsis) > LENGTH(user_anime_progress.synopsis) THEN excluded.synopsis ELSE user_anime_progress.synopsis END,
           media_type = excluded.media_type,
-          cue_hash = CASE WHEN excluded.cue_hash != '' THEN excluded.cue_hash ELSE user_anime_progress.cue_hash END
+          cue_hash = CASE WHEN excluded.cue_hash != '' THEN excluded.cue_hash ELSE user_anime_progress.cue_hash END,
+          source_url = CASE WHEN excluded.source_url != '' THEN excluded.source_url ELSE user_anime_progress.source_url END
       `,
       args: [
         userId, String(r.series_id || 'Anime'), Number(r.episode_number || 1),
@@ -2017,7 +2023,7 @@ app.post('/api/user/progress/anime/batch', async (c, next) => {
         Number(r.mined_card_count || 0), Number(r.last_watched_at || nowMs),
         String(r.poster_url || ''), String(r.series_title || ''), String(r.title_native || ''),
         String(r.title_english || ''), String(r.synopsis || ''), String(r.media_type || 'anime'),
-        String(r.cue_hash || '')
+        String(r.cue_hash || ''), String(r.source_url || '')
       ],
     });
   }
@@ -2162,8 +2168,8 @@ app.post('/api/link/episodes/sync', async (c, next) => {
     INSERT INTO user_anime_progress (
       user_id, series_id, episode_number, last_position_ms, duration_ms,
       completed, mined_card_count, last_watched_at, poster_url,
-      series_title, title_native, title_english, synopsis, media_type, cue_hash
-    ) VALUES (?, ?, ?, 0, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      series_title, title_native, title_english, synopsis, media_type, cue_hash, source_url
+    ) VALUES (?, ?, ?, 0, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (user_id, series_id, episode_number) DO UPDATE SET
       duration_ms = MAX(user_anime_progress.duration_ms, excluded.duration_ms),
       mined_card_count = MAX(user_anime_progress.mined_card_count, excluded.mined_card_count),
@@ -2171,12 +2177,13 @@ app.post('/api/link/episodes/sync', async (c, next) => {
       poster_url = CASE WHEN excluded.poster_url != '' THEN excluded.poster_url ELSE user_anime_progress.poster_url END,
       series_title = CASE WHEN excluded.series_title != '' THEN excluded.series_title ELSE user_anime_progress.series_title END,
       media_type = excluded.media_type,
-      cue_hash = CASE WHEN excluded.cue_hash != '' THEN excluded.cue_hash ELSE user_anime_progress.cue_hash END
+      cue_hash = CASE WHEN excluded.cue_hash != '' THEN excluded.cue_hash ELSE user_anime_progress.cue_hash END,
+      source_url = CASE WHEN excluded.source_url != '' THEN excluded.source_url ELSE user_anime_progress.source_url END
   `, [
     userId, seriesName, epNum, durMs, mergedMinedWords.length, nowTs,
     String(body?.poster_url || ''), seriesName, String(body?.title_native || ''),
     String(body?.title_english || seriesName), String(body?.synopsis || ''),
-    String(body?.media_type || 'anime'), cueHash
+    String(body?.media_type || 'anime'), cueHash, String(body?.source_url || '')
   ]);
 
   return c.json({
@@ -2250,8 +2257,8 @@ app.post('/api/link/episodes/:cue_hash/position', async (c, next) => {
     INSERT INTO user_anime_progress (
       user_id, series_id, episode_number, last_position_ms, duration_ms,
       completed, mined_card_count, last_watched_at, poster_url,
-      series_title, title_native, title_english, synopsis, media_type, cue_hash
-    ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, '', ?, ?, ?, ?)
+      series_title, title_native, title_english, synopsis, media_type, cue_hash, source_url
+    ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, '', ?, ?, ?, ?, ?)
     ON CONFLICT (user_id, series_id, episode_number) DO UPDATE SET
       last_position_ms = MAX(user_anime_progress.last_position_ms, excluded.last_position_ms),
       duration_ms = MAX(user_anime_progress.duration_ms, excluded.duration_ms),
@@ -2260,11 +2267,13 @@ app.post('/api/link/episodes/:cue_hash/position', async (c, next) => {
       poster_url = CASE WHEN excluded.poster_url != '' THEN excluded.poster_url ELSE user_anime_progress.poster_url END,
       series_title = CASE WHEN excluded.series_title != '' THEN excluded.series_title ELSE user_anime_progress.series_title END,
       media_type = excluded.media_type,
-      cue_hash = CASE WHEN excluded.cue_hash != '' THEN excluded.cue_hash ELSE user_anime_progress.cue_hash END
+      cue_hash = CASE WHEN excluded.cue_hash != '' THEN excluded.cue_hash ELSE user_anime_progress.cue_hash END,
+      source_url = CASE WHEN excluded.source_url != '' THEN excluded.source_url ELSE user_anime_progress.source_url END
   `, [
     userId, seriesName, epNum, posMs, durMs, completed, nowTs,
     String(body?.poster_url || ''), seriesName, seriesName,
-    String(body?.synopsis || ''), String(body?.media_type || 'anime'), cueHash
+    String(body?.synopsis || ''), String(body?.media_type || 'anime'), cueHash,
+    String(body?.source_url || '')
   ]);
 
   return c.json({

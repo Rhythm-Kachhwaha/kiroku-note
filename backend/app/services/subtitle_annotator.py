@@ -29,7 +29,6 @@ from app.repositories.word_state_repository import (
 from app.services.jlpt_reference import JlptReferenceService
 from app.services.sentence_analysis import analyze
 from app.services.tokenizers.base import Morpheme
-from app.services.tokenizers.legacy import LegacyTokenizer
 from app.services.tokenizers.merge import merge_morphemes
 from app.services.tokenizers.sudachi import get_sudachi_tokenizer
 from kiroku_dictionary.deinflect import deinflect
@@ -77,7 +76,7 @@ def get_active_tokenizer_status() -> dict[str, Any]:
         return _global_service.tokenizer_status()
     tokenizer = get_sudachi_tokenizer()
     if tokenizer is None:
-        return {"tokenizer": "legacy", "dictionary": "openjlpt", "ready": True}
+        return {"tokenizer": "sudachi", "dictionary": "small", "ready": False}
     return {
         "tokenizer": tokenizer.name,
         "dictionary": tokenizer.dictionary_variant,
@@ -340,17 +339,9 @@ class SubtitleAnnotatorService:
         self._dict_engine = dict_engine
         self._dict_engine_checked = dict_engine is not None
         self._canonical_cache: dict[tuple[str, str, str, str, str], Any] = {}
-        configured_mode = get_tokenizer_mode()
+        get_tokenizer_mode()
         dictionary_variant = get_sudachi_dictionary_variant()
-        if configured_mode == "legacy":
-            self._tokenizer = LegacyTokenizer()
-        else:
-            try:
-                self._tokenizer = get_sudachi_tokenizer(dictionary_variant)
-            except Exception:
-                if configured_mode == "sudachi":
-                    raise
-                self._tokenizer = LegacyTokenizer()
+        self._tokenizer = get_sudachi_tokenizer(dictionary_variant)
 
         self._mined_words: set[str] = set()
         self._mined_words_no_reading: set[str] = set()
@@ -934,24 +925,14 @@ class SubtitleAnnotatorService:
         )
         effective_known_words = self._build_effective_known_words(known_words)
 
-        if self._tokenizer.name == "legacy":
-            tokens = self._annotate_legacy(
-                text=text,
-                learner_level=effective_level,
-                ignore_function_words=effective_ignore_fn,
-                start=start,
-                end=end,
-                effective_known_words=effective_known_words,
-            )
-        else:
-            tokens = self._annotate_sudachi(
-                text=text,
-                learner_level=effective_level,
-                ignore_function_words=effective_ignore_fn,
-                start=start,
-                end=end,
-                effective_known_words=effective_known_words,
-            )
+        tokens = self._annotate_sudachi(
+            text=text,
+            learner_level=effective_level,
+            ignore_function_words=effective_ignore_fn,
+            start=start,
+            end=end,
+            effective_known_words=effective_known_words,
+        )
 
         if record_encounters and tokens:
             self._record_encounters_for_tokens(

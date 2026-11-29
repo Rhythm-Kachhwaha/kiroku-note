@@ -289,7 +289,7 @@ export const webAPI = {
       const wasmMod = await import('../ui/lib/wasm/sudachi_tokenizer.js');
       if (wasmMod && typeof wasmMod.tokenize === 'function') {
         const wasmRes = await wasmMod.tokenize(trimmed, mode);
-        if (wasmRes && Array.isArray(wasmRes.tokens) && wasmRes.tokens.length > 0) {
+        if (wasmRes && Array.isArray(wasmRes.tokens) && wasmRes.tokens.length > 0 && wasmRes.source === 'sudachi_wasm') {
           if (sessionTokenizeCache.size > 500) {
             const firstKey = sessionTokenizeCache.keys().next().value;
             sessionTokenizeCache.delete(firstKey);
@@ -307,15 +307,16 @@ export const webAPI = {
         headers: { 'Content-Type': 'application/json' },
         body: { text: trimmed, mode }
       });
-      if (res && Array.isArray(res.tokens)) {
+      const payload = (res && res.data && Array.isArray(res.data.tokens)) ? res.data : res;
+      if (payload && Array.isArray(payload.tokens)) {
         if (sessionTokenizeCache.size > 500) {
           const firstKey = sessionTokenizeCache.keys().next().value;
           sessionTokenizeCache.delete(firstKey);
         }
-        sessionTokenizeCache.set(cacheKey, res);
-        return res;
+        sessionTokenizeCache.set(cacheKey, payload);
+        return payload;
       }
-      return res || { tokens: [] };
+      return { tokens: [] };
     } catch (err) {
       console.warn('[WebAPI] Tokenize request failed:', err);
       return { tokens: [] };

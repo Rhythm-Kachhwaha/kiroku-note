@@ -526,12 +526,7 @@ body.manga-fullscreen-active #view-container {
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.4);
   z-index: 25;
   gap: 0.5rem;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.manga-reader-topbar::-webkit-scrollbar {
-  display: none;
+  overflow: visible;
 }
 
 .manga-topbar-left {
@@ -598,6 +593,184 @@ body.manga-fullscreen-active #view-container {
   height: 18px;
   background: var(--tactile-stroke);
   margin: 0 0.15rem;
+}
+
+/* Reader Topbar Pill Buttons & Annotate Dropdown */
+.manga-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  background: var(--elevated-surface);
+  border: 1px solid var(--tactile-stroke);
+  border-radius: var(--radius-full, 9999px);
+  padding: 0.34rem 0.78rem;
+  color: var(--architectural-cream);
+  font-family: var(--font-sans);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all var(--duration-fast, 150ms) var(--ease-out, ease-out);
+}
+
+.manga-pill-btn:hover {
+  border-color: var(--gold);
+  background: var(--tactile-stroke);
+}
+
+.manga-pill-coral.is-active,
+.manga-pill-coral {
+  background: var(--vermilion);
+  border-color: var(--vermilion);
+  color: var(--architectural-cream);
+}
+
+.manga-pill-coral:hover {
+  filter: brightness(1.08);
+  border-color: var(--vermilion);
+  background: var(--vermilion);
+}
+
+.manga-pill-sidebar.is-active {
+  background: var(--architectural-cream);
+  border-color: var(--architectural-cream);
+  color: var(--pure-black);
+}
+
+.manga-annotate-dropdown-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.manga-annotate-dropdown-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 170px;
+  background: var(--ink-surface);
+  border: 1.5px solid var(--tactile-stroke);
+  border-radius: var(--radius-md);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.75);
+  padding: 0.35rem;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 120;
+}
+
+.manga-dropdown-item {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  width: 100%;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  padding: 0.45rem 0.65rem;
+  color: var(--architectural-cream);
+  font-family: var(--font-sans);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--duration-fast, 150ms) var(--ease-out, ease-out);
+}
+
+.manga-dropdown-item:hover,
+.manga-dropdown-item.is-active {
+  background: var(--tactile-stroke);
+  color: var(--architectural-cream);
+}
+
+.manga-dropdown-item.is-danger {
+  color: var(--vermilion);
+}
+
+.manga-dropdown-item.is-danger:hover {
+  background: rgba(229, 72, 77, 0.14);
+}
+
+.manga-dropdown-divider {
+  height: 1px;
+  background: var(--tactile-stroke);
+  margin: 0.25rem 0.35rem;
+}
+
+/* Active Bubble Header & Cream Dictionary Card */
+.manga-active-bubble-badge {
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--heat-marker);
+  text-transform: uppercase;
+}
+
+.manga-tap-lookup-hint {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.manga-sidebar-sentence-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.35rem;
+  justify-content: flex-end;
+}
+
+.manga-sidebar-cream-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  background: var(--architectural-cream);
+  color: var(--pure-black);
+  border-radius: var(--radius-md);
+  padding: 0.9rem;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+}
+
+.manga-sidebar-cream-card .manga-sidebar-hero-word-wrap {
+  background: rgba(0, 0, 0, 0.05);
+  border-color: rgba(0, 0, 0, 0.12);
+  box-shadow: none;
+}
+
+.manga-sidebar-cream-card .manga-hero-word-expression,
+.manga-sidebar-cream-card .manga-section-subhead,
+.manga-sidebar-cream-card .manga-def-text {
+  color: var(--pure-black);
+}
+
+.manga-sidebar-cream-card .manga-hero-word-reading {
+  color: var(--vermilion);
+}
+
+.manga-sidebar-cream-card .text-muted {
+  color: rgba(0, 0, 0, 0.65);
+}
+
+.manga-sidebar-cream-card .manga-definition-row,
+.manga-sidebar-cream-card .manga-kanji-card {
+  background: rgba(0, 0, 0, 0.045);
+  border-color: rgba(0, 0, 0, 0.14);
+}
+
+.manga-sidebar-cream-card .manga-kanji-card:hover {
+  background: rgba(0, 0, 0, 0.08);
+  border-color: var(--vermilion);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+}
+
+.manga-sidebar-cream-card .manga-kanji-char {
+  color: var(--vermilion);
+}
+
+.manga-sidebar-cream-card .manga-kanji-meaning {
+  color: var(--pure-black);
+}
+
+.manga-sidebar-cream-card .manga-kanji-readings {
+  color: rgba(0, 0, 0, 0.65);
 }
 
 /* ---------------------------------------------------------------------------
@@ -1060,11 +1233,11 @@ body.manga-fullscreen-active #view-container {
 }
 
 .manga-clickable-word.is-active {
-  background: var(--gold);
-  color: var(--pure-black);
+  background: var(--vermilion);
+  color: var(--architectural-cream);
   font-weight: 700;
   border-bottom-color: transparent;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
 }
 
 /* ---------------------------------------------------------------------------

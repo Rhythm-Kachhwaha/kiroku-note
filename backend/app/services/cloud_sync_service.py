@@ -449,7 +449,7 @@ class CloudSyncService:
                 ).fetchone()
                 if table_check:
                     rows = conn.execute(
-                        """SELECT series, episode_key, last_position_ms, duration_ms, mined, poster_url, synopsis, title, media_type, ts
+                        """SELECT series, episode_key, last_position_ms, duration_ms, mined, poster_url, synopsis, title, media_type, ts, source_url
                            FROM link_episode
                            WHERE series IS NOT NULL AND series != ''
                            ORDER BY ts DESC LIMIT 100"""
@@ -475,6 +475,7 @@ class CloudSyncService:
                             "synopsis": str(r[6] or ""),
                             "media_type": str(r[8] or "anime"),
                             "last_watched_at": int(r[9] or 0),
+                            "source_url": str(r[10] or "") if len(r) > 10 else "",
                         })
             except Exception as e:
                 logger.debug("Anime progress gather note: %s", e)
