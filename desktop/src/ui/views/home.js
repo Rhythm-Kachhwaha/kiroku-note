@@ -12,7 +12,8 @@ import { HOME_GLYPHS } from '../assets/home_glyphs.js';
 import { ReviewPlayer } from './review_player.js';
 import { SyncLoaderOverlay } from '../components/sync_loader.js';
 import { ReviewSettingsModal } from '../components/review_settings_modal.js';
-import { getUniversalAnkiDeck } from '../utils/learner.js';
+import { getUniversalAnkiDeck, getUniversalJlptLevel } from '../utils/learner.js';
+import { getAllStoredBooksMetadata, getBookCover } from '../services/manga_storage.js';
 
 /**
  * Editorial reference expressions preserved for test contract compatibility:
@@ -511,6 +512,250 @@ export class HomeView {
     }
   }
 
+  getActiveJlptLevel() {
+    let lvl = this.currentLearnerLevel || null;
+    if (typeof localStorage !== 'undefined') {
+      try {
+        lvl = localStorage.getItem('learner_jlpt_level') || localStorage.getItem('learner.jlptLevel') || lvl;
+      } catch (_) {}
+    }
+    const normalized = String(lvl || 'N4').trim().toUpperCase();
+    return ['N5', 'N4', 'N3', 'N2', 'N1'].includes(normalized) ? normalized : 'N4';
+  }
+
+  getCumulativeJlptLevels(targetLevel) {
+    const order = ['N5', 'N4', 'N3', 'N2', 'N1'];
+    const idx = order.indexOf(targetLevel);
+    return idx >= 0 ? order.slice(0, idx + 1) : ['N5', 'N4'];
+  }
+
+  formatLevelRangeLabel(targetLevel) {
+    return targetLevel === 'N5' ? 'N5' : `N5-${targetLevel}`;
+  }
+
+  updateSectionProgressDom(sectionId, learned, total, metaText) {
+    if (!this.container) return;
+    const metaEl = this.container.querySelector(`#home-progress-meta-${sectionId}`);
+    const fillEl = this.container.querySelector(`#home-progress-fill-${sectionId}`);
+    const barEl = this.container.querySelector(`#home-progress-bar-${sectionId}`);
+    const pct = total > 0 ? Math.min(100, Math.max(0, Math.round((learned / total) * 100))) : 0;
+
+    if (metaEl && metaText) {
+      metaEl.textContent = metaText;
+    }
+    if (fillEl) {
+      fillEl.style.width = `${pct}%`;
+    }
+    if (barEl) {
+      barEl.setAttribute('aria-valuenow', String(pct));
+    }
+  }
+
+  async fetchSectionProgress() {
+    try {
+      const globalLevel = await getUniversalJlptLevel().catch(() => null);
+      const level = ['N5', 'N4', 'N3', 'N2', 'N1'].includes(String(globalLevel || '').toUpperCase())
+        ? String(globalLevel).toUpperCase()
+        : this.getActiveJlptLevel();
+      this.currentLearnerLevel = level;
+
+      const levels = this.getCumulativeJlptLevels(level);
+      const rangeLabel = this.formatLevelRangeLabel(level);
+
+      const proxy = await this.getBackendProxy();
+      if (!proxy || typeof proxy.request !== 'function') return;
+
+      const [vocabRes, kanjiBrowseList, knownWordsRes, grammarRes] = await Promise.allSettled([
+        proxy.request('/api/vocab/coverage'),
+        Promise.all(levels.map((lvl) => proxy.request('/api/kanji/browse', { query: { level: lvl, limit: 2500 } }))),
+        proxy.request('/api/known-words'),
+        proxy.request('/api/grammar/stats')
+      ]);
+
+      if (vocabRes.status === 'fulfilled' && vocabRes.value) {
+        const vData = vocabRes.value;
+        let vocabLearned = 0;
+        let vocabTotal = 0;
+        if (vData.levels) {
+          for (const lvl of levels) {
+            const lvlStats = vData.levels[lvl];
+            if (!lvlStats) continue;
+            const lvlTotal = Number(lvlStats.total || 0);
+            const lvlLearned = lvlTotal > 0
+              ? Math.min(lvlTotal, Number(lvlStats.known || 0) + Number(lvlStats.mined || 0))
+              : Number(lvlStats.known || 0) + Number(lvlStats.mined || 0);
+            vocabTotal += lvlTotal;
+            vocabLearned += lvlLearned;
+          }
+        }
+        if (vocabTotal > 0) {
+          this.updateSectionProgressDom(
+            'vocab',
+            vocabLearned,
+            vocabTotal,
+            `${vocabLearned.toLocaleString()} / ${vocabTotal.toLocaleString()} ${rangeLabel} words`
+          );
+        } else {
+          const totalKnown = Number(vData.total_known || 0) + Number(vData.total_mined || 0);
+          this.updateSectionProgressDom('vocab', 0, 0, `${totalKnown.toLocaleString()} words tracked`);
+        }
+      }
+
+      if (kanjiBrowseList.status === 'fulfilled' && Array.isArray(kanjiBrowseList.value)) {
+        const knownSet = new Set();
+        if (knownWordsRes.status === 'fulfilled' && knownWordsRes.value) {
+          const val = knownWordsRes.value;
+          const rawWords = [
+            ...(Array.isArray(val.marked_known) ? val.marked_known : []),
+            ...(Array.isArray(val.mined_words) ? val.mined_words : []),
+            ...(Array.isArray(val.words) ? val.words : (Array.isArray(val) ? val : []))
+          ];
+          for (const item of rawWords) {
+            const w = typeof item === 'string' ? item : (item?.word || item?.expression || '');
+            if (w) knownSet.add(w);
+          }
+        }
+        const seenChars = new Set();
+        let kanjiTotal = 0;
+        let kanjiKnown = 0;
+        for (const kBrowse of kanjiBrowseList.value) {
+          if (!kBrowse) continue;
+          const kanjiList = Array.isArray(kBrowse.kanji) ? kBrowse.kanji : [];
+          kanjiTotal += Number(kBrowse.total || kanjiList.length || 0);
+          for (const item of kanjiList) {
+            const ch = item?.character;
+            if (ch && !seenChars.has(ch)) {
+              seenChars.add(ch);
+              if (knownSet.has(ch)) {
+                kanjiKnown += 1;
+              }
+            }
+          }
+        }
+        this.updateSectionProgressDom(
+          'kanji',
+          kanjiKnown,
+          kanjiTotal,
+          kanjiTotal > 0 ? `${kanjiKnown.toLocaleString()} / ${kanjiTotal.toLocaleString()} ${rangeLabel} kanji` : `${kanjiKnown.toLocaleString()} kanji known`
+        );
+      }
+
+      if (grammarRes.status === 'fulfilled' && grammarRes.value && grammarRes.value.coverage) {
+        let grammarKnown = 0;
+        let grammarTotal = 0;
+        for (const lvl of levels) {
+          const gCov = grammarRes.value.coverage[lvl];
+          if (!gCov) continue;
+          grammarKnown += Number(gCov.known || 0);
+          grammarTotal += Number(gCov.total || 0);
+        }
+        this.updateSectionProgressDom(
+          'grammar',
+          grammarKnown,
+          grammarTotal,
+          grammarTotal > 0 ? `${grammarKnown.toLocaleString()} / ${grammarTotal.toLocaleString()} ${rangeLabel} points` : `${grammarKnown.toLocaleString()} points known`
+        );
+      }
+    } catch (e) {
+      console.debug('[Home] Section progress load notice:', e);
+    }
+  }
+
+  _setThumbSlotImage(slotId, imageUrl, altText) {
+    if (!this.container || !imageUrl) return;
+    const slot = this.container.querySelector(`#${slotId}`);
+    if (!slot) return;
+    const img = document.createElement('img');
+    img.className = 'bento-sub-thumb';
+    img.src = imageUrl;
+    img.alt = altText || '';
+    img.loading = 'lazy';
+    img.addEventListener('error', () => {
+      img.remove();
+      slot.classList.remove('has-thumb');
+    });
+    const existing = slot.querySelector('.bento-sub-thumb');
+    if (existing) existing.remove();
+    slot.classList.add('has-thumb');
+    slot.appendChild(img);
+  }
+
+  async hydrateImmersionThumbnails() {
+    // 1. Last watched Anime poster
+    try {
+      let seriesList = [];
+      if (typeof localStorage !== 'undefined') {
+        try {
+          const cached = localStorage.getItem('kiroku_anime_series_cache');
+          if (cached) {
+            const parsed = JSON.parse(cached);
+            if (Array.isArray(parsed)) seriesList = parsed;
+          }
+        } catch (_) {}
+      }
+      const proxy = await this.getBackendProxy();
+      if (proxy && typeof proxy.request === 'function') {
+        try {
+          const live = await proxy.request('/api/link/series');
+          if (Array.isArray(live) && live.length > 0) {
+            seriesList = live;
+          }
+        } catch (_) {}
+      }
+      if (seriesList.length > 0) {
+        const withPoster = seriesList
+          .filter((s) => s && typeof s.poster_url === 'string' && s.poster_url.trim())
+          .sort((a, b) => Number(b.last_watched_at || 0) - Number(a.last_watched_at || 0));
+        if (withPoster.length > 0) {
+          this._setThumbSlotImage('home-anime-thumb-slot', withPoster[0].poster_url.trim(), withPoster[0].series_title || 'Last watched anime');
+        }
+      }
+    } catch (e) {
+      console.debug('[Home] Anime poster hydration notice:', e);
+    }
+
+    // 2. Last read Manga cover thumbnail
+    try {
+      let books = [];
+      if (typeof localStorage !== 'undefined') {
+        try {
+          const raw = localStorage.getItem('kiroku.manga.library');
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) books = parsed;
+          }
+        } catch (_) {}
+      }
+      if (books.length === 0) {
+        books = await getAllStoredBooksMetadata().catch(() => []);
+      }
+      if (Array.isArray(books) && books.length > 0) {
+        const sorted = [...books].sort((a, b) => {
+          const tsA = Number(a?.lastReadAt || a?.lastOpenedAt || a?.updatedAt || a?.addedAt || 0);
+          const tsB = Number(b?.lastReadAt || b?.lastOpenedAt || b?.updatedAt || b?.addedAt || 0);
+          return tsB - tsA;
+        });
+        for (const book of sorted) {
+          if (!book?.id) continue;
+          const coverBlob = await getBookCover(book.id).catch(() => null);
+          if (coverBlob instanceof Blob) {
+            if (this._mangaThumbObjectUrl) {
+              URL.revokeObjectURL(this._mangaThumbObjectUrl);
+            }
+            this._mangaThumbObjectUrl = URL.createObjectURL(coverBlob);
+            this._setThumbSlotImage('home-manga-thumb-slot', this._mangaThumbObjectUrl, book.title || 'Last read manga');
+            break;
+          } else if (typeof book.coverUrl === 'string' && book.coverUrl.trim()) {
+            this._setThumbSlotImage('home-manga-thumb-slot', book.coverUrl.trim(), book.title || 'Last read manga');
+            break;
+          }
+        }
+      }
+    } catch (e) {
+      console.debug('[Home] Manga thumbnail hydration notice:', e);
+    }
+  }
+
   updateReviewWidgetDom() {
     if (!this.container) return;
     const dueEl = this.container.querySelector('#review-due-count-val');
@@ -627,6 +872,12 @@ export class HomeView {
     };
 
     // Render Home Shell (Asymmetric Bento Grid)
+    const activeLevel = this.getActiveJlptLevel();
+    const rangeLabel = this.formatLevelRangeLabel(activeLevel);
+    const unitLabels = {
+      vocab: `${rangeLabel} words`,
+      kanji: `${rangeLabel} kanji`
+    };
     const launcherCardsHtml = LAUNCHER_CARDS.map((card) => `
       <div class="home-launcher-card tactile-card tactile-card-interactive bento-card bento-card-${card.id}"
            id="launcher-card-${card.id}"
@@ -634,23 +885,23 @@ export class HomeView {
            role="button"
            tabindex="0"
            aria-label="${card.title}">
-        <div class="launcher-glyph-side" aria-hidden="true">
-          <div class="launcher-glyph-wrap" id="launcher-glyph-${card.id}">
-            ${card.glyphSvg}
+        <div class="bento-pillar-header">
+          <div class="bento-pillar-badge bento-pillar-badge--${card.id}" aria-hidden="true">
+            <div class="launcher-glyph-wrap" id="launcher-glyph-${card.id}">
+              ${card.glyphSvg}
+            </div>
           </div>
+          <span class="launcher-arrow font-mono" aria-hidden="true">&rarr;</span>
         </div>
-        <div class="launcher-info-side">
-          <div class="launcher-text-group">
-            <h3 class="launcher-title font-display">${card.title}</h3>
-          </div>
-          <div class="launcher-action-row" aria-hidden="true">
-            <span class="launcher-arrow font-mono">&rarr;</span>
-          </div>
+        <div class="launcher-text-group">
+          <h3 class="launcher-title font-display">${card.title}</h3>
+          <div class="bento-progress-meta font-mono" id="home-progress-meta-${card.id}">0 / -- ${unitLabels[card.id] || ''}</div>
+        </div>
+        <div class="bento-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="home-progress-bar-${card.id}">
+          <div class="bento-progress-fill bento-progress-fill--${card.id}" id="home-progress-fill-${card.id}" style="width: 0%"></div>
         </div>
       </div>
     `).join('');
-
-    const grammarPointLabel = this.lastGrammarPoint || 'Start';
 
     this.container.innerHTML = `
       <div class="home-view-wrapper">
@@ -698,41 +949,54 @@ export class HomeView {
             </div>
           </div>
 
-          <!-- Right Zone: 6-Card Hub Grid & Square Word of the Day Stamp -->
+          <!-- Right Zone: Bento Hub Grid (Row 1: Vocab/Kanji/Grammar, Row 2: Reviews + WOTD, Row 3: Anime/Manga) -->
           <div class="home-launcher-zone home-right-zone" id="home-launcher-zone">
-            <!-- 6-Card Destination Bento Hub Grid (Row 1: Study Pillars, Row 2: Immersion & Practice) -->
             <div class="home-launcher-grid" role="region" aria-label="Study Destinations">
-              <!-- Top Row: Hero Cards (Vocab, Kanji, Grammar) -->
+              <!-- Top Row: Hero Pillar Cards with Progress Bars -->
               <div class="home-bento-hero-row">
                 ${launcherCardsHtml}
 
-                <!-- Grammar Studio Bento Card with Continue Option -->
+                <!-- Grammar Studio Bento Card -->
                 <div class="home-launcher-card tactile-card tactile-card-interactive bento-card bento-card-grammar"
                      id="launcher-card-grammar"
                      data-tab="grammar"
                      role="button"
                      tabindex="0"
                      aria-label="Grammar: JLPT syntax patterns and rules">
-                  <div class="bento-grammar-content">
-                    <div class="bento-card-header">
-                      <span class="bento-grammar-pill font-japanese">文法</span>
-                      <span class="launcher-arrow font-mono" aria-hidden="true">&rarr;</span>
+                  <div class="bento-pillar-header">
+                    <div class="bento-pillar-badge bento-pillar-badge--grammar" aria-hidden="true">
+                      <span class="bento-pillar-kanji font-japanese">文</span>
                     </div>
-                    <div class="launcher-text-group">
-                      <h3 class="launcher-title font-display">Grammar</h3>
-                    </div>
-                    <div class="bento-grammar-action">
-                      <button type="button" class="bento-resume-btn font-mono" id="btn-grammar-continue" title="Resume grammar study">
-                        <span class="resume-label">Continue:</span>
-                        <span class="resume-point font-japanese">${grammarPointLabel}</span>
-                        <span class="resume-arrow font-mono" aria-hidden="true">&rarr;</span>
-                      </button>
-                    </div>
+                    <span class="launcher-arrow font-mono" aria-hidden="true">&rarr;</span>
+                  </div>
+                  <div class="launcher-text-group">
+                    <h3 class="launcher-title font-display">Grammar</h3>
+                    <div class="bento-progress-meta font-mono" id="home-progress-meta-grammar">0 / -- ${rangeLabel} points</div>
+                  </div>
+                  <div class="bento-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="home-progress-bar-grammar">
+                    <div class="bento-progress-fill bento-progress-fill--grammar" id="home-progress-fill-grammar" style="width: 0%"></div>
                   </div>
                 </div>
               </div>
 
-              <!-- Bottom Row: Sub-Cards (Anime, Manga) -->
+              <!-- Middle Row: Reviews + Word of the Day -->
+              <div class="home-bento-middle-row">
+                <div class="home-review-zone">
+                  ${this.renderReviewLauncherWidget()}
+                </div>
+
+                <div class="home-wotd-zone">
+                  <div class="home-daily-word daily-vocab-stamp tactile-card wotd-square-stamp"
+                       id="daily-word-stamp"
+                       role="region"
+                       tabindex="0"
+                       aria-label="Word of the day: ${this.currentDailyWord.word} (${this.currentDailyWord.reading}) - ${this.currentDailyWord.meaning}">
+                    ${this.renderWordOfTheDayCard(this.currentDailyWord)}
+                  </div>
+                </div>
+              </div>
+
+              <!-- Bottom Row: Immersion Sub-Cards (Anime, Manga) -->
               <div class="home-bento-sub-row">
                 <!-- Card 1: Anime -->
                 <div class="home-launcher-card bento-sub-card tactile-card tactile-card-interactive"
@@ -741,13 +1005,21 @@ export class HomeView {
                      role="button"
                      tabindex="0"
                      aria-label="Anime">
-                  <div class="bento-sub-card-body">
+                  <div class="bento-sub-leading">
+                    <div class="bento-sub-icon bento-sub-icon--anime" id="home-anime-thumb-slot" aria-hidden="true">
+                      <svg class="bento-sub-fallback-svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="2" y="4" width="20" height="14" rx="2"></rect>
+                        <polygon points="10 8 15 11 10 14 10 8" fill="currentColor" stroke="none"></polygon>
+                        <line x1="8" y1="21" x2="16" y2="21"></line>
+                      </svg>
+                    </div>
                     <div class="launcher-text-group">
                       <h3 class="launcher-title font-display">Anime</h3>
+                      <p class="bento-sub-desc">Dual-subtitle immersion clips</p>
                     </div>
-                    <div class="bento-sub-action-row" aria-hidden="true">
-                      <span class="launcher-arrow font-mono">&rarr;</span>
-                    </div>
+                  </div>
+                  <div class="bento-sub-action-row" aria-hidden="true">
+                    <span class="launcher-arrow font-mono">&rarr;</span>
                   </div>
                 </div>
 
@@ -758,31 +1030,22 @@ export class HomeView {
                      role="button"
                      tabindex="0"
                      aria-label="Manga">
-                  <div class="bento-sub-card-body">
+                  <div class="bento-sub-leading">
+                    <div class="bento-sub-icon bento-sub-icon--manga" id="home-manga-thumb-slot" aria-hidden="true">
+                      <svg class="bento-sub-fallback-svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
+                        <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
+                      </svg>
+                    </div>
                     <div class="launcher-text-group">
                       <h3 class="launcher-title font-display">Manga</h3>
-                    </div>
-                    <div class="bento-sub-action-row" aria-hidden="true">
-                      <span class="launcher-arrow font-mono">&rarr;</span>
+                      <p class="bento-sub-desc">Tap-to-lookup reader</p>
                     </div>
                   </div>
+                  <div class="bento-sub-action-row" aria-hidden="true">
+                    <span class="launcher-arrow font-mono">&rarr;</span>
+                  </div>
                 </div>
-              </div>
-            </div>
-
-            <!-- FSRS Neo-Brutalist Review Launcher Zone -->
-            <div class="home-review-zone">
-              ${this.renderReviewLauncherWidget()}
-            </div>
-
-            <!-- Square Word of the Day Stamp (Placed Below All Destination Cards) -->
-            <div class="home-wotd-zone">
-              <div class="home-daily-word daily-vocab-stamp tactile-card wotd-square-stamp"
-                   id="daily-word-stamp"
-                   role="region"
-                   tabindex="0"
-                   aria-label="Word of the day: ${this.currentDailyWord.word} (${this.currentDailyWord.reading}) - ${this.currentDailyWord.meaning}">
-                ${this.renderWordOfTheDayCard(this.currentDailyWord)}
               </div>
             </div>
           </div>
@@ -809,6 +1072,8 @@ export class HomeView {
     this._lastRefreshAt = Date.now();
     this.hydrateDailyWord();
     this.fetchStudySummary();
+    this.fetchSectionProgress();
+    this.hydrateImmersionThumbnails();
     this.checkAutoSyncOnLaunch();
   }
 
@@ -969,6 +1234,14 @@ export class HomeView {
     if (this._boostDismissHandler && typeof document !== 'undefined') {
       document.removeEventListener('click', this._boostDismissHandler);
       this._boostDismissHandler = null;
+    }
+    if (this._levelChangedHandler && typeof window !== 'undefined') {
+      window.removeEventListener('kiroku:learner-level-changed', this._levelChangedHandler);
+      this._levelChangedHandler = null;
+    }
+    if (this._mangaThumbObjectUrl) {
+      URL.revokeObjectURL(this._mangaThumbObjectUrl);
+      this._mangaThumbObjectUrl = null;
     }
 
     const reducedMotion = typeof window !== 'undefined' &&
@@ -1239,6 +1512,20 @@ export class HomeView {
     this.setupWordCardEvents();
     this.setupLauncherNavigation();
     this.setupReviewWidgetEvents();
+
+    if (typeof window !== 'undefined') {
+      if (this._levelChangedHandler) {
+        window.removeEventListener('kiroku:learner-level-changed', this._levelChangedHandler);
+      }
+      this._levelChangedHandler = (e) => {
+        const nextLevel = e?.detail?.level;
+        if (nextLevel) {
+          this.currentLearnerLevel = String(nextLevel).toUpperCase();
+        }
+        this.fetchSectionProgress();
+      };
+      window.addEventListener('kiroku:learner-level-changed', this._levelChangedHandler);
+    }
 
     // Click on speech bubble cycles through study status & greetings
     const speechBubble = this.container ? this.container.querySelector('#speech-bubble') : null;
@@ -1535,6 +1822,8 @@ export class HomeView {
       this._lastRefreshAt = Date.now();
       this.hydrateDailyWord();
       this.fetchStudySummary();
+      this.fetchSectionProgress();
+      this.hydrateImmersionThumbnails();
     }
     // Resume and rewind stroke animations on view activation
     const reducedMotion = typeof window !== 'undefined' &&
@@ -2026,6 +2315,14 @@ export class HomeView {
     if (this._boostDismissHandler && typeof document !== 'undefined') {
       document.removeEventListener('click', this._boostDismissHandler);
       this._boostDismissHandler = null;
+    }
+    if (this._levelChangedHandler && typeof window !== 'undefined') {
+      window.removeEventListener('kiroku:learner-level-changed', this._levelChangedHandler);
+      this._levelChangedHandler = null;
+    }
+    if (this._mangaThumbObjectUrl) {
+      URL.revokeObjectURL(this._mangaThumbObjectUrl);
+      this._mangaThumbObjectUrl = null;
     }
 
     // Reset card controllers
