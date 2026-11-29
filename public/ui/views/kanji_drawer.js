@@ -22,10 +22,15 @@ class KanjiDrawerController {
     this.currentStrokeIndex = 0;
     this.isPlaying = false;
     this.strokePlayToken = 0;
+    this.openToken = 0;
     this.strokeAnimations = new Set();
     this.backdropEl = null;
     this.drawerEl = null;
     this.cachedWeakKanji = null;
+    this.cachedWeakKanjiAt = 0;
+    this._keydownBound = false;
+    this._keydownHandler = null;
+    this._dataChangedBound = false;
   }
 
   ensureDom() {
@@ -137,11 +142,22 @@ class KanjiDrawerController {
       this.replayStrokes();
     });
 
-    window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && this.isOpen) {
-        this.close();
-      }
-    });
+    if (!this._keydownBound) {
+      this._keydownHandler = (e) => {
+        if (e.key === 'Escape' && this.isOpen) {
+          this.close();
+        }
+      };
+      window.addEventListener('keydown', this._keydownHandler);
+      this._keydownBound = true;
+    }
+    if (!this._dataChangedBound) {
+      window.addEventListener('kiroku:data-changed', () => {
+        this.cachedWeakKanji = null;
+        this.cachedWeakKanjiAt = 0;
+      });
+      this._dataChangedBound = true;
+    }
   }
 
   async open(character) {
@@ -150,24 +166,49 @@ class KanjiDrawerController {
     if (!char) return;
 
     this.ensureDom();
+    this.openToken += 1;
+    const token = this.openToken;
+
+    this.pauseStrokes();
+    this.cancelStrokeAnimations();
+    this.strokePaths = [];
+    this.strokeNumbers = [];
+    this.currentStrokeIndex = 0;
+
     this.currentChar = char;
     this.isOpen = true;
     this.backdropEl?.classList.add('is-open');
     this.backdropEl?.setAttribute('aria-hidden', 'false');
 
-    // Populate placeholder
+    // Reset placeholders so previous kanji data never lingers
     const charEl = document.getElementById('drawer-char');
+    const levelEl = document.getElementById('drawer-level');
+    const strokeCountEl = document.getElementById('drawer-stroke-count');
+    const onyomiEl = document.getElementById('drawer-onyomi');
+    const kunyomiEl = document.getElementById('drawer-kunyomi');
+    const meaningsEl = document.getElementById('drawer-meanings');
+    const progressEl = document.getElementById('drawer-stroke-progress');
+    const compoundsEl = document.getElementById('drawer-compounds-list');
+
     if (charEl) charEl.textContent = char;
+    if (levelEl) levelEl.textContent = 'JLPT --';
+    if (strokeCountEl) strokeCountEl.textContent = '-- strokes';
+    if (onyomiEl) onyomiEl.textContent = '--';
+    if (kunyomiEl) kunyomiEl.textContent = '--';
+    if (meaningsEl) meaningsEl.textContent = 'Loading...';
+    if (progressEl) progressEl.textContent = 'Stroke 0 of 0';
+    if (compoundsEl) compoundsEl.innerHTML = '<span class="text-xs text-muted">Loading compounds...</span>';
 
     await Promise.allSettled([
-      this.loadDetails(char),
-      this.loadStrokes(char),
-      this.loadCompounds(char),
-      this.loadWeakKanji()
+      this.loadDetails(char, token),
+      this.loadStrokes(char, token),
+      this.loadCompounds(char, token),
+      this.loadWeakKanji(token)
     ]);
   }
 
   close() {
+    this.openToken += 1;
     this.isOpen = false;
     this.pauseStrokes();
     this.cancelStrokeAnimations();
@@ -175,10 +216,10 @@ class KanjiDrawerController {
     this.backdropEl?.setAttribute('aria-hidden', 'true');
   }
 
-  async loadDetails(char) {
+  async loadDetails(char, token = this.openToken) {
     try {
       const details = await apiClient.getKanjiDetails(char);
-      if (!details) return;
+      if (!this.isOpen || token !== this.openToken || char !== this.currentChar || !details) return;
 
       const levelEl = document.getElementById('drawer-level');
       const strokeCountEl = document.getElementById('drawer-stroke-count');
@@ -196,7 +237,7 @@ class KanjiDrawerController {
     }
   }
 
-  async loadStrokes(char) {
+  async loadStrokes(char, token = this.openToken) {
     const canvas = document.getElementById('drawer-canvas');
     const playBtn = document.getElementById('btn-drawer-stroke-play');
     if (playBtn) playBtn.disabled = true;
@@ -205,6 +246,7 @@ class KanjiDrawerController {
     canvas.innerHTML = '<span class="text-xs text-muted">Loading vector...</span>';
     try {
       const strokeRes = await apiClient.getKanjiStrokes(char);
+      if (!this.isOpen || token !== this.openToken || char !== this.currentChar) return;
       const svgText = typeof strokeRes === 'string' ? strokeRes : (strokeRes?.svg || '');
       if (!svgText || typeof svgText !== 'string' || !svgText.includes('<svg')) {
         canvas.innerHTML = `<span class="font-display text-4xl text-warm-paper">${escapeHtml(char)}</span>`;
@@ -269,7 +311,7 @@ class KanjiDrawerController {
         path.style.strokeWidth = '3';
         path.style.strokeDashoffset = '0px';
       } else if (i === this.currentStrokeIndex) {
-        path.style.stroke = 'var(--accent-gold)';
+        path.style.stroke = 'var(--gold-eye)';
         path.style.opacity = '1';
         path.style.strokeWidth = '4.5';
         path.style.strokeDashoffset = isAnimating ? `${length}px` : '0px';
@@ -309,8 +351,8 @@ class KanjiDrawerController {
       this.currentStrokeIndex = 0;
       this.renderStrokeStep(0, true);
       this.animateCurrentStroke(this.strokePlayToken);
-    } else if (this.activeAnimations && this.activeAnimations.size > 0) {
-      this.activeAnimations.forEach((a) => {
+    } else if (this.strokeAnimations.size > 0) {
+      this.strokeAnimations.forEach((a) => {
         try { a.play(); } catch (e) {}
       });
     } else {
@@ -322,11 +364,9 @@ class KanjiDrawerController {
   pauseStrokes() {
     this.isPlaying = false;
     this.updatePlayButton();
-    if (this.activeAnimations) {
-      this.activeAnimations.forEach((a) => {
-        try { a.pause(); } catch (e) {}
-      });
-    }
+    this.strokeAnimations.forEach((a) => {
+      try { a.pause(); } catch (e) {}
+    });
     this.renderStrokeStep(this.currentStrokeIndex, false);
   }
 
@@ -340,12 +380,10 @@ class KanjiDrawerController {
 
   cancelStrokeAnimations() {
     this.strokePlayToken += 1;
-    if (this.activeAnimations) {
-      this.activeAnimations.forEach((a) => {
-        try { a.cancel(); } catch (e) {}
-      });
-      this.activeAnimations.clear();
-    }
+    this.strokeAnimations.forEach((a) => {
+      try { a.cancel(); } catch (e) {}
+    });
+    this.strokeAnimations.clear();
   }
 
   animateCurrentStroke(playToken) {
@@ -359,28 +397,25 @@ class KanjiDrawerController {
     const length = path.getTotalLength ? path.getTotalLength() : 100;
     path.style.strokeDasharray = `${length}px ${length}px`;
     path.style.strokeDashoffset = `${length}px`;
-    path.style.stroke = 'var(--accent-gold)';
+    path.style.stroke = 'var(--gold-eye)';
     path.style.strokeWidth = '4.5';
     path.style.opacity = '1';
     path.style.fill = 'none';
 
     const duration = Math.max(160, Math.min(Math.round(length * 1.4), 480));
     const easing = typeof document !== 'undefined'
-      ? getComputedStyle(document.documentElement).getPropertyValue('--ease-out').trim() || 'ease-out'
+      ? getComputedStyle(document.documentElement).getPropertyValue('--spring-smooth').trim() || 'ease-out'
       : 'ease-out';
-
-    if (!this.activeAnimations) {
-      this.activeAnimations = new Set();
-    }
 
     if (path.animate) {
       const anim = path.animate(
         [{ strokeDashoffset: `${length}px` }, { strokeDashoffset: '0px' }],
         { duration, easing, fill: 'forwards' }
       );
-      this.activeAnimations.add(anim);
+      this.strokeAnimations.add(anim);
       anim.onfinish = () => {
-        this.activeAnimations.delete(anim);
+        this.strokeAnimations.delete(anim);
+        if (!this.isPlaying || playToken !== this.strokePlayToken) return;
         path.style.strokeDashoffset = '0px';
         path.style.fill = 'none';
         if (this.currentStrokeIndex < this.strokePaths.length - 1) {
@@ -395,7 +430,7 @@ class KanjiDrawerController {
         }
       };
       anim.oncancel = () => {
-        this.activeAnimations.delete(anim);
+        this.strokeAnimations.delete(anim);
       };
     } else {
       path.style.strokeDashoffset = '0px';
@@ -411,12 +446,13 @@ class KanjiDrawerController {
     }
   }
 
-  async loadCompounds(char) {
+  async loadCompounds(char, token = this.openToken) {
     const listEl = document.getElementById('drawer-compounds-list');
     if (!listEl) return;
 
     try {
       const compounds = await apiClient.getKanjiCompounds(char);
+      if (!this.isOpen || token !== this.openToken || char !== this.currentChar) return;
       const items = Array.isArray(compounds) ? compounds : (compounds?.compounds || []);
 
       if (items.length === 0) {
@@ -436,35 +472,11 @@ class KanjiDrawerController {
     }
   }
 
-  async loadWeakKanji() {
+  async loadWeakKanji(token = this.openToken) {
     const listEl = document.getElementById('drawer-weak-list');
     if (!listEl) return;
 
-    try {
-      let mistakes = [];
-      try {
-        const res = await studyClient.getIncorrectHistory({ limit: 100 });
-        mistakes = res?.items || [];
-      } catch (e) {
-        mistakes = [];
-      }
-
-      // Count kanji character frequencies across mistake questions
-      const counts = new Map();
-      const kanjiRegex = /[\u4e00-\u9faf]/g;
-
-      mistakes.forEach((item) => {
-        const text = `${item.prompt || ''} ${item.target || ''} ${item.expression || ''} ${item.question || ''}`;
-        const matches = text.match(kanjiRegex) || [];
-        matches.forEach((k) => {
-          counts.set(k, (counts.get(k) || 0) + 1);
-        });
-      });
-
-      const sorted = Array.from(counts.entries())
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 8);
-
+    const renderWeakList = (sorted) => {
       if (sorted.length === 0) {
         listEl.innerHTML = '<span class="text-xs text-muted font-sans">No mistake history recorded yet.</span>';
         return;
@@ -483,8 +495,46 @@ class KanjiDrawerController {
           if (c) this.open(c);
         });
       });
+    };
+
+    if (this.cachedWeakKanji && (Date.now() - this.cachedWeakKanjiAt) < 60000) {
+      renderWeakList(this.cachedWeakKanji);
+      return;
+    }
+
+    try {
+      let mistakes = [];
+      try {
+        const res = await studyClient.getIncorrectHistory({ limit: 100 });
+        mistakes = res?.items || [];
+      } catch (e) {
+        mistakes = [];
+      }
+      if (!this.isOpen || token !== this.openToken) return;
+
+      // Count kanji character frequencies across mistake questions
+      const counts = new Map();
+      const kanjiRegex = /[\u4e00-\u9faf]/g;
+
+      mistakes.forEach((item) => {
+        const text = `${item.prompt || ''} ${item.target || ''} ${item.expression || ''} ${item.question || ''}`;
+        const matches = text.match(kanjiRegex) || [];
+        matches.forEach((k) => {
+          counts.set(k, (counts.get(k) || 0) + 1);
+        });
+      });
+
+      const sorted = Array.from(counts.entries())
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 8);
+
+      this.cachedWeakKanji = sorted;
+      this.cachedWeakKanjiAt = Date.now();
+      renderWeakList(sorted);
     } catch (err) {
-      listEl.innerHTML = '<span class="text-xs text-muted">Weak kanji unavailable.</span>';
+      if (this.isOpen && token === this.openToken) {
+        listEl.innerHTML = '<span class="text-xs text-muted">Weak kanji unavailable.</span>';
+      }
     }
   }
 }

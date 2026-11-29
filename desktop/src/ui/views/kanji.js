@@ -49,6 +49,17 @@ export class KanjiView {
     this._levelListener = null;
     this._authListener = null;
     this._dataChangeListener = null;
+    this._globalListenersBound = false;
+    this._isMounted = false;
+    this._isVisible = false;
+    this._kanjiLoadToken = 0;
+    this._browseLoadToken = 0;
+    this._listLoadToken = 0;
+    this._reviewStartToken = 0;
+    this._isStartingReview = false;
+    this._listRenderRafId = null;
+    this._mineCloseTimer = null;
+    this._popoverFocusTimer = null;
     this.kanjiReviewSession = null;
     this._kanjiReviewKeyHandler = null;
   }
@@ -139,6 +150,8 @@ export class KanjiView {
 
   async mount(container) {
     this.container = container;
+    this._isMounted = true;
+    this._isVisible = true;
     if (typeof localStorage !== 'undefined') {
       try {
         const lvl = localStorage.getItem('learner_jlpt_level') || localStorage.getItem('learner.jlptLevel');
@@ -154,9 +167,15 @@ export class KanjiView {
     this.openBrowseAccordion();
 
     getUniversalJlptLevel().then((univLevel) => {
+      if (!this._isMounted) return;
       if (univLevel && univLevel !== this.activeLevel) {
         this.activeLevel = univLevel;
+        this.listLevel = univLevel;
+        this.updateLevelPillsInDom(univLevel);
         this.updateBrowseLabels();
+        if (this.isBrowseOpen) {
+          this.loadLevelBrowse(this.activeLevel);
+        }
       }
     }).catch((err) => {
       console.debug('[Kanji] Resolve universal level error:', err);
@@ -168,7 +187,7 @@ export class KanjiView {
         this.listLevel = e.detail.level;
         this.updateLevelPillsInDom(e.detail.level);
         this.updateBrowseLabels();
-        if (this.browseAccordionOpen) {
+        if (this.isBrowseOpen) {
           this.loadLevelBrowse(this.activeLevel);
         }
         if (this.viewMode === 'list') {
@@ -177,7 +196,9 @@ export class KanjiView {
       }
     };
     this._authListener = async () => {
+      this.knownWordsSet.clear();
       const univLevel = await getUniversalJlptLevel();
+      if (!this._isMounted) return;
       if (univLevel) {
         this.activeLevel = univLevel;
         this.listLevel = univLevel;
@@ -185,7 +206,7 @@ export class KanjiView {
         this.updateBrowseLabels();
       }
       this.loadAvailableDecks().catch(() => {});
-      if (this.browseAccordionOpen) {
+      if (this.isBrowseOpen) {
         this.loadLevelBrowse(this.activeLevel);
       }
       if (this.viewMode === 'list') {
@@ -199,18 +220,14 @@ export class KanjiView {
         // avoid full list reload, scroll jump, and screen flash.
         return;
       }
-      if (this.browseAccordionOpen) {
+      if (this.isBrowseOpen) {
         this.loadLevelBrowse(this.activeLevel);
       }
       if (this.viewMode === 'list') {
         this.loadStudyList(this.listLevel, 0);
       }
     };
-    if (typeof window !== 'undefined') {
-      window.addEventListener('kiroku:learner-level-changed', this._levelListener);
-      window.addEventListener('kiroku:auth-changed', this._authListener);
-      window.addEventListener('kiroku:data-changed', this._dataChangeListener);
-    }
+    this._bindGlobalListeners();
 
     this.loadAvailableDecks().catch((err) => {
       console.debug('[Kanji] Background decks load notice:', err);
@@ -811,10 +828,9 @@ export class KanjiView {
       });
     };
     const viewContainer = document.getElementById('view-container');
-    if (viewContainer) {
+    if (viewContainer && this._globalListenersBound) {
       viewContainer.addEventListener('scroll', this._scrollListener, { passive: true });
     }
-    window.addEventListener('scroll', this._scrollListener, { passive: true });
 
     // Card Inspector Drawer Events
     const btnCloseInsp = document.getElementById('btn-close-kanji-inspector');
@@ -858,7 +874,6 @@ export class KanjiView {
         }
       }
     };
-    window.addEventListener('keydown', this._keydownListener);
   }
 
   showError(message) {
@@ -900,6 +915,7 @@ export class KanjiView {
   async loadKanji(rawInput) {
     if (!rawInput || !rawInput.trim()) return;
     const trimmed = rawInput.trim();
+    const token = ++this._kanjiLoadToken;
     this.clearError();
     this.pauseStrokes();
 
@@ -911,14 +927,18 @@ export class KanjiView {
     if (!targetChar) {
       try {
         const searchRes = await apiClient.searchKanji(trimmed);
+        if (token !== this._kanjiLoadToken || !this._isMounted) return;
         const results = searchRes?.results || [];
         if (results.length > 0 && results[0].character) {
           targetChar = results[0].character;
         }
       } catch (err) {
+        if (token !== this._kanjiLoadToken || !this._isMounted) return;
         console.debug('[Kanji] Search fallback error:', err);
       }
     }
+
+    if (token !== this._kanjiLoadToken || !this._isMounted) return;
 
     if (!targetChar) {
       this.showError(`No kanji found for "${trimmed}". Try searching by English meaning (e.g. "quiet", "water") or enter a kanji.`);
@@ -934,33 +954,37 @@ export class KanjiView {
     const glyphEl = document.getElementById('kanji-glyph');
     if (glyphEl) glyphEl.textContent = cleanChar;
 
-    // 1. Fetch character details
-    try {
-      const details = await apiClient.getKanjiDetails(cleanChar);
-      this.renderKanjiDetails(cleanChar, details);
-    } catch (err) {
+    // Fetch details, stroke order SVG, and compounds in parallel
+    const [detailsRes, strokesRes, compoundsRes] = await Promise.allSettled([
+      apiClient.getKanjiDetails(cleanChar),
+      apiClient.getKanjiStrokes(cleanChar),
+      apiClient.getKanjiCompounds(cleanChar, { limit: 15 })
+    ]);
+
+    if (token !== this._kanjiLoadToken || !this._isMounted) return;
+
+    if (detailsRes.status === 'fulfilled') {
+      this.renderKanjiDetails(cleanChar, detailsRes.value);
+    } else {
+      const err = detailsRes.reason;
       console.warn('[Kanji] Get details failed:', err);
-      this.showError(`Details for "${cleanChar}" not found: ` + (err.message || 'Network error'));
+      this.showError(`Details for "${cleanChar}" not found: ` + (err?.message || 'Network error'));
     }
 
-    // 2. Fetch KanjiVG stroke order SVG
-    try {
-      const svgText = await apiClient.getKanjiStrokes(cleanChar);
-      this.renderStrokeCanvas(svgText);
-    } catch (err) {
-      console.warn('[Kanji] Get strokes failed:', err);
+    if (strokesRes.status === 'fulfilled') {
+      this.renderStrokeCanvas(strokesRes.value);
+    } else {
+      console.warn('[Kanji] Get strokes failed:', strokesRes.reason);
       const canvas = document.getElementById('stroke-canvas');
       if (canvas) {
-        canvas.innerHTML = `<div class="text-sm text-muted py-8 text-center">Stroke diagram unavailable for ${cleanChar}</div>`;
+        canvas.innerHTML = `<div class="text-sm text-muted py-8 text-center">Stroke diagram unavailable for ${escapeHtml(cleanChar)}</div>`;
       }
     }
 
-    // 3. Fetch common compounds
-    try {
-      const res = await apiClient.getKanjiCompounds(cleanChar, { limit: 15 });
-      this.renderCompounds(res?.compounds || []);
-    } catch (err) {
-      console.warn('[Kanji] Get compounds failed:', err);
+    if (compoundsRes.status === 'fulfilled') {
+      this.renderCompounds(compoundsRes.value?.compounds || []);
+    } else {
+      console.warn('[Kanji] Get compounds failed:', compoundsRes.reason);
       const list = document.getElementById('compounds-list');
       if (list) {
         list.innerHTML = `<div class="text-sm text-error py-4 text-center">Failed to load compounds.</div>`;
@@ -1078,7 +1102,7 @@ export class KanjiView {
         path.style.strokeWidth = '3';
         path.style.strokeDashoffset = '0px';
       } else if (i === this.currentStrokeIndex) {
-        path.style.stroke = 'var(--accent-gold)';
+        path.style.stroke = 'var(--gold-eye)';
         path.style.opacity = '1';
         path.style.strokeWidth = '4.5';
         path.style.strokeDashoffset = isAnimating ? `${length}px` : '0px';
@@ -1094,7 +1118,7 @@ export class KanjiView {
     this.strokeNumbers.forEach((numEl, i) => {
       if (i <= this.currentStrokeIndex) {
         numEl.style.display = 'block';
-        numEl.style.fill = (i === this.currentStrokeIndex) ? 'var(--accent-gold)' : 'var(--text-muted)';
+        numEl.style.fill = (i === this.currentStrokeIndex) ? 'var(--gold-eye)' : 'var(--text-muted)';
         numEl.style.fontWeight = (i === this.currentStrokeIndex) ? '700' : '400';
       } else {
         numEl.style.display = 'none';
@@ -1173,14 +1197,14 @@ export class KanjiView {
     const length = (typeof path.getTotalLength === 'function') ? path.getTotalLength() : 100;
     path.style.strokeDasharray = `${length}px ${length}px`;
     path.style.strokeDashoffset = `${length}px`;
-    path.style.stroke = 'var(--accent-gold)';
+    path.style.stroke = 'var(--gold-eye)';
     path.style.strokeWidth = '4.5';
     path.style.opacity = '1';
     path.style.fill = 'none';
 
     const duration = Math.max(160, Math.min(Math.round(length * 1.4), 480));
     const easing = typeof document !== 'undefined'
-      ? getComputedStyle(document.documentElement).getPropertyValue('--ease-out').trim() || 'ease-out'
+      ? getComputedStyle(document.documentElement).getPropertyValue('--spring-smooth').trim() || 'ease-out'
       : 'ease-out';
 
     if (typeof path.animate === 'function') {
@@ -1229,7 +1253,7 @@ export class KanjiView {
     if (!list) return;
 
     if (!compounds || compounds.length === 0) {
-      list.innerHTML = `<div class="text-sm text-muted py-4 text-center">No common compounds found for ${this.currentChar}.</div>`;
+      list.innerHTML = `<div class="text-sm text-muted py-4 text-center">No common compounds found for ${escapeHtml(this.currentChar)}.</div>`;
       return;
     }
 
@@ -1309,6 +1333,7 @@ export class KanjiView {
     const container = document.getElementById('kanji-browse-chips');
     if (!container) return;
 
+    const token = ++this._browseLoadToken;
     const limitVal = this.browseLimit === 'all' ? 2500 : (parseInt(this.browseLimit, 10) || 36);
     const browseCacheKey = `kiroku:kanji-browse:${level}:${limitVal}`;
     const renderBrowseGrid = (kanjiList, totalKanji, seenMap, knownWords) => {
@@ -1384,6 +1409,8 @@ export class KanjiView {
         apiClient.getSeenKanji(),
         apiClient.getKnownWords()
       ]);
+
+      if (token !== this._browseLoadToken || !this._isMounted) return;
 
       const kanjiList = (browseRes.status === 'fulfilled' && browseRes.value?.kanji) ? browseRes.value.kanji : [];
       const totalKanji = (browseRes.status === 'fulfilled' && typeof browseRes.value?.total === 'number') ? browseRes.value.total : kanjiList.length;
@@ -1485,7 +1512,12 @@ export class KanjiView {
   }
 
   async loadStudyList(level = this.listLevel, offset = 0, append = false) {
-    if (this.isLoadingList) return;
+    if (append && this.isLoadingList) return;
+    if (!append && this._listRenderRafId) {
+      cancelAnimationFrame(this._listRenderRafId);
+      this._listRenderRafId = null;
+    }
+    const token = ++this._listLoadToken;
     this.isLoadingList = true;
 
     const listEl = document.getElementById('kanji-textbook-list');
@@ -1524,6 +1556,8 @@ export class KanjiView {
         }),
         apiClient.getKnownWords(),
       ]);
+
+      if (token !== this._listLoadToken || !this._isMounted) return;
 
       if (knownRes.status === 'fulfilled' && knownRes.value) {
         const val = knownRes.value;
@@ -1567,7 +1601,10 @@ export class KanjiView {
               let currentIdx = 0;
 
               const renderNextChunk = () => {
-                if (currentIdx >= remaining.length || this.listLevel !== level || this.viewMode !== 'list') return;
+                if (token !== this._listLoadToken || !this._isMounted || currentIdx >= remaining.length || this.listLevel !== level || this.viewMode !== 'list') {
+                  this._listRenderRafId = null;
+                  return;
+                }
                 const chunk = remaining.slice(currentIdx, currentIdx + chunkSize);
                 currentIdx += chunkSize;
                 const fragment = document.createRange().createContextualFragment(
@@ -1578,10 +1615,12 @@ export class KanjiView {
                   this.filterList(this.listSearchQuery);
                 }
                 if (currentIdx < remaining.length) {
-                  requestAnimationFrame(renderNextChunk);
+                  this._listRenderRafId = requestAnimationFrame(renderNextChunk);
+                } else {
+                  this._listRenderRafId = null;
                 }
               };
-              requestAnimationFrame(renderNextChunk);
+              this._listRenderRafId = requestAnimationFrame(renderNextChunk);
             }
           }
         }
@@ -1603,6 +1642,7 @@ export class KanjiView {
         this.filterList(this.listSearchQuery);
       }
     } catch (err) {
+      if (token !== this._listLoadToken || !this._isMounted) return;
       console.error('[Kanji] Load study list error:', err);
       if (!append && listEl) {
         listEl.innerHTML = `<div class="text-xs text-error py-8 text-center font-mono">Failed to load study list. <button type="button" class="tactile-btn tactile-btn-sm ml-2" id="btn-retry-study-list">Retry</button></div>`;
@@ -1612,8 +1652,10 @@ export class KanjiView {
         }
       }
     } finally {
-      this.isLoadingList = false;
-      if (loadingEl) loadingEl.style.display = 'none';
+      if (token === this._listLoadToken) {
+        this.isLoadingList = false;
+        if (loadingEl) loadingEl.style.display = 'none';
+      }
     }
   }
 
@@ -1716,7 +1758,7 @@ export class KanjiView {
     const summaryEl = document.getElementById('kanji-list-summary');
     if (summaryEl) {
       if (cleanQuery) {
-        summaryEl.textContent = `Filtered: ${visibleCount} of ${this.listItems.length} kanji matching "${escapeHtml(query)}"`;
+        summaryEl.textContent = `Filtered: ${visibleCount} of ${this.listItems.length} kanji matching "${query}"`;
       } else {
         summaryEl.textContent = `Showing ${this.listItems.length} of ${this.listTotalCount} kanji in ${this.listLevel}`;
       }
@@ -1763,6 +1805,7 @@ export class KanjiView {
     const deckSelect = document.getElementById('kanji-insp-deck');
     if (deckSelect) {
       this.loadAvailableDecks().then(({ decks, preferredDeck }) => {
+        if (!this.activeInspectorCompound || !this._isMounted) return;
         deckSelect.innerHTML = decks.map((d) => `
           <option value="${escapeHtml(d)}" ${d === preferredDeck ? 'selected' : ''}>${escapeHtml(d)}</option>
         `).join('');
@@ -1842,7 +1885,9 @@ export class KanjiView {
           ? 'Already saved in Kiroku!'
           : (saveRes?.sync_status === 'synced' ? 'Card successfully mined to Kiroku & Anki!' : 'Card saved locally (Anki offline).');
       }
-      setTimeout(() => {
+      if (this._mineCloseTimer) clearTimeout(this._mineCloseTimer);
+      this._mineCloseTimer = setTimeout(() => {
+        this._mineCloseTimer = null;
         this.closeCardInspector();
         if (btnMine) btnMine.disabled = false;
       }, 700);
@@ -1887,11 +1932,19 @@ export class KanjiView {
     popover.style.top = `${top}px`;
     popover.style.display = 'flex';
 
-    setTimeout(() => termInput?.focus(), 50);
+    if (this._popoverFocusTimer) clearTimeout(this._popoverFocusTimer);
+    this._popoverFocusTimer = setTimeout(() => {
+      this._popoverFocusTimer = null;
+      termInput?.focus();
+    }, 50);
   }
 
   closeAddPopover() {
     this.activePopoverKanji = null;
+    if (this._popoverFocusTimer) {
+      clearTimeout(this._popoverFocusTimer);
+      this._popoverFocusTimer = null;
+    }
     const popover = document.getElementById('kanji-add-popover');
     if (popover) popover.style.display = 'none';
   }
@@ -1900,6 +1953,7 @@ export class KanjiView {
     const termInput = document.getElementById('kanji-add-term');
     const readingInput = document.getElementById('kanji-add-reading');
     const meaningInput = document.getElementById('kanji-add-meaning');
+    const saveBtn = document.getElementById('btn-save-custom-compound');
 
     const char = this.activePopoverKanji;
     const term = termInput?.value.trim();
@@ -1907,6 +1961,8 @@ export class KanjiView {
     const meaning = meaningInput?.value.trim() || '';
 
     if (!char || !term) return;
+    if (saveBtn?.disabled) return;
+    if (saveBtn) saveBtn.disabled = true;
 
     try {
       await apiClient.addCustomCompound({
@@ -1915,6 +1971,12 @@ export class KanjiView {
         reading,
         meaning,
       });
+
+      const listItem = this.listItems.find((it) => it.character === char);
+      if (listItem) {
+        listItem.custom_compounds = listItem.custom_compounds || [];
+        listItem.custom_compounds.push({ term, reading, meaning });
+      }
 
       const row = this.container.querySelector(`.kanji-list-row[data-char="${char}"]`);
       if (row) {
@@ -1948,10 +2010,16 @@ export class KanjiView {
       this.closeAddPopover();
     } catch (err) {
       console.error('[Kanji] Save custom compound error:', err);
+      this.showError(`Failed to save compound "${term}": ${err.message || 'Save error'}`);
+    } finally {
+      if (saveBtn) saveBtn.disabled = false;
     }
   }
 
   async startKanjiReview(level = this.listLevel || this.activeLevel || 'N3') {
+    if (this._isStartingReview || this.kanjiReviewSession) return;
+    this._isStartingReview = true;
+    const token = ++this._reviewStartToken;
     const targetLevel = (level || 'N3').toUpperCase() === 'JOYO' ? 'JOYO' : (level || 'N3').toUpperCase();
     try {
       const [studyRes, knownRes, targetDeck] = await Promise.all([
@@ -1961,6 +2029,8 @@ export class KanjiView {
         apiClient.getKnownWords().catch(() => null),
         this.getTargetDeck().catch(() => 'Default'),
       ]);
+
+      if (token !== this._reviewStartToken || !this._isMounted || !this._isVisible) return;
 
       if (knownRes) {
         const words = [
@@ -1990,13 +2060,15 @@ export class KanjiView {
         minedCompounds: new Set(),
         deck: targetDeck || '',
         busy: false,
+        error: null,
       };
 
       if (this._kanjiReviewKeyHandler) {
         document.removeEventListener('keydown', this._kanjiReviewKeyHandler);
       }
       this._kanjiReviewKeyHandler = (e) => {
-        if (!this.kanjiReviewSession) return;
+        const sess = this.kanjiReviewSession;
+        if (!sess) return;
         const tag = e.target?.tagName;
         if (tag === 'SELECT' || tag === 'INPUT' || tag === 'TEXTAREA') return;
 
@@ -2005,15 +2077,16 @@ export class KanjiView {
           this.closeKanjiReview();
           return;
         }
+        if (sess.busy || sess.index >= sess.items.length) return;
         if (e.key === ' ' || e.key === 'Enter') {
           e.preventDefault();
-          if (!this.kanjiReviewSession.revealed) {
-            this.kanjiReviewSession.revealed = true;
+          if (!sess.revealed) {
+            sess.revealed = true;
             this.renderKanjiReviewModal();
           }
           return;
         }
-        if (!this.kanjiReviewSession.revealed) return;
+        if (!sess.revealed) return;
         if (e.key === '1' || e.key.toLowerCase() === 'k') {
           e.preventDefault();
           this.handleKanjiReviewAction('known');
@@ -2029,8 +2102,13 @@ export class KanjiView {
 
       this.renderKanjiReviewModal();
     } catch (err) {
+      if (token !== this._reviewStartToken || !this._isMounted) return;
       console.error('[Kanji] Start review error:', err);
       this.showError(`Failed to load ${targetLevel} review session.`);
+    } finally {
+      if (token === this._reviewStartToken) {
+        this._isStartingReview = false;
+      }
     }
   }
 
@@ -2088,6 +2166,7 @@ export class KanjiView {
 
     if (action === 'reveal') {
       sess.revealed = true;
+      sess.error = null;
       this.renderKanjiReviewModal();
       return;
     }
@@ -2096,6 +2175,7 @@ export class KanjiView {
       const { term, reading, meaning } = compoundPayload;
       if (!term || sess.minedCompounds.has(term)) return;
       sess.busy = true;
+      sess.error = null;
       this.renderKanjiReviewModal();
       try {
         const targetDeck = sess.deck || await getUniversalAnkiDeck();
@@ -2123,16 +2203,19 @@ export class KanjiView {
         sess.minedCount += 1;
       } catch (err) {
         console.error('[Kanji] Review compound mine error:', err);
-        this.showError(`Failed to mine "${term}": ${err.message || 'Save error'}`);
+        sess.error = `Failed to mine "${term}": ${err.message || 'Save error'}`;
       } finally {
         sess.busy = false;
-        this.renderKanjiReviewModal();
+        if (this.kanjiReviewSession === sess) {
+          this.renderKanjiReviewModal();
+        }
       }
       return;
     }
 
     if (action === 'known') {
       sess.busy = true;
+      sess.error = null;
       this.renderKanjiReviewModal();
       try {
         await apiClient.markKnownWord(item.character);
@@ -2141,12 +2224,18 @@ export class KanjiView {
         sess.knownCount += 1;
       } catch (err) {
         console.error('[Kanji] Review mark known error:', err);
-        this.showError(`Failed to mark "${item.character}" known: ${err.message || 'Error'}`);
+        sess.error = `Failed to mark "${item.character}" known: ${err.message || 'Error'}`;
+        sess.busy = false;
+        if (this.kanjiReviewSession === sess) {
+          this.renderKanjiReviewModal();
+        }
+        return;
       } finally {
         sess.busy = false;
       }
     } else if (action === 'mine') {
       sess.busy = true;
+      sess.error = null;
       this.renderKanjiReviewModal();
       try {
         const targetDeck = sess.deck || await getUniversalAnkiDeck();
@@ -2187,14 +2276,21 @@ export class KanjiView {
         sess.minedCount += 1;
       } catch (err) {
         console.error('[Kanji] Review mine kanji error:', err);
-        this.showError(`Failed to mine "${item.character}": ${err.message || 'Save error'}`);
+        sess.error = `Failed to mine "${item.character}": ${err.message || 'Save error'}`;
+        sess.busy = false;
+        if (this.kanjiReviewSession === sess) {
+          this.renderKanjiReviewModal();
+        }
+        return;
       } finally {
         sess.busy = false;
       }
     }
 
+    if (this.kanjiReviewSession !== sess) return;
     sess.index += 1;
     sess.revealed = false;
+    sess.error = null;
     this.renderKanjiReviewModal();
   }
 
@@ -2326,6 +2422,7 @@ export class KanjiView {
               ${deckOptions.map((d) => `<option value="${escapeHtml(d)}" ${d === sess.deck ? 'selected' : ''}>${escapeHtml(d)}</option>`).join('')}
             </select>
           </div>
+          ${sess.error ? `<div class="kanji-review-error" role="alert">${escapeHtml(sess.error)}</div>` : ''}
           <div class="brutalist-card__actions">
             <button type="button" class="brutalist-card__button brutalist-card__button--known" id="btn-kanji-review-known" ${sess.busy ? 'disabled' : ''}>
               Known
@@ -2373,15 +2470,73 @@ export class KanjiView {
     };
   }
 
-  unmount() {
-    this.closeKanjiReview();
-    this.onHide();
+  _bindGlobalListeners() {
+    if (this._globalListenersBound) return;
+    this._globalListenersBound = true;
     if (this._scrollListener) {
-      this._scrollListener = null;
+      const viewContainer = document.getElementById('view-container');
+      if (viewContainer) {
+        viewContainer.addEventListener('scroll', this._scrollListener, { passive: true });
+      }
+      if (typeof window !== 'undefined') {
+        window.addEventListener('scroll', this._scrollListener, { passive: true });
+      }
     }
-    if (this._keydownListener) {
-      this._keydownListener = null;
+    if (typeof window !== 'undefined') {
+      if (this._keydownListener) {
+        window.addEventListener('keydown', this._keydownListener);
+      }
+      if (this._levelListener) {
+        window.addEventListener('kiroku:learner-level-changed', this._levelListener);
+      }
+      if (this._authListener) {
+        window.addEventListener('kiroku:auth-changed', this._authListener);
+      }
+      if (this._dataChangeListener) {
+        window.addEventListener('kiroku:data-changed', this._dataChangeListener);
+      }
     }
+  }
+
+  _unbindGlobalListeners() {
+    if (!this._globalListenersBound) return;
+    this._globalListenersBound = false;
+    if (this._scrollListener) {
+      const viewContainer = document.getElementById('view-container');
+      if (viewContainer) {
+        viewContainer.removeEventListener('scroll', this._scrollListener);
+      }
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('scroll', this._scrollListener);
+      }
+    }
+    if (typeof window !== 'undefined') {
+      if (this._keydownListener) {
+        window.removeEventListener('keydown', this._keydownListener);
+      }
+      if (this._levelListener) {
+        window.removeEventListener('kiroku:learner-level-changed', this._levelListener);
+      }
+      if (this._authListener) {
+        window.removeEventListener('kiroku:auth-changed', this._authListener);
+      }
+      if (this._dataChangeListener) {
+        window.removeEventListener('kiroku:data-changed', this._dataChangeListener);
+      }
+    }
+  }
+
+  unmount() {
+    this._isMounted = false;
+    this._isVisible = false;
+    this._kanjiLoadToken += 1;
+    this._browseLoadToken += 1;
+    this._listLoadToken += 1;
+    this._reviewStartToken += 1;
+    this._isStartingReview = false;
+    this.onHide();
+    this._scrollListener = null;
+    this._keydownListener = null;
     this._levelListener = null;
     this._authListener = null;
     this._dataChangeListener = null;
@@ -2391,49 +2546,46 @@ export class KanjiView {
   }
 
   onHide() {
+    this._isVisible = false;
+    this._reviewStartToken += 1;
+    this._isStartingReview = false;
+    if (this._listRenderRafId) {
+      cancelAnimationFrame(this._listRenderRafId);
+      this._listRenderRafId = null;
+    }
+    if (this._mineCloseTimer) {
+      clearTimeout(this._mineCloseTimer);
+      this._mineCloseTimer = null;
+    }
+    if (this._popoverFocusTimer) {
+      clearTimeout(this._popoverFocusTimer);
+      this._popoverFocusTimer = null;
+    }
     this.pauseStrokes();
     this.closeKanjiReview();
-    if (this._scrollListener) {
-      const viewContainer = document.getElementById('view-container');
-      if (viewContainer) {
-        viewContainer.removeEventListener('scroll', this._scrollListener);
-      }
-      window.removeEventListener('scroll', this._scrollListener);
-    }
-    if (this._keydownListener) {
-      window.removeEventListener('keydown', this._keydownListener);
-    }
-    if (this._levelListener && typeof window !== 'undefined') {
-      window.removeEventListener('kiroku:learner-level-changed', this._levelListener);
-    }
-    if (this._authListener && typeof window !== 'undefined') {
-      window.removeEventListener('kiroku:auth-changed', this._authListener);
-    }
-    if (this._dataChangeListener && typeof window !== 'undefined') {
-      window.removeEventListener('kiroku:data-changed', this._dataChangeListener);
-    }
+    this.closeCardInspector();
+    this.closeAddPopover();
+    this._unbindGlobalListeners();
   }
 
   onShow() {
-    if (this._scrollListener) {
-      const viewContainer = document.getElementById('view-container');
-      if (viewContainer) {
-        viewContainer.addEventListener('scroll', this._scrollListener, { passive: true });
+    this._isVisible = true;
+    this._bindGlobalListeners();
+    getUniversalJlptLevel().then((univLevel) => {
+      if (!this._isMounted || !this._isVisible) return;
+      if (univLevel && (univLevel !== this.activeLevel || univLevel !== this.listLevel)) {
+        this.activeLevel = univLevel;
+        this.listLevel = univLevel;
+        this.updateLevelPillsInDom(univLevel);
+        this.updateBrowseLabels();
+        if (this.isBrowseOpen) {
+          this.loadLevelBrowse(this.activeLevel);
+        }
+        if (this.viewMode === 'list') {
+          this.loadStudyList(this.listLevel, 0);
+        }
       }
-      window.addEventListener('scroll', this._scrollListener, { passive: true });
-    }
-    if (this._keydownListener) {
-      window.addEventListener('keydown', this._keydownListener);
-    }
-    if (this._levelListener && typeof window !== 'undefined') {
-      window.addEventListener('kiroku:learner-level-changed', this._levelListener);
-    }
-    if (this._authListener && typeof window !== 'undefined') {
-      window.addEventListener('kiroku:auth-changed', this._authListener);
-    }
-    if (this._dataChangeListener && typeof window !== 'undefined') {
-      window.addEventListener('kiroku:data-changed', this._dataChangeListener);
-    }
+    }).catch(() => {});
   }
 }
 

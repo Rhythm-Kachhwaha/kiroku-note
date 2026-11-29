@@ -174,8 +174,8 @@ test('Anime Episode: Series loading, episode watch progress, and language switch
 
   // Verify deduplication
   const dupList = [
-    { series: 'Sousou no Frieren', title_english: 'Frieren' },
-    { series: 'Frieren', title_native: '葬送のフリーレン' }
+    { series: 'Sousou no Frieren', title_english: 'Frieren', episodes: [{ hash: 'f1', mined: 1 }] },
+    { series: 'Frieren', title_native: '葬送のフリーレン', episodes: [{ hash: 'f2', mined: 1 }] }
   ];
   const deduped = view.deduplicateSeriesList(dupList);
   assert.strictEqual(deduped.length, 1, 'Duplicate series with EN/JP titles must merge');

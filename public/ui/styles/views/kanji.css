@@ -520,8 +520,8 @@
   font-size: 0.8rem;
   font-weight: 600;
   cursor: pointer;
-  transition: background-color var(--duration-fast) var(--ease-out),
-              color var(--duration-fast) var(--ease-out);
+  transition: background-color var(--duration-fast) var(--spring-smooth),
+              color var(--duration-fast) var(--spring-smooth);
 }
 
 .kanji-toggle-btn:hover {
@@ -581,8 +581,8 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  transition: background-color var(--duration-fast) var(--ease-out),
-              color var(--duration-fast) var(--ease-out);
+  transition: background-color var(--duration-fast) var(--spring-smooth),
+              color var(--duration-fast) var(--spring-smooth);
 }
 
 .kanji-cover-toggle.is-active {
@@ -636,7 +636,7 @@
   line-height: 1;
   cursor: pointer;
   user-select: none;
-  transition: color var(--duration-fast) var(--ease-out),
+  transition: color var(--duration-fast) var(--spring-smooth),
               transform var(--duration-fast) var(--spring-snappy);
 }
 
@@ -698,7 +698,7 @@
 /* Blur Cover Mode */
 .kanji-cover-active .kanji-reading-blur {
   filter: blur(5px);
-  transition: filter 180ms var(--ease-out);
+  transition: filter 180ms var(--spring-smooth);
   user-select: none;
   cursor: pointer;
 }
@@ -733,7 +733,7 @@
   text-align: left;
   transition: transform var(--duration-fast) var(--spring-snappy),
               box-shadow var(--duration-fast) var(--spring-snappy),
-              background-color var(--duration-fast) var(--ease-out);
+              background-color var(--duration-fast) var(--spring-smooth);
 }
 
 .kanji-compound-chip:hover {
@@ -787,14 +787,14 @@
   background-color: transparent;
   color: var(--text-muted);
   cursor: pointer;
-  transition: border-color var(--duration-fast) var(--ease-out),
-              color var(--duration-fast) var(--ease-out),
+  transition: border-color var(--duration-fast) var(--spring-smooth),
+              color var(--duration-fast) var(--spring-smooth),
               transform var(--duration-fast) var(--spring-snappy);
 }
 
 .kanji-compound-add-btn:hover {
-  border-color: var(--accent-gold);
-  color: var(--accent-gold);
+  border-color: var(--gold-eye);
+  color: var(--gold-eye);
   transform: scale(1.1);
 }
 
@@ -807,7 +807,7 @@
   bottom: 0;
   background-color: rgba(0, 0, 0, 0.65);
   z-index: 1000;
-  transition: opacity var(--duration-fast) var(--ease-out);
+  transition: opacity var(--duration-fast) var(--spring-smooth);
 }
 
 .kanji-inspector-drawer {
@@ -856,7 +856,7 @@
   color: var(--text-muted);
   cursor: pointer;
   padding: 4px;
-  transition: color var(--duration-fast) var(--ease-out);
+  transition: color var(--duration-fast) var(--spring-smooth);
 }
 
 .kanji-inspector-close-btn:hover {
@@ -1130,6 +1130,18 @@
 
 .kanji-review-deck-select {
   max-width: 220px;
+}
+
+.kanji-review-error {
+  margin: 0.5rem 0 0;
+  padding: 0.45rem 0.7rem;
+  border: 1.5px solid var(--vermilion);
+  border-radius: var(--radius-sm);
+  background-color: rgba(217, 75, 56, 0.12);
+  color: var(--vermilion);
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-align: center;
 }
 
 
