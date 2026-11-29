@@ -34,18 +34,29 @@ export class VocabHistoryView {
     this._authListener = null;
     this._dataChangeListener = null;
     this._escapeListener = null;
+    this._searchDebounceTimer = null;
     this._lastLoadAt = 0;
+    this._loadSeq = 0;
+    this._gapsSeq = 0;
+    this._suppressDataChangeCount = 0;
   }
 
   onShow() {
     if (this._levelListener) {
+      window.removeEventListener('kiroku:learner-level-changed', this._levelListener);
       window.addEventListener('kiroku:learner-level-changed', this._levelListener);
     }
     if (this._authListener) {
+      window.removeEventListener('kiroku:auth-changed', this._authListener);
       window.addEventListener('kiroku:auth-changed', this._authListener);
     }
     if (this._dataChangeListener) {
+      window.removeEventListener('kiroku:data-changed', this._dataChangeListener);
       window.addEventListener('kiroku:data-changed', this._dataChangeListener);
+    }
+    if (this._escapeListener) {
+      window.removeEventListener('keydown', this._escapeListener);
+      window.addEventListener('keydown', this._escapeListener);
     }
     this.activeListenerCount = (this._levelListener ? 1 : 0) + (this._authListener ? 1 : 0) + (this._dataChangeListener ? 1 : 0);
     if (Date.now() - this._lastLoadAt > 30000) {
@@ -66,7 +77,17 @@ export class VocabHistoryView {
     }
     if (this._escapeListener) {
       window.removeEventListener('keydown', this._escapeListener);
-      this._escapeListener = null;
+    }
+    if (this._searchDebounceTimer) {
+      clearTimeout(this._searchDebounceTimer);
+      this._searchDebounceTimer = null;
+    }
+    const modalBulkDelete = document.getElementById('bulk-delete-modal');
+    if (modalBulkDelete && modalBulkDelete.style.display !== 'none') {
+      modalBulkDelete.style.display = 'none';
+    }
+    if (this.selectedCard) {
+      this.closeInspector();
     }
     this.activeListenerCount = 0;
   }
@@ -87,15 +108,27 @@ export class VocabHistoryView {
       this.learnerLevel = await getUniversalJlptLevel();
       this.selectedIds.clear();
       this.currentPage = 1;
+      if (this.selectedCard) {
+        this.closeInspector();
+      }
       this.updateBulkBar();
       Promise.all([this.loadData(), this.loadGapsShelf()]).catch(() => {});
     };
-    this._dataChangeListener = () => {
+    this._dataChangeListener = (e) => {
+      if (this._suppressDataChangeCount > 0) {
+        this._suppressDataChangeCount--;
+        return;
+      }
+      const ep = String(e?.detail?.endpoint || '');
+      if (ep && !ep.includes('/api/cards') && !ep.includes('/api/known-words') && !ep.includes('/api/capture')) {
+        return;
+      }
       this.loadData().catch(() => {});
     };
     window.addEventListener('kiroku:learner-level-changed', this._levelListener);
     window.addEventListener('kiroku:auth-changed', this._authListener);
     window.addEventListener('kiroku:data-changed', this._dataChangeListener);
+    this.activeListenerCount = 3;
     this._lastLoadAt = Date.now();
 
     Promise.all([
@@ -221,7 +254,7 @@ export class VocabHistoryView {
           </div>
 
                     <!-- Bulk Actions Bar -->
-          <div class="history-bulk-bar tactile-card" id="history-bulk-bar" style="display: none; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.5rem 1rem; margin-bottom: 0.75rem; border: 1px solid var(--accent-gold);">
+          <div class="history-bulk-bar tactile-card" id="history-bulk-bar" style="display: none; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.5rem 1rem; margin-bottom: 0.75rem; border: 1px solid var(--gold);">
             <div class="bulk-info" style="display: flex; align-items: center; gap: 0.5rem;">
               <span class="bulk-count font-mono font-bold text-gold" id="bulk-selected-count">0</span>
               <span class="text-sm text-secondary">cards selected</span>
@@ -319,10 +352,10 @@ export class VocabHistoryView {
 
     const searchInput = document.getElementById('history-search-input');
     if (searchInput) {
-      let debounceTimer = null;
       searchInput.addEventListener('input', (e) => {
-        clearTimeout(debounceTimer);
-        debounceTimer = setTimeout(() => {
+        if (this._searchDebounceTimer) clearTimeout(this._searchDebounceTimer);
+        this._searchDebounceTimer = setTimeout(() => {
+          this._searchDebounceTimer = null;
           this.searchQuery = e.target.value.trim();
           this.currentPage = 1;
           this.loadData();
@@ -366,7 +399,9 @@ export class VocabHistoryView {
     const btnSyncAll = document.getElementById('btn-sync-all-pending');
     if (btnSyncAll) {
       btnSyncAll.addEventListener('click', async () => {
+        if (btnSyncAll.disabled) return;
         btnSyncAll.disabled = true;
+        this._suppressDataChangeCount += 2;
         try {
           await apiClient.syncAllPendingCards();
           await this.loadData();
@@ -453,8 +488,9 @@ export class VocabHistoryView {
     const btnBulkSync = document.getElementById('btn-bulk-sync');
     if (btnBulkSync) {
       btnBulkSync.addEventListener('click', async () => {
-        if (this.selectedIds.size === 0) return;
+        if (this.selectedIds.size === 0 || btnBulkSync.disabled) return;
         btnBulkSync.disabled = true;
+        this._suppressDataChangeCount += 2;
         try {
           await apiClient.bulkSyncCards(Array.from(this.selectedIds));
           this.selectedIds.clear();
@@ -494,14 +530,19 @@ export class VocabHistoryView {
 
     if (btnConfirmBulk && modalBulkDelete) {
       btnConfirmBulk.addEventListener('click', async () => {
-        if (this.selectedIds.size === 0) {
+        if (this.selectedIds.size === 0 || btnConfirmBulk.disabled) {
           modalBulkDelete.style.display = 'none';
           return;
         }
         btnConfirmBulk.disabled = true;
         btnConfirmBulk.textContent = 'Deleting...';
+        this._suppressDataChangeCount++;
         try {
-          await apiClient.bulkDeleteCards(Array.from(this.selectedIds));
+          const idsToDelete = Array.from(this.selectedIds);
+          await apiClient.bulkDeleteCards(idsToDelete);
+          if (this.selectedCard && idsToDelete.some((id) => String(id) === String(this.selectedCard.id))) {
+            this.closeInspector();
+          }
           this.selectedIds.clear();
           if (checkAll) checkAll.checked = false;
           modalBulkDelete.style.display = 'none';
@@ -573,10 +614,13 @@ export class VocabHistoryView {
     const listEl = document.getElementById('vocab-gaps-list');
     if (!listEl) return;
 
+    const reqSeq = ++this._gapsSeq;
     try {
       const res = await apiClient.getVocabGaps(this.learnerLevel, 16);
+      if (reqSeq !== this._gapsSeq) return;
       this.renderGapsShelf(res?.gaps || []);
     } catch (err) {
+      if (reqSeq !== this._gapsSeq) return;
       console.debug('[VocabHistory] Failed to load vocab gaps shelf:', err);
       listEl.innerHTML = `<span class="text-xs text-muted">Unable to load vocabulary gaps for JLPT ${escapeHtml(this.learnerLevel)}.</span>`;
     }
@@ -647,6 +691,7 @@ export class VocabHistoryView {
         jlpt_level: gap.jlpt_level || this.learnerLevel,
         source_type: 'vocab_gap'
       };
+      this._suppressDataChangeCount++;
       if (typeof apiClient.saveAndSyncCard === 'function') {
         await apiClient.saveAndSyncCard(gapPayload);
       } else {
@@ -654,7 +699,6 @@ export class VocabHistoryView {
       }
       // Drop the mined word before refreshing so a second click cannot add another card.
       this.gaps = this.gaps.filter((entry) => String(entry.expression || '').trim() !== word);
-      this.renderGapsShelf(this.gaps);
       await this.loadData();
     } catch (err) {
       this.showError(`Mine gap failed: ${err.message}`);
@@ -665,6 +709,7 @@ export class VocabHistoryView {
   }
 
   async loadData() {
+    const reqSeq = ++this._loadSeq;
     this.isLoading = true;
     this.hideError();
 
@@ -699,6 +744,8 @@ export class VocabHistoryView {
         apiClient.getCards(params)
       ]);
 
+      if (reqSeq !== this._loadSeq) return;
+
       if (statsRes.status === 'fulfilled' && statsRes.value) {
         this.updateMetrics(statsRes.value);
       }
@@ -707,18 +754,22 @@ export class VocabHistoryView {
         const val = cardsRes.value;
         this.cards = Array.isArray(val) ? val : (val.cards || val.items || []);
         this.totalCards = val.total !== undefined ? val.total : this.cards.length;
+        this._lastLoadAt = Date.now();
         this.renderTableRows();
         this.updatePagination();
       } else if (cardsRes.status === 'rejected') {
         throw cardsRes.reason;
       }
     } catch (err) {
+      if (reqSeq !== this._loadSeq) return;
       this.showError(`Error loading cards: ${err.message || 'Unknown network error'}`);
       if (tbody) {
         tbody.innerHTML = `<tr><td colspan="7" class="text-center py-6 text-red">Failed to load cards collection. Check backend connection.</td></tr>`;
       }
     } finally {
-      this.isLoading = false;
+      if (reqSeq === this._loadSeq) {
+        this.isLoading = false;
+      }
     }
   }
 
@@ -757,8 +808,11 @@ export class VocabHistoryView {
     const tbody = document.getElementById('cards-tbody');
     if (!tbody) return;
 
+    const checkAll = document.getElementById('check-select-all');
     if (this.cards.length === 0) {
+      if (checkAll) checkAll.checked = false;
       tbody.innerHTML = `<tr><td colspan="7" class="text-center py-6 text-muted">No cards found matching your criteria.</td></tr>`;
+      this.updateBulkBar();
       return;
     }
 
@@ -798,9 +852,16 @@ export class VocabHistoryView {
         const id = e.target.dataset.id;
         if (e.target.checked && id) this.selectedIds.add(id);
         else if (id) this.selectedIds.delete(id);
+        if (checkAll) {
+          const allChecked = this.cards.length > 0 && this.cards.every((c) => this.selectedIds.has(String(c.id)));
+          checkAll.checked = allChecked;
+        }
         this.updateBulkBar();
       });
     });
+    if (checkAll) {
+      checkAll.checked = this.cards.length > 0 && this.cards.every((c) => this.selectedIds.has(String(c.id)));
+    }
     this.updateBulkBar();
   }
 
@@ -911,8 +972,10 @@ export class VocabHistoryView {
     const btnSave = document.getElementById('btn-drawer-save-card');
     if (btnSave) {
       btnSave.addEventListener('click', async () => {
+        if (btnSave.disabled) return;
         btnSave.disabled = true;
         btnSave.textContent = 'Saving...';
+        this._suppressDataChangeCount++;
         try {
           const newTags = document.getElementById('drawer-tags-input')?.value?.trim() || '';
           const newNotes = document.getElementById('drawer-notes-input')?.value?.trim() || '';
@@ -942,7 +1005,9 @@ export class VocabHistoryView {
     const btnSync = document.getElementById('btn-drawer-sync');
     if (btnSync) {
       btnSync.addEventListener('click', async () => {
+        if (btnSync.disabled) return;
         btnSync.disabled = true;
+        this._suppressDataChangeCount += 2;
         try {
           await apiClient.syncCard(card.id);
           this.closeInspector();
@@ -959,6 +1024,7 @@ export class VocabHistoryView {
     const btnDelete = document.getElementById('btn-drawer-delete');
     if (btnDelete) {
       btnDelete.addEventListener('click', async () => {
+        if (btnDelete.disabled) return;
         if (btnDelete.dataset.confirming !== 'true') {
           btnDelete.dataset.confirming = 'true';
           btnDelete.textContent = 'Confirm Delete?';
@@ -975,9 +1041,12 @@ export class VocabHistoryView {
 
         btnDelete.disabled = true;
         btnDelete.textContent = 'Deleting...';
+        this._suppressDataChangeCount++;
         try {
           await apiClient.deleteCard(card.id);
+          this.selectedIds.delete(String(card.id));
           this.closeInspector();
+          this.updateBulkBar();
           await this.loadData();
         } catch (err) {
           this.showError(`Delete failed: ${err.message}`);
@@ -1015,22 +1084,15 @@ export class VocabHistoryView {
   }
 
   unmount() {
+    this.onHide();
+    this.closeInspector();
     if (this._escapeListener) {
       window.removeEventListener('keydown', this._escapeListener);
       this._escapeListener = null;
     }
-    if (this._levelListener) {
-      window.removeEventListener('kiroku:learner-level-changed', this._levelListener);
-      this._levelListener = null;
-    }
-    if (this._authListener) {
-      window.removeEventListener('kiroku:auth-changed', this._authListener);
-      this._authListener = null;
-    }
-    if (this._dataChangeListener) {
-      window.removeEventListener('kiroku:data-changed', this._dataChangeListener);
-      this._dataChangeListener = null;
-    }
+    this._levelListener = null;
+    this._authListener = null;
+    this._dataChangeListener = null;
     if (this.container) {
       this.container.innerHTML = '';
     }

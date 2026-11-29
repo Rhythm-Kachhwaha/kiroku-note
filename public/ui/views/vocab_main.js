@@ -45,12 +45,19 @@ export class VocabMainView {
     this.quickAddOpen = true;
     this._levelListener = null;
     this._authListener = null;
+    this._deckListener = null;
     this._dataChangedListener = null;
     this._outsideClickListener = null;
     this._lastRefreshAt = 0;
+    this._isUnmounted = false;
+    this._idleMountHandle = null;
+    this._metadataSeq = 0;
+    this._searchSeq = 0;
+    this._annotateSeq = 0;
   }
 
   async mount(container) {
+    this._isUnmounted = false;
     this.container = container;
     this.learnerLevel = await getUniversalJlptLevel();
     this.restoreDecksFromCache();
@@ -72,6 +79,12 @@ export class VocabMainView {
       }
     };
     this._authListener = async (e) => {
+      this.knownWordsSet.clear();
+      this.savedWordsSet.clear();
+      this._searchCache?.clear();
+      this.currentTerm = null;
+      this.clearDraft();
+      this.clearAnnotatedState();
       this.learnerLevel = await getUniversalJlptLevel();
       this.updateFocusLevelDisplay();
       this.loadInitialMetadata().catch((err) => {
@@ -94,7 +107,7 @@ export class VocabMainView {
     };
     this._dataChangedListener = (e) => {
       const ep = String(e?.detail?.endpoint || '');
-      if (ep.includes('/api/cards') || ep.includes('/api/known-words') || ep.includes('/api/capture')) {
+      if (!ep || ep.includes('/api/cards') || ep.includes('/api/known-words') || ep.includes('/api/capture')) {
         this._lastRefreshAt = 0;
         this.loadInitialMetadata().catch((err) => {
           console.debug('[VocabMain] data-changed refresh error:', err);
@@ -102,6 +115,7 @@ export class VocabMainView {
       }
     };
     if (typeof window !== 'undefined') {
+      window.addEventListener('kiroku:learner-level-changed', this._levelListener);
       window.addEventListener('kiroku:auth-changed', this._authListener);
       window.addEventListener('kiroku:anki-deck-changed', this._deckListener);
       window.addEventListener('kiroku:data-changed', this._dataChangedListener);
@@ -109,17 +123,23 @@ export class VocabMainView {
     this._lastRefreshAt = Date.now();
 
     // Pre-mount inventory during idle time so segment switching is instantaneous
-    const idleFn = typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function'
+    const hasIdle = typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function';
+    const scheduleIdle = hasIdle
       ? (cb) => window.requestIdleCallback(cb, { timeout: 2000 })
       : (cb) => setTimeout(cb, 250);
-    idleFn(() => {
-      const invMount = document.getElementById('vocab-inventory-mount');
-      if (invMount && !invMount.hasChildNodes()) {
-        this.inventoryComponent.mount(invMount).catch((err) => {
-          console.debug('[VocabMain] Background inventory mount error:', err);
-        });
-      }
-    });
+    this._idleMountHandle = {
+      isIdle: hasIdle,
+      id: scheduleIdle(() => {
+        this._idleMountHandle = null;
+        if (this._isUnmounted) return;
+        const invMount = document.getElementById('vocab-inventory-mount');
+        if (invMount && !invMount.hasChildNodes()) {
+          this.inventoryComponent.mount(invMount).catch((err) => {
+            console.debug('[VocabMain] Background inventory mount error:', err);
+          });
+        }
+      })
+    };
   }
 
   restoreDecksFromCache() {
@@ -139,13 +159,26 @@ export class VocabMainView {
   }
 
   onShow() {
-    if (this._levelListener) {
-      window.addEventListener('kiroku:learner-level-changed', this._levelListener);
+    if (typeof window !== 'undefined') {
+      if (this._levelListener) {
+        window.removeEventListener('kiroku:learner-level-changed', this._levelListener);
+        window.addEventListener('kiroku:learner-level-changed', this._levelListener);
+      }
+      if (this._authListener) {
+        window.removeEventListener('kiroku:auth-changed', this._authListener);
+        window.addEventListener('kiroku:auth-changed', this._authListener);
+      }
+      if (this._deckListener) {
+        window.removeEventListener('kiroku:anki-deck-changed', this._deckListener);
+        window.addEventListener('kiroku:anki-deck-changed', this._deckListener);
+      }
+      if (this._dataChangedListener) {
+        window.removeEventListener('kiroku:data-changed', this._dataChangedListener);
+        window.addEventListener('kiroku:data-changed', this._dataChangedListener);
+      }
     }
-    if (this._authListener) {
-      window.addEventListener('kiroku:auth-changed', this._authListener);
-    }
-    if (this._outsideClickListener) {
+    if (this._outsideClickListener && typeof document !== 'undefined') {
+      document.removeEventListener('click', this._outsideClickListener);
       document.addEventListener('click', this._outsideClickListener);
     }
     if (Date.now() - this._lastRefreshAt > 30000) {
@@ -157,22 +190,34 @@ export class VocabMainView {
     if (this.inventoryComponent?.onShow) {
       this.inventoryComponent.onShow();
     }
-    this.activeListenerCount = (this._levelListener ? 1 : 0) + (this._authListener ? 1 : 0) + (this._outsideClickListener ? 1 : 0);
+    this.activeListenerCount = (this._levelListener ? 1 : 0) + (this._authListener ? 1 : 0) + (this._deckListener ? 1 : 0) + (this._dataChangedListener ? 1 : 0) + (this._outsideClickListener ? 1 : 0);
   }
 
   onHide() {
-    if (this._levelListener) {
-      window.removeEventListener('kiroku:learner-level-changed', this._levelListener);
+    if (typeof window !== 'undefined') {
+      if (this._levelListener) {
+        window.removeEventListener('kiroku:learner-level-changed', this._levelListener);
+      }
+      if (this._authListener) {
+        window.removeEventListener('kiroku:auth-changed', this._authListener);
+      }
+      if (this._deckListener) {
+        window.removeEventListener('kiroku:anki-deck-changed', this._deckListener);
+      }
+      if (this._dataChangedListener) {
+        window.removeEventListener('kiroku:data-changed', this._dataChangedListener);
+      }
     }
-    if (this._authListener) {
-      window.removeEventListener('kiroku:auth-changed', this._authListener);
-    }
-    if (this._outsideClickListener) {
+    if (this._outsideClickListener && typeof document !== 'undefined') {
       document.removeEventListener('click', this._outsideClickListener);
     }
     if (this.searchDebounceTimer) {
       clearTimeout(this.searchDebounceTimer);
       this.searchDebounceTimer = null;
+    }
+    if (this._searchAbortController) {
+      try { this._searchAbortController.abort(); } catch (_) {}
+      this._searchAbortController = null;
     }
     if (this.inventoryComponent?.onHide) {
       this.inventoryComponent.onHide();
@@ -704,9 +749,11 @@ export class VocabMainView {
   }
 
   async loadInitialMetadata() {
+    const metaSeq = ++this._metadataSeq;
     const loadDecksPromise = (async () => {
       try {
         const decksValue = await apiClient.getAnkiDecks();
+        if (metaSeq !== this._metadataSeq || this._isUnmounted) return;
         const fetchedDecks = Array.isArray(decksValue) ? decksValue : (decksValue?.decks || []);
         const isConnected = Boolean(decksValue?.connected);
 
@@ -721,6 +768,7 @@ export class VocabMainView {
         }
 
         const preferredDeck = await getUniversalAnkiDeck();
+        if (metaSeq !== this._metadataSeq || this._isUnmounted) return;
         const baseDecks = isConnected
           ? Array.from(new Set(fetchedDecks))
           : Array.from(new Set([...cachedDecks, ...fetchedDecks, ...(preferredDeck ? [preferredDeck] : [])]));
@@ -765,6 +813,7 @@ export class VocabMainView {
     const loadKnownPromise = (async () => {
       try {
         const knownValue = await apiClient.getKnownWords();
+        if (metaSeq !== this._metadataSeq || this._isUnmounted) return;
         if (knownValue) {
           const mined = knownValue.mined_words || [];
           const words = [
@@ -781,6 +830,9 @@ export class VocabMainView {
     })();
 
     await Promise.allSettled([loadKnownPromise, loadDecksPromise]);
+    if (metaSeq === this._metadataSeq) {
+      this._lastRefreshAt = Date.now();
+    }
   }
 
   setupWanakana() {
@@ -967,11 +1019,13 @@ export class VocabMainView {
     const btnKnown = document.getElementById('btn-toggle-known');
     if (btnKnown) {
       btnKnown.addEventListener('click', async () => {
+        if (btnKnown.disabled) return;
         const word = this.currentTerm?.expression ||
           document.getElementById('input-expression')?.value?.trim() ||
           document.getElementById('hero-expression')?.textContent?.trim();
         if (!word) return;
 
+        btnKnown.disabled = true;
         const isCurrentlyKnown = this.knownWordsSet.has(word);
         try {
           if (isCurrentlyKnown) {
@@ -982,8 +1036,13 @@ export class VocabMainView {
             this.knownWordsSet.add(word);
           }
           this.updateKnownBadge(word);
+          if (this.cachedAnnotatedState?.tokens?.length) {
+            this.renderAnnotatedTokens(this.cachedAnnotatedState.tokens);
+          }
         } catch (err) {
           this.showError(`Failed to update known status: ${err.message}`);
+        } finally {
+          btnKnown.disabled = false;
         }
       });
     }
@@ -1030,17 +1089,18 @@ export class VocabMainView {
         invMount.style.display = 'block';
         if (!invMount.hasChildNodes()) {
           await this.inventoryComponent.mount(invMount);
-        } else {
-          if (this.inventoryComponent.activeSubView === 'shelves') {
+        } else if (this.inventoryComponent.activeSubView === 'shelves') {
+          const isStale = !this.inventoryComponent._lastShelvesLoadAt || (Date.now() - this.inventoryComponent._lastShelvesLoadAt > 30000);
+          if (isStale) {
             this.inventoryComponent.loadShelvesData().catch((err) => {
               console.debug('[VocabMain] Shelves refresh error:', err);
             });
-            this.inventoryComponent.fetchMetricsOnly();
-          } else {
-            this.inventoryComponent.loadData().catch((err) => {
-              console.debug('[VocabMain] Inventory refresh error:', err);
-            });
           }
+          this.inventoryComponent.fetchMetricsOnly();
+        } else {
+          this.inventoryComponent.loadData().catch((err) => {
+            console.debug('[VocabMain] Inventory refresh error:', err);
+          });
         }
       }
     } else {
@@ -1079,9 +1139,11 @@ export class VocabMainView {
 
     if (btn) btn.disabled = true;
     this.hideError();
+    const annotateSeq = ++this._annotateSeq;
 
     try {
       const res = await apiClient.annotateText(text, this.learnerLevel);
+      if (annotateSeq !== this._annotateSeq || this._isUnmounted) return;
       const cue = res?.cues?.[0];
       const tokens = cue?.tokens || [];
 
@@ -1102,9 +1164,10 @@ export class VocabMainView {
 
       this.renderAnnotatedTokens(tokens);
     } catch (err) {
+      if (annotateSeq !== this._annotateSeq) return;
       this.showError(`Failed to annotate text: ${err.message}`);
     } finally {
-      if (btn) btn.disabled = false;
+      if (btn && annotateSeq === this._annotateSeq) btn.disabled = false;
     }
   }
 
@@ -1251,12 +1314,18 @@ export class VocabMainView {
     if (!word) return;
     const input = document.getElementById('vocab-search-input');
     if (input) input.value = word;
+    if (this._searchAbortController) {
+      try { this._searchAbortController.abort(); } catch (_) {}
+      this._searchAbortController = null;
+    }
+    const reqSeq = (this._searchSeq = (this._searchSeq || 0) + 1);
     this.isLoading = true;
     this.hideError();
 
     try {
       // Kiroku's local dictionary path; no Yomitan API fallback.
       const captureRes = await apiClient.captureText(word);
+      if (reqSeq !== this._searchSeq || this._isUnmounted) return;
 
       if (captureRes && (captureRes.expression || captureRes.reading)) {
         this.displayTerm(captureRes);
@@ -1264,9 +1333,12 @@ export class VocabMainView {
         this.showError('No definition found for this expression.');
       }
     } catch (err) {
+      if (reqSeq !== this._searchSeq) return;
       this.showError(`Search failed: ${err.message || 'Dictionary lookup error'}`);
     } finally {
-      this.isLoading = false;
+      if (reqSeq === this._searchSeq) {
+        this.isLoading = false;
+      }
     }
   }
 
@@ -1478,7 +1550,8 @@ export class VocabMainView {
             : await apiClient.saveCard(payload);
           this.knownWordsSet.add(rawExpr);
           if (!this.savedWordsSet) this.savedWordsSet = new Set();
-          this.savedWordsSet.add(rawExpr);
+          this.savedWordsSet.add(rawExpr.normalize('NFKC').trim());
+          this._syncSavedIndicators();
           const isDup = Boolean(res?.is_duplicate || res?.status === 'already_saved');
           btn.textContent = isDup ? 'Already Saved' : (res?.sync_status === 'synced' ? 'Sent to Anki' : 'Saved');
         } catch (err) {
@@ -1510,12 +1583,14 @@ export class VocabMainView {
   selectCandidate(item) {
     this.hideCandidateDropdown();
     if (!item) return;
+    const reqSeq = (this._searchSeq = (this._searchSeq || 0) + 1);
     this.displayTerm(item);
 
     // Enrich with full definitions, example sentences and translations via edge-cached GET
     const expr = item.expression || item.word || item.term;
     if (expr && !item.example_sentence) {
       apiClient.lookupDictionary(expr).then(full => {
+        if (reqSeq !== this._searchSeq || this._isUnmounted || this.currentTerm !== item) return;
         if (full && (full.example_sentence || (full.entries && full.entries.length > 0) || full.meaning)) {
           this.displayTerm({ ...item, ...full });
         }
@@ -1678,6 +1753,7 @@ export class VocabMainView {
           if (!knownEntries[c]) {
             try {
               const details = await apiClient.request(`/api/kanji/details/${encodeURIComponent(c)}`, { method: 'GET' });
+              if (this.currentTerm !== term || this._isUnmounted) return;
               if (details && details.character === c) {
                 const cardEl = kanjiGrid.querySelector(`.kanji-breakdown-card[data-char="${c}"]`);
                 if (cardEl) {
@@ -1806,19 +1882,23 @@ export class VocabMainView {
   }
 
   unmount() {
+    this._isUnmounted = true;
+    if (this._idleMountHandle) {
+      if (this._idleMountHandle.isIdle && typeof window !== 'undefined' && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(this._idleMountHandle.id);
+      } else {
+        clearTimeout(this._idleMountHandle.id);
+      }
+      this._idleMountHandle = null;
+    }
     this.saveDraft();
     this.onHide();
     this.inventoryComponent?.unmount?.();
     this._levelListener = null;
     this._authListener = null;
-    if (this._dataChangedListener && typeof window !== 'undefined') {
-      window.removeEventListener('kiroku:data-changed', this._dataChangedListener);
-    }
+    this._deckListener = null;
     this._dataChangedListener = null;
     this._outsideClickListener = null;
-    if (this.searchDebounceTimer) {
-      clearTimeout(this.searchDebounceTimer);
-    }
     if (this.container) {
       this.container.innerHTML = '';
     }

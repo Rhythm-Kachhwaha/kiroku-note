@@ -81,6 +81,11 @@ export class VocabInventoryComponent {
     this._levelListener = null;
     this._authListener = null;
     this._dataChangeListener = null;
+    this._loadSeq = 0;
+    this._shelvesSeq = 0;
+    this._transitiveSeq = 0;
+    this._lastShelvesLoadAt = 0;
+    this._suppressDataChangeCount = 0;
 
     this.restoreSubViewPreference();
     this.restoreOpenedShelvesPreference();
@@ -182,27 +187,41 @@ export class VocabInventoryComponent {
   }
 
   onShow() {
-    if (this._levelListener && typeof window !== 'undefined') {
-      window.addEventListener('kiroku:learner-level-changed', this._levelListener);
-    }
-    if (this._authListener && typeof window !== 'undefined') {
-      window.addEventListener('kiroku:auth-changed', this._authListener);
-    }
-    if (this._dataChangeListener && typeof window !== 'undefined') {
-      window.addEventListener('kiroku:data-changed', this._dataChangeListener);
+    if (typeof window !== 'undefined') {
+      if (this._levelListener) {
+        window.removeEventListener('kiroku:learner-level-changed', this._levelListener);
+        window.addEventListener('kiroku:learner-level-changed', this._levelListener);
+      }
+      if (this._authListener) {
+        window.removeEventListener('kiroku:auth-changed', this._authListener);
+        window.addEventListener('kiroku:auth-changed', this._authListener);
+      }
+      if (this._dataChangeListener) {
+        window.removeEventListener('kiroku:data-changed', this._dataChangeListener);
+        window.addEventListener('kiroku:data-changed', this._dataChangeListener);
+      }
     }
   }
 
   onHide() {
-    if (this._levelListener && typeof window !== 'undefined') {
-      window.removeEventListener('kiroku:learner-level-changed', this._levelListener);
+    if (typeof window !== 'undefined') {
+      if (this._levelListener) {
+        window.removeEventListener('kiroku:learner-level-changed', this._levelListener);
+      }
+      if (this._authListener) {
+        window.removeEventListener('kiroku:auth-changed', this._authListener);
+      }
+      if (this._dataChangeListener) {
+        window.removeEventListener('kiroku:data-changed', this._dataChangeListener);
+      }
     }
-    if (this._authListener && typeof window !== 'undefined') {
-      window.removeEventListener('kiroku:auth-changed', this._authListener);
+    if (this._searchTimer) {
+      clearTimeout(this._searchTimer);
+      this._searchTimer = null;
     }
-    if (this._dataChangeListener && typeof window !== 'undefined') {
-      window.removeEventListener('kiroku:data-changed', this._dataChangeListener);
-    }
+    this.closeInlineStateMenu();
+    this.closeShelfReview();
+    this.closeDrawer();
   }
 
   async mount(container) {
@@ -224,6 +243,17 @@ export class VocabInventoryComponent {
     this._authListener = async () => {
       this.learnerLevel = await getUniversalJlptLevel();
       this.selectedExpressions.clear();
+      this._cachedAdverbs = null;
+      this._cachedOnomatopoeia = null;
+      this._cachedAdjectives = null;
+      this._cachedVerbs = null;
+      this._cachedLoanwords = null;
+      this.transitivePairs = [];
+      this.keigoItems = [];
+      this.gapBreakdown = null;
+      this.items = [];
+      this._lastShelvesLoadAt = 0;
+      this.closeDrawer();
       this.updateBulkBar();
       if (this.activeSubView === 'shelves') {
         await this.loadShelvesData();
@@ -232,7 +262,16 @@ export class VocabInventoryComponent {
         await this.loadData();
       }
     };
-    this._dataChangeListener = () => {
+    this._dataChangeListener = (e) => {
+      if (this._suppressDataChangeCount > 0) {
+        this._suppressDataChangeCount--;
+        return;
+      }
+      const ep = String(e?.detail?.endpoint || '');
+      if (ep && !ep.includes('/api/cards') && !ep.includes('/api/known-words') && !ep.includes('/api/vocab') && !ep.includes('/api/capture')) {
+        return;
+      }
+      this._lastShelvesLoadAt = 0;
       if (this.activeSubView === 'shelves') {
         this.loadShelvesData().catch(() => {});
         this.fetchMetricsOnly();
@@ -1148,6 +1187,7 @@ export class VocabInventoryComponent {
   }
 
   async loadData() {
+    const reqSeq = ++this._loadSeq;
     this.isLoading = true;
     const tbody = document.getElementById('inv-table-body');
     const errBanner = document.getElementById('inv-error-banner');
@@ -1168,6 +1208,7 @@ export class VocabInventoryComponent {
       if (this.filterSource !== 'all') params.source = this.filterSource;
 
       const res = await apiClient.getVocabInventory(params);
+      if (reqSeq !== this._loadSeq) return;
       if (res) {
         this.items = Array.isArray(res.items) ? res.items : [];
         this.totalItems = typeof res.total === 'number' ? res.total : this.items.length;
@@ -1177,12 +1218,15 @@ export class VocabInventoryComponent {
         this.updatePagination();
       }
     } catch (err) {
+      if (reqSeq !== this._loadSeq) return;
       this.showError(`Error loading vocabulary inventory: ${err.message || 'Unknown network error'}`);
       if (tbody) {
         tbody.innerHTML = `<tr><td colspan="8" class="text-center py-6 text-red">Failed to load vocabulary inventory. Check backend connection.</td></tr>`;
       }
     } finally {
-      this.isLoading = false;
+      if (reqSeq === this._loadSeq) {
+        this.isLoading = false;
+      }
     }
   }
 
@@ -1389,6 +1433,7 @@ export class VocabInventoryComponent {
   }
 
   async handleSingleStateChange(expression, newState) {
+    this._suppressDataChangeCount++;
     try {
       await apiClient.bulkSetWordStates([expression], newState);
       const item = this.items.find((x) => x.expression === expression);
@@ -1477,7 +1522,6 @@ export class VocabInventoryComponent {
         window.dispatchEvent(new CustomEvent('kiroku:word-state-changed', {
           detail: { expression, state: newState }
         }));
-        window.dispatchEvent(new CustomEvent('kiroku:data-changed'));
       }
     } catch (err) {
       this.showError(`Failed to update state for ${expression}: ${err.message}`);
@@ -1487,6 +1531,7 @@ export class VocabInventoryComponent {
   async handleBulkState(state) {
     if (this.selectedExpressions.size === 0) return;
     const expressions = Array.from(this.selectedExpressions);
+    this._suppressDataChangeCount++;
     try {
       await apiClient.bulkSetWordStates(expressions, state);
       this.selectedExpressions.clear();
@@ -1496,7 +1541,6 @@ export class VocabInventoryComponent {
         window.dispatchEvent(new CustomEvent('kiroku:word-state-changed', {
           detail: { expressions, state }
         }));
-        window.dispatchEvent(new CustomEvent('kiroku:data-changed'));
       }
     } catch (err) {
       this.showError(`Failed bulk update: ${err.message}`);
@@ -1776,6 +1820,7 @@ export class VocabInventoryComponent {
             source_type: 'vocab_inventory',
             deck_name: targetDeck
           };
+          this._suppressDataChangeCount++;
           if (typeof apiClient.saveAndSyncCard === 'function') {
             await apiClient.saveAndSyncCard(payload);
           } else {
@@ -1825,12 +1870,14 @@ export class VocabInventoryComponent {
     // Progressive / streaming shelf loader:
     // Render fast in-memory and lightweight hubs immediately as they resolve,
     // so user does not wait for all 6 network queries before seeing content.
+    const shelvesSeq = ++this._shelvesSeq;
     try {
       // 1. Fast hubs: Transitive Pairs, Keigo Hub, Gap Breakdown
       const pTransitive = apiClient.getTransitivePairs({
         level: this.transitiveLevelFilter !== 'all' ? this.transitiveLevelFilter : undefined,
         mastery: this.transitiveMasteryFilter !== 'all' ? this.transitiveMasteryFilter : undefined,
       }).then((res) => {
+        if (shelvesSeq !== this._shelvesSeq) return;
         if (res) {
           this.transitivePairs = res.pairs || [];
           this.transitiveSummary = res.summary || null;
@@ -1839,6 +1886,7 @@ export class VocabInventoryComponent {
       }).catch((err) => console.debug('[VocabInventory] load transitive error:', err));
 
       const pKeigo = apiClient.getKeigo().then((res) => {
+        if (shelvesSeq !== this._shelvesSeq) return;
         if (res) {
           this.keigoItems = res.items || [];
           this.keigoSummary = res.summary || null;
@@ -1847,6 +1895,7 @@ export class VocabInventoryComponent {
       }).catch((err) => console.debug('[VocabInventory] load keigo error:', err));
 
       const pGaps = apiClient.getGapBreakdown(this.learnerLevel, 150).then((res) => {
+        if (shelvesSeq !== this._shelvesSeq) return;
         if (res) {
           this.gapBreakdown = res;
           this.renderGapsShelf();
@@ -1930,47 +1979,60 @@ export class VocabInventoryComponent {
       };
 
       const pAdverbs = fetchShelfCategory('adverb').then((advItems) => {
+        if (shelvesSeq !== this._shelvesSeq) return;
         this._cachedAdverbs = advItems;
         this.renderAdverbsShelf(advItems);
       }).catch((err) => {
+        if (shelvesSeq !== this._shelvesSeq) return;
         console.debug('[VocabInventory] load adverbs error:', err);
         if (!this._cachedAdverbs) this.renderAdverbsShelf([]);
       });
 
       const pOnom = fetchShelfCategory('onomatopoeia').then((onomItems) => {
+        if (shelvesSeq !== this._shelvesSeq) return;
         this._cachedOnomatopoeia = onomItems;
         this.renderOnomatopoeiaShelf(onomItems);
       }).catch((err) => {
+        if (shelvesSeq !== this._shelvesSeq) return;
         console.debug('[VocabInventory] load onomatopoeia error:', err);
         if (!this._cachedOnomatopoeia) this.renderOnomatopoeiaShelf([]);
       });
 
       const pAdj = fetchShelfCategory('adjective').then((adjItems) => {
+        if (shelvesSeq !== this._shelvesSeq) return;
         this._cachedAdjectives = adjItems;
         this.renderAdjectivesShelf(adjItems);
       }).catch((err) => {
+        if (shelvesSeq !== this._shelvesSeq) return;
         console.debug('[VocabInventory] load adjectives error:', err);
         if (!this._cachedAdjectives) this.renderAdjectivesShelf([]);
       });
 
       const pVerbs = fetchShelfCategory('verb').then((verbItems) => {
+        if (shelvesSeq !== this._shelvesSeq) return;
         this._cachedVerbs = verbItems;
         this.renderVerbsShelf(verbItems);
       }).catch((err) => {
+        if (shelvesSeq !== this._shelvesSeq) return;
         console.debug('[VocabInventory] load verbs error:', err);
         if (!this._cachedVerbs) this.renderVerbsShelf([]);
       });
 
       const pLoanwords = fetchShelfCategory('katakana_loanword').then((loanItems) => {
+        if (shelvesSeq !== this._shelvesSeq) return;
         this._cachedLoanwords = loanItems;
         this.renderLoanwordsShelf(loanItems);
       }).catch((err) => {
+        if (shelvesSeq !== this._shelvesSeq) return;
         console.debug('[VocabInventory] load loanwords error:', err);
         if (!this._cachedLoanwords) this.renderLoanwordsShelf([]);
       });
 
       // Wait for all in background without blocking incremental UI rendering
       await Promise.allSettled([pTransitive, pKeigo, pGaps, pAdverbs, pOnom, pAdj, pVerbs, pLoanwords]);
+      if (shelvesSeq === this._shelvesSeq) {
+        this._lastShelvesLoadAt = Date.now();
+      }
     } catch (err) {
       console.debug('[VocabInventory] loadShelvesData error:', err);
     }
@@ -2032,11 +2094,13 @@ export class VocabInventoryComponent {
   }
 
   async refreshTransitivePairs() {
+    const seq = ++this._transitiveSeq;
     try {
       const res = await apiClient.getTransitivePairs({
         level: this.transitiveLevelFilter !== 'all' ? this.transitiveLevelFilter : undefined,
         mastery: this.transitiveMasteryFilter !== 'all' ? this.transitiveMasteryFilter : undefined,
       });
+      if (seq !== this._transitiveSeq) return;
       if (res) {
         this.transitivePairs = res.pairs || [];
         this.transitiveSummary = res.summary || null;
@@ -2832,6 +2896,7 @@ export class VocabInventoryComponent {
         source_type: 'vocab_gap',
         deck_name: targetDeck,
       };
+      this._suppressDataChangeCount++;
       const saveRes = typeof apiClient.saveAndSyncCard === 'function'
         ? await apiClient.saveAndSyncCard(gapPayload)
         : await apiClient.saveCard(gapPayload);
@@ -2840,8 +2905,11 @@ export class VocabInventoryComponent {
         const isDup = Boolean(saveRes?.is_duplicate || saveRes?.status === 'already_saved');
         btnEl.innerHTML = `<span>${isDup ? 'Already Saved' : 'Mined'}</span>`;
       }
-      // Also register into local state
-      await this.loadData();
+      if (this.activeSubView === 'table') {
+        await this.loadData();
+      } else {
+        this.fetchMetricsOnly();
+      }
     } catch (err) {
       this.miningGaps.delete(expression);
       if (btnEl) {
@@ -3175,24 +3243,10 @@ export class VocabInventoryComponent {
   }
 
   unmount() {
-    this.closeShelfReview();
-    this.closeInlineStateMenu();
-    if (this._levelListener && typeof window !== 'undefined') {
-      window.removeEventListener('kiroku:learner-level-changed', this._levelListener);
-      this._levelListener = null;
-    }
-    if (this._authListener && typeof window !== 'undefined') {
-      window.removeEventListener('kiroku:auth-changed', this._authListener);
-      this._authListener = null;
-    }
-    if (this._dataChangeListener && typeof window !== 'undefined') {
-      window.removeEventListener('kiroku:data-changed', this._dataChangeListener);
-      this._dataChangeListener = null;
-    }
-    if (this._searchTimer) {
-      clearTimeout(this._searchTimer);
-      this._searchTimer = null;
-    }
+    this.onHide();
+    this._levelListener = null;
+    this._authListener = null;
+    this._dataChangeListener = null;
     if (this.container) {
       this.container.innerHTML = '';
       this.container = null;

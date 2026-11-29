@@ -47,6 +47,19 @@ export class VocabWatchView {
     this._activeCueListener = null;
     this._keydownListener = null;
     this._outsideClickListener = null;
+    this._grammarSeq = 0;
+    this._noticeTimer = null;
+  }
+
+  _setAnnotationCache(key, value) {
+    if (!key) return;
+    if (this.annotationsCache.has(key)) {
+      this.annotationsCache.delete(key);
+    } else if (this.annotationsCache.size >= 500) {
+      const oldestKey = this.annotationsCache.keys().next().value;
+      if (oldestKey !== undefined) this.annotationsCache.delete(oldestKey);
+    }
+    this.annotationsCache.set(key, value);
   }
 
   ensureStyles() {
@@ -335,6 +348,12 @@ export class VocabWatchView {
   setupEvents() {
     if (!this.linkStore) return;
 
+    if (this._statusListener) this.linkStore.off('status', this._statusListener);
+    if (this._sessionListener) this.linkStore.off('session', this._sessionListener);
+    if (this._stateListener) this.linkStore.off('video:state', this._stateListener);
+    if (this._cueListener) this.linkStore.off('cues', this._cueListener);
+    if (this._activeCueListener) this.linkStore.off('cue:active', this._activeCueListener);
+
     this._statusListener = (newStatus) => {
       this.syncFromStore();
     };
@@ -365,12 +384,18 @@ export class VocabWatchView {
     this.linkStore.on('cue:active', this._activeCueListener);
 
     // Keyboard handlers
+    if (this._keydownListener && typeof window !== 'undefined') {
+      window.removeEventListener('keydown', this._keydownListener);
+    }
     this._keydownListener = (e) => this.handleKeyDown(e);
     if (typeof window !== 'undefined') {
       window.addEventListener('keydown', this._keydownListener);
     }
 
     // Outside click for dictionary popover
+    if (this._outsideClickListener && typeof document !== 'undefined') {
+      document.removeEventListener('click', this._outsideClickListener);
+    }
     this._outsideClickListener = (e) => {
       if (this.popoverEl && !this.popoverEl.contains(e.target) && !e.target.closest('.watch-token-chip')) {
         this.closePopover();
@@ -605,7 +630,7 @@ export class VocabWatchView {
       });
       const annotated = res?.cues?.[0]?.tokens;
       if (annotated) {
-        this.annotationsCache.set(cue.text, annotated);
+        this._setAnnotationCache(cue.text, annotated);
         if (this.activeCue?.text === cue.text) {
           const tokensStage = document.getElementById('watch-active-tokens');
           if (tokensStage) {
@@ -639,7 +664,7 @@ export class VocabWatchView {
       if (res?.cues && Array.isArray(res.cues)) {
         res.cues.forEach(ac => {
           if (ac.text && ac.tokens) {
-            this.annotationsCache.set(ac.text, ac.tokens);
+            this._setAnnotationCache(ac.text, ac.tokens);
           }
         });
       }
@@ -652,11 +677,13 @@ export class VocabWatchView {
 
   async fetchGrammar(sentence) {
     if (!sentence || !this.apiClient) return;
+    const seq = ++this._grammarSeq;
     try {
       const res = await this.apiClient.request('/api/grammar/analyze', {
         method: 'POST',
         body: { sentence, learner_level: this.learnerLevel }
       });
+      if (seq !== this._grammarSeq || (this.activeCue?.text && this.activeCue.text !== sentence)) return;
       this.grammarData = res;
       if (typeof document !== 'undefined') {
         const countEl = document.querySelector('#watch-grammar-header span:first-child');
@@ -764,6 +791,8 @@ export class VocabWatchView {
       glossText = 'Lookup failed.';
     }
 
+    if (this.popoverEl !== popover) return;
+
     const glossContainer = popover.querySelector('#popover-gloss-content');
     if (glossContainer) glossContainer.textContent = glossText;
 
@@ -836,7 +865,6 @@ export class VocabWatchView {
       if (triggerBtn) {
         triggerBtn.disabled = false;
         triggerBtn.textContent = 'Retry Mine';
-        triggerBtn.onclick = () => this.mineTerm(surface, reading, meaning, triggerBtn);
       }
       this.showInlineNotice(res.error || 'Failed to create card', 'error');
       return res;
@@ -870,7 +898,6 @@ export class VocabWatchView {
       if (triggerBtn) {
         triggerBtn.disabled = false;
         triggerBtn.textContent = 'Retry line';
-        triggerBtn.onclick = () => this.mineCurrentLine(triggerBtn);
       }
       this.showInlineNotice(res.error || 'Failed to mine line', 'error');
       return res;
@@ -891,10 +918,12 @@ export class VocabWatchView {
       }
     }
     if (typeof document !== 'undefined') {
-      const chips = document.querySelectorAll(`.watch-token-chip[data-surface="${surface}"]`);
+      const chips = document.querySelectorAll('.watch-token-chip');
       chips.forEach((c) => {
-        c.classList.remove('is-gap', 'is-new', 'is-unstyled');
-        c.classList.add('is-known');
+        if (c.dataset.surface === surface || c.dataset.lemma === surface) {
+          c.classList.remove('is-gap', 'is-new', 'is-unstyled');
+          c.classList.add('is-known');
+        }
       });
     }
   }
@@ -912,7 +941,9 @@ export class VocabWatchView {
     }
     noticeEl.textContent = message;
     noticeEl.style.display = 'block';
-    setTimeout(() => {
+    if (this._noticeTimer) clearTimeout(this._noticeTimer);
+    this._noticeTimer = setTimeout(() => {
+      this._noticeTimer = null;
       if (noticeEl) noticeEl.style.display = 'none';
     }, 4000);
   }
@@ -927,6 +958,10 @@ export class VocabWatchView {
   onHide() {
     if (this._keydownListener && typeof window !== 'undefined') {
       window.removeEventListener('keydown', this._keydownListener);
+    }
+    if (this._noticeTimer) {
+      clearTimeout(this._noticeTimer);
+      this._noticeTimer = null;
     }
     this.closePopover();
   }
