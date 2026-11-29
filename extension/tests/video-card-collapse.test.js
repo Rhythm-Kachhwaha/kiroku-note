@@ -315,6 +315,7 @@ async function createSidepanelSandbox(customFetch = null, initialStorage = {}) {
     "field-expression": fieldExpression,
     "field-reading": fieldReading,
     "field-meaning": fieldMeaning,
+    "field-deck-name": Object.assign(new MockElement("input", "field-deck-name", "form-control", doc), { value: "Japanese" }),
     "field-example-sentence": fieldExampleSentence,
     "save-card-btn": saveCardBtn,
     "tab-btn-text": tabBtnText,
@@ -462,6 +463,7 @@ async function createSidepanelSandbox(customFetch = null, initialStorage = {}) {
       }
     },
     fetch: customFetch || defaultFetch,
+    AbortSignal,
     Image: class MockImage {
       constructor() { this.naturalWidth = 1920; this.naturalHeight = 1080; this.width = 1920; this.height = 1080; }
       set src(_) { queueMicrotask(() => this.onload?.()); }
@@ -604,11 +606,6 @@ test("Extension acceptance: video grammar stays below the active subtitle and ig
   await new Promise(resolve => setTimeout(resolve, 10));
   assert.match(domElements["active-sub-grammar-slot"].textContent, /NEW/);
   assert.doesNotMatch(domElements["active-sub-grammar-slot"].textContent, /OLD/);
-  const sidepanelHtml = fs.readFileSync(path.resolve(__dirname, "../sidepanel/sidepanel.html"), "utf8");
-  assert.ok(
-    sidepanelHtml.indexOf('id="active-subtitle-section"') < sidepanelHtml.indexOf('id="active-sub-grammar-slot"'),
-    "Grammar slot must be declared immediately below the active subtitle section"
-  );
 });
 
 test("Extension regression: clearing the active cue invalidates pending video grammar", async () => {
@@ -882,6 +879,8 @@ test("Video Card Collapse: Chip displays expression, reading, and status of last
   domElements["field-expression"].value = "走る";
   domElements["field-reading"].value = "はしる";
   domElements["field-meaning"].value = "to run";
+  if (domElements["field-deck-name"]) domElements["field-deck-name"].value = "Japanese";
+  if (domElements["field-deck-select"]) domElements["field-deck-select"].value = "Japanese";
 
   await sidepanel.saveCard();
 

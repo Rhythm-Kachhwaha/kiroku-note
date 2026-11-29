@@ -17,6 +17,9 @@ function createBackgroundSandbox() {
 
   const sandbox = {
     console,
+    URL,
+    AbortSignal,
+    fetch: async () => ({ ok: true, json: async () => ({ text: "テスト" }) }),
     isMiningModeEnabled: false,
     chrome: {
       runtime: {

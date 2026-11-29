@@ -1261,6 +1261,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           dataUrl,
           rect: message.rect,
           viewport: message.viewport,
+          devicePixelRatio: message.devicePixelRatio || 1,
           recognizedText
         }).catch(() => {});
 

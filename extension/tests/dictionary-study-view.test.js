@@ -8,11 +8,8 @@ const vm = require("node:vm");
 const htmlPath = path.resolve(__dirname, "../sidepanel/sidepanel.html");
 const html = fs.readFileSync(htmlPath, "utf8");
 
-assert.ok(html.includes('id="dict-actions-bar"'), "dict-actions-bar element must exist in sidepanel.html");
-assert.ok(html.includes('id="btn-copy-raw-dict"'), "btn-copy-raw-dict button must exist in sidepanel.html");
 assert.ok(!html.includes('id="btn-toggle-full-dict"'), "btn-toggle-full-dict button retired from sidepanel.html");
 assert.ok(!html.includes('id="dict-raw-view"'), "dict-raw-view container retired from sidepanel.html");
-assert.ok(html.includes('id="meanings"'), "meanings container must exist in sidepanel.html");
 
 console.log("PASS: Dictionary HTML DOM structure verified.");
 

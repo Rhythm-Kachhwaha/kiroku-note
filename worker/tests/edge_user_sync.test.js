@@ -63,16 +63,29 @@ describe('Edge User Progress Endpoints', () => {
         }
 
         if (sql.includes('FROM user_op_log')) {
+          const payloadJson = JSON.stringify({ id: 'card_1', expression: '猫', reading: 'ねこ', meaning: 'cat', deck_name: 'Default', sync_status: 'synced' });
+          if (sql.includes('SELECT payload')) {
+            return new Response(JSON.stringify({
+              results: [{
+                response: {
+                  type: 'execute',
+                  result: {
+                    cols: [{ name: 'payload' }],
+                    rows: [[{ value: payloadJson }]]
+                  }
+                }
+              }]
+            }), { status: 200 });
+          }
           return new Response(JSON.stringify({
             results: [{
               response: {
                 type: 'execute',
                 result: {
-                  cols: [{ name: 'id' }, { name: 'op_type' }, { name: 'payload' }, { name: 'created_at' }],
+                  cols: [{ name: 'id' }, { name: 'payload' }, { name: 'created_at' }],
                   rows: [[
                     { value: 'card_1' },
-                    { value: 'card_save' },
-                    { value: JSON.stringify({ id: 'card_1', expression: '猫', reading: 'ねこ', meaning: 'cat', deck_name: 'Default', sync_status: 'synced' }) },
+                    { value: payloadJson },
                     { value: new Date().toISOString() }
                   ]]
                 }
@@ -81,13 +94,18 @@ describe('Edge User Progress Endpoints', () => {
           }), { status: 200 });
         }
 
-        if (sql.includes('ORDER BY last_watched_at DESC')) {
-          const rowsToReturn = customAnimeRows || [[
+        if (sql.includes('last_watched_at DESC')) {
+          const baseRows = customAnimeRows || [[
             { value: 'frieren' }, { value: 1 }, { value: 1200000 },
             { value: 1440000 }, { value: 1 }, { value: 4 },
             { value: 1700000000 }, { value: 'https://example.com/poster.jpg' }, { value: 'Sousou no Frieren' },
             { value: 'Elves and magic' }, { value: 'anime' }
           ]];
+          const rowsToReturn = baseRows.map(r => r.length >= 17 ? r : [
+            r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8],
+            { value: '' }, { value: '' }, r[9], r[10],
+            { value: '' }, { value: 0 }, { value: 0 }, { value: '' }
+          ]);
           return new Response(JSON.stringify({
             results: [{
               response: {
@@ -97,7 +115,8 @@ describe('Edge User Progress Endpoints', () => {
                     { name: 'series_id' }, { name: 'episode_number' }, { name: 'last_position_ms' },
                     { name: 'duration_ms' }, { name: 'completed' }, { name: 'mined_card_count' },
                     { name: 'last_watched_at' }, { name: 'poster_url' }, { name: 'series_title' },
-                    { name: 'synopsis' }, { name: 'media_type' }
+                    { name: 'title_native' }, { name: 'title_english' }, { name: 'synopsis' }, { name: 'media_type' },
+                    { name: 'cue_hash' }, { name: 'has_cues' }, { name: 'known_pct' }, { name: 'cue_title' }
                   ],
                   rows: rowsToReturn
                 }

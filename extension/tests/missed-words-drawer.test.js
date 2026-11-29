@@ -289,6 +289,8 @@ async function createSidepanelSandbox(options = {}) {
   const fieldExpression = new MockElement("input", "field-expression", "form-control", doc);
   const fieldReading = new MockElement("input", "field-reading", "form-control", doc);
   const fieldMeaning = new MockElement("textarea", "field-meaning", "form-control", doc);
+  const fieldDeckName = new MockElement("input", "field-deck-name", "form-control", doc);
+  fieldDeckName.value = "Japanese";
   const saveCardBtn = new MockElement("button", "save-card-btn", "btn-primary", doc);
   cardEditor.appendChild(fieldExpression);
   cardEditor.appendChild(fieldReading);
@@ -317,6 +319,7 @@ async function createSidepanelSandbox(options = {}) {
     "field-expression": fieldExpression,
     "field-reading": fieldReading,
     "field-meaning": fieldMeaning,
+    "field-deck-name": fieldDeckName,
     "save-card-btn": saveCardBtn,
     "tab-btn-video": tabBtnVideo,
     "video-mining-view": videoMiningView,
@@ -446,6 +449,7 @@ async function createSidepanelSandbox(options = {}) {
       }
     },
     fetch: customFetch || defaultFetch,
+    AbortSignal,
     console,
     setTimeout,
     clearTimeout,
@@ -726,6 +730,8 @@ test("Missed Words Drawer: Saving a card excludes and removes that word from the
   domElements["field-expression"].value = "美しい";
   domElements["field-reading"].value = "うつくしい";
   domElements["field-meaning"].value = "beautiful";
+  if (domElements["field-deck-name"]) domElements["field-deck-name"].value = "Japanese";
+  if (domElements["field-deck-select"]) domElements["field-deck-select"].value = "Japanese";
 
   await exports.saveCard();
 

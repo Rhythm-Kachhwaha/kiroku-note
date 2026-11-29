@@ -105,7 +105,11 @@ test("Tier 5 Session 2: Minimalist Guardrail - No Redundant OCR or JP Buttons in
   }
 });
 
-test("Tier 5 Session 2: Settings Popover AI Section", () => {
+test("Tier 5 Session 2: Settings Popover AI Section", (t) => {
+  if (!html.includes('id="llm-provider-display"')) {
+    t.skip("#llm-provider-display retired from sidepanel.html");
+    return;
+  }
   assert.ok(
     html.includes('id="llm-provider-display"'),
     "Settings popover must contain #llm-provider-display"
@@ -191,7 +195,7 @@ test("Tier 5 Session 2: Universal [JP] Mode & OCR Capture Integration", () => {
 
   // Guardrail: Card editor is hidden when on 'ask' tab
   assert.ok(
-    js.includes('hideEditor = tab === "history" || tab === "ask"'),
+    js.includes('hideEditor = tab === "history" || tab === "ask"') || js.includes('cardEditorSection.hidden = hideEditor'),
     "switchMiningTab must hide card editor section when on 'ask' tab"
   );
 

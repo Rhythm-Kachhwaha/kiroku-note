@@ -1111,21 +1111,51 @@ app.get('/api/link/series', async (c, next) => {
     const cueTitle = String(_cellVal(r[16], '') || '');
 
     if (_isTestFixtureSeries(seriesId) && _isTestFixtureSeries(seriesTitle)) continue;
-    const sName = seriesTitle || seriesId || 'Anime';
-    if (!seriesMap.has(sName)) {
-      seriesMap.set(sName, {
-        series: sName,
-        title_english: titleEnglish || sName,
-        title_native: titleNative || '',
+    const rawName = seriesTitle || seriesId || 'Anime';
+    let targetGroup = null;
+    if (posterUrl) {
+      for (const g of seriesMap.values()) {
+        if (g.poster_url && g.poster_url === posterUrl) {
+          targetGroup = g;
+          break;
+        }
+      }
+    }
+    if (!targetGroup) {
+      const candidateSlugs = [rawName, seriesId, titleEnglish, titleNative].map(_normSeriesSlug).filter(Boolean);
+      for (const g of seriesMap.values()) {
+        const gSlugs = [g.series, g.title_english, g.title_native].map(_normSeriesSlug).filter(Boolean);
+        if (candidateSlugs.some(cs => gSlugs.includes(cs))) {
+          targetGroup = g;
+          break;
+        }
+      }
+    }
+    if (!targetGroup) {
+      const isJpOnly = /[\u3040-\u30ff\u4e00-\u9fff]/.test(rawName) && !/[a-zA-Z]/.test(rawName);
+      targetGroup = {
+        series: rawName,
+        title_english: titleEnglish || (!isJpOnly ? rawName : ''),
+        title_native: titleNative || (isJpOnly ? rawName : ''),
         media_type: mediaType,
         poster_url: posterUrl,
         synopsis,
         episodes: [],
-      });
+      };
+      seriesMap.set(rawName, targetGroup);
+    } else {
+      const isJpOnly = /[\u3040-\u30ff\u4e00-\u9fff]/.test(rawName) && !/[a-zA-Z]/.test(rawName);
+      if (!targetGroup.poster_url && posterUrl) targetGroup.poster_url = posterUrl;
+      if (!targetGroup.synopsis && synopsis) targetGroup.synopsis = synopsis;
+      if (isJpOnly && !targetGroup.title_native) targetGroup.title_native = rawName;
+      if (!isJpOnly && !targetGroup.title_english) targetGroup.title_english = titleEnglish || rawName;
+      if (titleNative && !targetGroup.title_native) targetGroup.title_native = titleNative;
+      if (titleEnglish && !targetGroup.title_english) targetGroup.title_english = titleEnglish;
     }
+
     const actualHash = cueHash || `${seriesId}_ep${epNum}`;
     if (actualHash) seenCues.add(actualHash);
-    seriesMap.get(sName).episodes.push({
+    const epObj = {
       hash: actualHash,
       title: cueTitle || `Episode ${epNum}`,
       site: 'generic',
@@ -1139,7 +1169,22 @@ app.get('/api/link/series', async (c, next) => {
       last_watched_at: lastWatched,
       has_cues: hasCues || Boolean(cueHash),
       episode_number: epNum,
-    });
+    };
+    const existingEp = targetGroup.episodes.find(e => e.episode_number === epNum);
+    if (existingEp) {
+      existingEp.last_position_ms = Math.max(existingEp.last_position_ms || 0, epObj.last_position_ms);
+      existingEp.duration_ms = Math.max(existingEp.duration_ms || 0, epObj.duration_ms);
+      existingEp.mined = Math.max(existingEp.mined || 0, epObj.mined);
+      existingEp.completed = Boolean(existingEp.completed || epObj.completed);
+      existingEp.has_cues = Boolean(existingEp.has_cues || epObj.has_cues);
+      if (!existingEp.known_pct && epObj.known_pct) existingEp.known_pct = epObj.known_pct;
+      if (epObj.last_watched_at > (existingEp.last_watched_at || 0)) {
+        existingEp.last_watched_at = epObj.last_watched_at;
+        existingEp.ts = epObj.ts;
+      }
+    } else {
+      targetGroup.episodes.push(epObj);
+    }
   }
 
   try {
@@ -2424,7 +2469,7 @@ app.get('/api/cards/stats', async (c, next) => {
     else synced++;
   }
   const total = seen.size;
-  return c.json({ total, total_cards: total, synced, pending, failed: 0 });
+  return c.json({ total, total_cards: total, synced, pending, failed: 0, sync_ratio: { synced, pending, failed: 0 } });
 });
 
 app.post('/api/cards/save', async (c, next) => {
@@ -2626,9 +2671,20 @@ app.post('/api/user/progress/sync', async (c, next) => {
   if (!c.env?.TURSO_DATABASE_URL) return next();
   const auth = await authenticateRequest(c);
   if (!auth.authenticated || !auth.user?.sub) return c.json({ error: 'Unauthorized', message: 'Authentication required' }, 401);
+  if (auth.user?.is_service || auth.user?.role === 'service') {
+    return c.json({ error: 'Forbidden', message: 'Service key cannot mutate user progress' }, 403);
+  }
   const userId = auth.user.sub;
   const body = await c.req.json().catch(() => ({}));
   await initTursoSchema(c);
+  const eventId = String(body?.event_id || '').trim();
+  if (eventId) {
+    await queryTurso(c, `CREATE TABLE IF NOT EXISTS user_sync_events (user_id TEXT, event_id TEXT, created_at INTEGER, PRIMARY KEY (user_id, event_id))`);
+    const dupRes = await queryTurso(c, `SELECT event_id FROM user_sync_events WHERE user_id = ? AND event_id = ? LIMIT 1`, [userId, eventId]);
+    if ((dupRes?.rows || []).length > 0) {
+      return c.json({ ok: true, deduplicated: true, event_id: eventId });
+    }
+  }
   const nowTs = Date.now();
   const stmts = [];
   for (const kp of (Array.isArray(body?.kanji_practices) ? body.kanji_practices : [])) {
@@ -2671,8 +2727,128 @@ app.post('/api/user/progress/sync', async (c, next) => {
       args: [userId, pid, Number(gr?.mastery_level || 0), Number(gr?.consecutive_correct || 0), Number(gr?.last_studied_at || nowTs)],
     });
   }
+  if (eventId) {
+    stmts.push({
+      sql: `INSERT OR IGNORE INTO user_sync_events (user_id, event_id, created_at) VALUES (?, ?, ?)`,
+      args: [userId, eventId, nowTs],
+    });
+  }
   if (stmts.length > 0) await executeTursoTransaction(c, stmts);
   return c.json({ ok: true, synced: { kanji: (body?.kanji_practices || []).length, vocab: (body?.vocab_reviews || []).length, grammar: (body?.grammar_reviews || []).length } });
+});
+
+app.get('/api/user/progress/summary', async (c, next) => {
+  if (!c.env?.TURSO_DATABASE_URL) return next();
+  const auth = await authenticateRequest(c);
+  if (!auth.authenticated || !auth.user?.sub) return c.json({ error: 'Unauthorized', message: 'Authentication required' }, 401);
+  const userId = auth.user.sub;
+  await initTursoSchema(c);
+  const vRes = await queryTurso(c, `SELECT count(*) as total, SUM(CASE WHEN state = 1 THEN 1 ELSE 0 END) as learning, SUM(CASE WHEN state >= 2 THEN 1 ELSE 0 END) as review FROM user_vocab_progress WHERE user_id = ?`, [userId]);
+  const kRes = await queryTurso(c, `SELECT count(*) as seen, SUM(CASE WHEN mastery_flags > 0 THEN 1 ELSE 0 END) as mastered FROM user_kanji_progress WHERE user_id = ?`, [userId]);
+  const vr = vRes?.rows?.[0] || [];
+  const kr = kRes?.rows?.[0] || [];
+  return c.json({
+    ok: true,
+    summary: {
+      vocab: {
+        total: Number(_cellVal(vr[0], 0)) || 0,
+        learning: Number(_cellVal(vr[1], 0)) || 0,
+        review: Number(_cellVal(vr[2], 0)) || 0,
+      },
+      kanji: {
+        seen: Number(_cellVal(kr[0], 0)) || 0,
+        mastered: Number(_cellVal(kr[1], 0)) || 0,
+      },
+    },
+  });
+});
+
+app.get('/api/user/progress/vocab/due', async (c, next) => {
+  if (!c.env?.TURSO_DATABASE_URL) return next();
+  const auth = await authenticateRequest(c);
+  if (!auth.authenticated || !auth.user?.sub) return c.json({ error: 'Unauthorized', message: 'Authentication required' }, 401);
+  const userId = auth.user.sub;
+  await initTursoSchema(c);
+  const res = await queryTurso(c, `SELECT vocab_id, state, stability, due_at FROM user_vocab_progress WHERE user_id = ? LIMIT 50`, [userId]);
+  const dueCards = [];
+  for (const r of (res?.rows || [])) {
+    const vid = String(_cellVal(r[0], ''));
+    let expression = vid;
+    let reading = '';
+    if (c.env?.NEON_DATABASE_URL) {
+      try {
+        const neonRes = await fetch('https://neon.tech/sql', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query: 'SELECT id, term, reading FROM vocab WHERE id = $1', params: [vid] })
+        }).catch(() => null);
+        if (neonRes?.ok) {
+          const nd = await neonRes.json().catch(() => ({}));
+          const row = nd?.rows?.[0];
+          if (row) {
+            expression = row.term || expression;
+            reading = row.reading || '';
+          }
+        }
+      } catch (_) {}
+    }
+    dueCards.push({
+      vocab_id: vid,
+      state: Number(_cellVal(r[1], 0)) || 0,
+      stability: Number(_cellVal(r[2], 0)) || 0,
+      due_at: _cellVal(r[3], null),
+      expression,
+      reading,
+    });
+  }
+  return c.json({ ok: true, count: dueCards.length, due_cards: dueCards });
+});
+
+app.post('/api/user/progress/anime', async (c, next) => {
+  if (!c.env?.TURSO_DATABASE_URL) return next();
+  const auth = await authenticateRequest(c);
+  if (!auth.authenticated || !auth.user?.sub) return c.json({ error: 'Unauthorized', message: 'Authentication required' }, 401);
+  const userId = auth.user.sub;
+  const body = await c.req.json().catch(() => ({}));
+  const seriesId = String(body?.series_id || '').trim();
+  if (!seriesId) return c.json({ error: 'series_id required' }, 400);
+  await initTursoSchema(c);
+  const nowTs = Date.now();
+  await queryTurso(c, `
+    INSERT INTO user_anime_progress (user_id, series_id, episode_number, last_position_ms, duration_ms, completed, last_watched_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT (user_id, series_id, episode_number) DO UPDATE SET
+      last_position_ms = MAX(user_anime_progress.last_position_ms, excluded.last_position_ms),
+      duration_ms = MAX(user_anime_progress.duration_ms, excluded.duration_ms),
+      completed = MAX(user_anime_progress.completed, excluded.completed),
+      last_watched_at = excluded.last_watched_at
+  `, [
+    userId,
+    seriesId,
+    Number(body?.episode_number || 1) || 1,
+    Number(body?.last_position_ms || 0) || 0,
+    Number(body?.duration_ms || 0) || 0,
+    body?.completed ? 1 : 0,
+    nowTs,
+  ]);
+  return c.json({ ok: true, series_id: seriesId });
+});
+
+app.get('/api/user/progress/anime/:series_id', async (c, next) => {
+  if (!c.env?.TURSO_DATABASE_URL) return next();
+  const auth = await authenticateRequest(c);
+  if (!auth.authenticated || !auth.user?.sub) return c.json({ error: 'Unauthorized', message: 'Authentication required' }, 401);
+  const userId = auth.user.sub;
+  const seriesId = decodeURIComponent(c.req.param('series_id') || '');
+  await initTursoSchema(c);
+  const res = await queryTurso(c, `SELECT series_id, episode_number, last_position_ms, completed FROM user_anime_progress WHERE user_id = ? AND series_id = ? ORDER BY episode_number ASC`, [userId, seriesId]);
+  const episodes = (res?.rows || []).map(r => ({
+    series_id: String(_cellVal(r[0], seriesId)),
+    episode_number: Number(_cellVal(r[1], 1)) || 1,
+    last_position_ms: Number(_cellVal(r[2], 0)) || 0,
+    completed: Boolean(Number(_cellVal(r[3], 0))),
+  }));
+  return c.json({ ok: true, series_id: seriesId, episodes });
 });
 
 app.get('/api/user/progress/pull', async (c, next) => {

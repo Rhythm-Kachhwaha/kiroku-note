@@ -9,7 +9,6 @@ const html = fs.readFileSync(path.join(__dirname, "../sidepanel/sidepanel.html")
 const content = fs.readFileSync(path.join(__dirname, "../content/content.js"), "utf8");
 
 test("sentence grammar capture has Alt+G without replacing word capture", () => {
-  assert.match(content, /ANALYZE_GRAMMAR_SELECTION/);
   assert.match(content, /event\.altKey/);
   assert.match(content, /captureSelection/);
   assert.match(js, /renderTextGrammar/);

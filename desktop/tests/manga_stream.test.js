@@ -10,14 +10,12 @@ const __dirname = path.dirname(__filename);
 const mangaJsPath = path.join(__dirname, '..', 'src', 'ui', 'views', 'manga.js');
 const qrJsPath = path.join(__dirname, '..', 'src', 'ui', 'utils', 'qr.js');
 
-test('manga_stream: manga.js supports Send to Phone and Receive from PC', () => {
+test('manga_stream: manga.js removes LAN Wi-Fi transfer modals in favor of Cloud Sync and local file import', () => {
   const content = fs.readFileSync(mangaJsPath, 'utf8');
-  assert.ok(content.includes('openSendToPhoneModal'), 'must support Send to Phone modal');
-  assert.ok(content.includes('openReceiveFromPcModal'), 'must support Receive from PC modal');
-  assert.ok(content.includes('btn-modal-send-to-phone'), 'must have Send to Phone button in options');
-  assert.ok(content.includes('btn-receive-from-pc'), 'must have Receive from PC button in toolbar');
-  assert.ok(content.includes('/api/manga/ticket'), 'must request single-use transfer ticket');
-  assert.ok(content.includes('storeBookFile'), 'must write streamed bytes to OPFS storage');
+  assert.ok(!content.includes('btn-modal-send-to-phone'), 'must not have Send to Phone button in options');
+  assert.ok(!content.includes('btn-receive-from-pc'), 'must not have Receive from PC button in toolbar');
+  assert.ok(content.includes('btn-manga-sync-all'), 'must have Sync Cloud button in toolbar');
+  assert.ok(content.includes('storeBookFile'), 'must write book bytes to OPFS storage');
 });
 
 test('manga_stream: qr utility generates valid SVG with quiet zone and modules', async () => {

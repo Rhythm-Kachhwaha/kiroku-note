@@ -17,8 +17,8 @@ assert.ok(html.includes('id="layout-sections-list"'), "Reorderable sections list
 assert.ok(html.includes('id="btn-reset-layout"'), "Reset to Default button must exist in HTML");
 assert.ok(html.includes('id="card-layout-container"'), "Card layout container must exist in HTML");
 
-// Verify all 6 reorderable sections exist with data-layout-section attributes
-const expectedSections = ["preview", "fields", "media", "settings", "optional", "dictionary"];
+// Verify active reorderable sections exist with data-layout-section attributes
+const expectedSections = ["settings", "fields", "optional", "media"];
 for (const sectionId of expectedSections) {
   assert.ok(
     html.includes(`data-layout-section="${sectionId}"`),
@@ -354,12 +354,12 @@ assert.equal(disabledDictionary.media, true, "Missing visibility values must use
 console.log("PASS 3a: Section visibility validation and permanent Card Fields visibility verified.");
 
 // 5. Test DOM application and reordering
-const testOrder = ["dictionary", "media", "fields", "settings", "preview", "optional"];
+const testOrder = ["media", "fields", "settings", "optional"];
 applySectionOrder(testOrder);
 
 const actualDomOrder = mockContainer.children.map(c => c.getAttribute("data-layout-section"));
 assertOrder(actualDomOrder, testOrder, "DOM container child order must match applied section order");
-assert.equal(mockContainer.querySelector('[data-layout-section="dictionary"]').getAttribute("data-layout-visible"), "true");
+assert.equal(mockContainer.querySelector('[data-layout-section="fields"]').getAttribute("data-layout-visible"), "true");
 
 console.log("PASS 4: applySectionOrder correctly re-parents DOM elements.");
 
@@ -382,8 +382,8 @@ assert.equal(firstDownBtn.disabled, false, "First item Move Down button must be 
 // Move first item down (index 0 -> index 1)
 moveSectionByDelta(0, 1);
 const orderAfterDown = getCurrentSectionOrder();
-assert.equal(orderAfterDown[0], "media", "Item 0 should now be media");
-assert.equal(orderAfterDown[1], "dictionary", "Item 1 should now be dictionary");
+assert.equal(orderAfterDown[0], "fields", "Item 0 should now be fields");
+assert.equal(orderAfterDown[1], "media", "Item 1 should now be media");
 
 // Move last item up (index 5 -> index 4)
 const lastIdx = orderAfterDown.length - 1;
@@ -394,15 +394,15 @@ assert.equal(orderAfterUp[lastIdx - 1], lastItemName, "Last item should have mov
 
 console.log("PASS 5: Accessible moveSectionByDelta (Move Up / Move Down) verified.");
 
-const dictionaryItem = mockLayoutSectionsList.children.find(item => item.getAttribute("data-section-id") === "dictionary");
-const dictionaryVisibilityToggle = dictionaryItem.querySelector(".layout-section-visibility");
-dictionaryVisibilityToggle.checked = false;
-dictionaryVisibilityToggle.dispatchEvent("change");
-assert.equal(mockContainer.querySelector('[data-layout-section="dictionary"]').getAttribute("data-layout-visible"), "false");
-assert.equal(mockStorageStore[STORAGE_KEY_LAYOUT_CARD_SECTION_ORDER].visibility.dictionary, false, "Checkbox changes must persist visibility immediately");
-const disabledDictionaryIndex = getCurrentSectionOrder().indexOf("dictionary");
-moveSectionByDelta(disabledDictionaryIndex, -1);
-assert.equal(mockStorageStore[STORAGE_KEY_LAYOUT_CARD_SECTION_ORDER].visibility.dictionary, false, "Reordering a disabled section must preserve its visibility state");
+const mediaItem = mockLayoutSectionsList.children.find(item => item.getAttribute("data-section-id") === "media");
+const mediaVisibilityToggle = mediaItem.querySelector(".layout-section-visibility");
+mediaVisibilityToggle.checked = false;
+mediaVisibilityToggle.dispatchEvent("change");
+assert.equal(mockContainer.querySelector('[data-layout-section="media"]').getAttribute("data-layout-visible"), "false");
+assert.equal(mockStorageStore[STORAGE_KEY_LAYOUT_CARD_SECTION_ORDER].visibility.media, false, "Checkbox changes must persist visibility immediately");
+const disabledMediaIndex = getCurrentSectionOrder().indexOf("media");
+moveSectionByDelta(disabledMediaIndex, -1);
+assert.equal(mockStorageStore[STORAGE_KEY_LAYOUT_CARD_SECTION_ORDER].visibility.media, false, "Reordering a disabled section must preserve its visibility state");
 
 // 7. Test Popover open/close & reset to default
 openLayoutSettings();
@@ -424,7 +424,7 @@ assert.equal(mockBtnLayoutSettings.getAttribute("aria-expanded"), "false", "Gear
   const resetDomOrder = mockContainer.children.map(c => c.getAttribute("data-layout-section"));
   assertOrder(
     resetDomOrder,
-    ["fields", "preview", "media", "settings", "optional", "dictionary"],
+    ["fields", "media", "settings", "optional"],
     "Reset must immediately restore canonical default order in DOM"
   );
   assertOrder(
@@ -437,7 +437,7 @@ assert.equal(mockBtnLayoutSettings.getAttribute("aria-expanded"), "false", "Gear
     JSON.stringify({ fields: true, preview: true, media: true, settings: true, optional: true, dictionary: true }),
     "Reset must restore and persist default section visibility"
   );
-  assert.equal(mockContainer.querySelector('[data-layout-section="dictionary"]').getAttribute("data-layout-visible"), "true");
+  assert.equal(mockContainer.querySelector('[data-layout-section="media"]').getAttribute("data-layout-visible"), "true");
   console.log("PASS 6: Reset to Default and storage persistence verified.");
 
   // Test storage load/save cycle
@@ -445,21 +445,21 @@ assert.equal(mockBtnLayoutSettings.getAttribute("aria-expanded"), "false", "Gear
   await saveStoredSectionOrder(customSave);
   assertOrder(mockStorageStore[STORAGE_KEY_LAYOUT_CARD_SECTION_ORDER].order, customSave, "Custom order saved");
 
-  await saveStoredSectionVisibility({ ...resolveValidSectionVisibility(null), dictionary: false });
-  assert.equal(mockStorageStore[STORAGE_KEY_LAYOUT_CARD_SECTION_ORDER].visibility.dictionary, false, "Disabled visibility must persist");
-  assert.equal(mockContainer.querySelector('[data-layout-section="dictionary"]').getAttribute("data-layout-visible"), "false");
+  await saveStoredSectionVisibility({ ...resolveValidSectionVisibility(null), media: false });
+  assert.equal(mockStorageStore[STORAGE_KEY_LAYOUT_CARD_SECTION_ORDER].visibility.media, false, "Disabled visibility must persist");
+  assert.equal(mockContainer.querySelector('[data-layout-section="media"]').getAttribute("data-layout-visible"), "false");
 
   const loaded = await loadStoredSectionOrder();
   assertOrder(loaded, customSave, "Custom order loaded correctly");
   renderLayoutSettingsList(loaded);
-  const loadedDictionaryItem = mockLayoutSectionsList.children.find(item => item.getAttribute("data-section-id") === "dictionary");
-  assert.equal(loadedDictionaryItem.querySelector(".layout-section-visibility").checked, false, "Disabled visibility must load from storage");
+  const loadedMediaItem = mockLayoutSectionsList.children.find(item => item.getAttribute("data-section-id") === "media");
+  assert.equal(loadedMediaItem.querySelector(".layout-section-visibility").checked, false, "Disabled visibility must load from storage");
 
   mockStorageStore[STORAGE_KEY_LAYOUT_CARD_SECTION_ORDER] = customSave;
   await loadStoredSectionOrder();
   renderLayoutSettingsList(customSave);
-  const migratedDictionaryItem = mockLayoutSectionsList.children.find(item => item.getAttribute("data-section-id") === "dictionary");
-  assert.equal(migratedDictionaryItem.querySelector(".layout-section-visibility").checked, true, "Legacy array storage must default visibility to enabled");
+  const migratedMediaItem = mockLayoutSectionsList.children.find(item => item.getAttribute("data-section-id") === "media");
+  assert.equal(migratedMediaItem.querySelector(".layout-section-visibility").checked, true, "Legacy array storage must default visibility to enabled");
 
   console.log("PASS 7: Storage load & save roundtrip verified.");
   console.log("\n>>> ALL CUSTOMIZABLE CARD LAYOUT TESTS PASSED SUCCESSFULLY! <<<\n");

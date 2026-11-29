@@ -286,6 +286,7 @@ test("SubtitleOverlayRenderer.renderCue renders inline token spans for mined, sh
   };
   renderer.mount(mockVideo);
   renderer.setDisplayEnabled(true);
+  renderer.setFuriganaMode("none");
 
   const cue = {
     id: "cue-1",
@@ -346,6 +347,7 @@ test("SubtitleOverlayRenderer.renderCue normalizes status 'should_know' to 'shou
   };
   renderer.mount(mockVideo);
   renderer.setDisplayEnabled(true);
+  renderer.setFuriganaMode("none");
 
   const cue = {
     id: "cue-2",
@@ -379,6 +381,7 @@ test("SubtitleOverlayRenderer.renderCue falls back to raw textContent when cue.t
   };
   renderer.mount(mockVideo);
   renderer.setDisplayEnabled(true);
+  renderer.setFuriganaMode("none");
 
   const cue = {
     startTime: 1.0,
@@ -403,6 +406,7 @@ test("SubtitleOverlayRenderer.renderCue falls back to raw textContent when cue.t
   };
   renderer.mount(mockVideo);
   renderer.setDisplayEnabled(true);
+  renderer.setFuriganaMode("none");
 
   const cue = {
     startTime: 1.0,
@@ -430,6 +434,7 @@ test("Preserves hover scanning: spans are display: inline, transparent backgroun
   };
   renderer.mount(mockVideo);
   renderer.setDisplayEnabled(true);
+  renderer.setFuriganaMode("none");
 
   const cue = {
     text: "花が咲く",
@@ -483,6 +488,7 @@ test("Yomitan/hover auto-pause: mouseenter, mouseleave, and mousemove listeners 
   };
   renderer.mount(mockVideo);
   renderer.setDisplayEnabled(true);
+  renderer.setFuriganaMode("none");
 
   const cue = {
     text: "日本語の勉強",
@@ -532,6 +538,7 @@ test("Text selection on tokenized subtitleEl dispatches JAPANESE_TEXT_CAPTURED",
   };
   renderer.mount(mockVideo);
   renderer.setDisplayEnabled(true);
+  renderer.setFuriganaMode("none");
 
   const cue = {
     text: "学校生活は楽しい",
@@ -572,6 +579,7 @@ test("Click on individual token span captures the clicked token", () => {
   };
   renderer.mount(mockVideo);
   renderer.setDisplayEnabled(true);
+  renderer.setFuriganaMode("none");
 
   const cue = {
     text: "日本語の勉強",

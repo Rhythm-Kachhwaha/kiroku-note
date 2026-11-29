@@ -966,12 +966,6 @@ export class MangaView {
               <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 12H4V8h16v10zm-7-1h2v-3h3v-2h-3V9h-2v3h-3v2h3z"/></svg>
               <span>New Folder</span>
             </button>
-            <button type="button" class="tactile-btn tactile-btn-ghost tactile-btn-sm" id="btn-receive-from-pc" title="Receive Manga from PC over local Wi-Fi">
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
-                <path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM17 13l-5 5-5-5h3V9h4v4h3z"/>
-              </svg>
-              <span>Receive from PC</span>
-            </button>
             <button type="button" class="tactile-btn tactile-btn-ghost tactile-btn-sm ${this.isSyncing ? 'is-syncing' : ''}" id="btn-manga-sync-all" title="Sync all manga, folders, bookmarks & annotations to cloud">
               <svg class="manga-sync-icon ${this.isSyncing ? 'is-spinning' : ''}" viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
                 <path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74C4.46 8.97 4 10.43 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/>
@@ -1128,12 +1122,6 @@ export class MangaView {
     const btnAddFolder = this.container.querySelector('#btn-add-folder');
     btnAddFolder?.addEventListener('click', () => {
       this.openCreateFolderModal();
-    });
-
-    // Receive from PC over Wi-Fi
-    const btnReceiveFromPc = this.container.querySelector('#btn-receive-from-pc');
-    btnReceiveFromPc?.addEventListener('click', () => {
-      this.openReceiveFromPcModal();
     });
 
     // Bookshelf card clicks and book options
@@ -1321,12 +1309,6 @@ export class MangaView {
                   </svg>
                   <span id="label-modal-sync-book">${book.syncedAt ? 'Re-sync Cloud' : 'Sync to Cloud'}</span>
                 </button>
-                <button type="button" class="tactile-btn tactile-btn-primary tactile-btn-sm justify-center w-full" id="btn-modal-send-to-phone">
-                  <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" class="inline-block mr-1">
-                    <path d="M16 1H8C6.34 1 5 2.34 5 4v16c0 1.66 1.34 3 3 3h8c1.66 0 3-1.34 3-3V4c0-1.66-1.34-3-3-3zm-2 20h-4v-1h4v1zm3.25-3H6.75V4h10.5v14z"/>
-                  </svg>
-                  <span>Send to Phone</span>
-                </button>
                 <button type="button" class="tactile-btn tactile-btn-ghost tactile-btn-sm text-gold justify-center w-full" id="btn-modal-prebake-ocr" title="Pre-bake speech bubbles and text on PC for instant 0ms reading on mobile">
                   <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" class="inline-block mr-1">
                     <path d="M20 2H4c-1.1 0-1.99.9-1.99 2L2 22l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 9h12v2H6V9zm8 5H6v-2h8v2zm4-6H6V6h12v2z"/>
@@ -1368,11 +1350,6 @@ export class MangaView {
           this.closeModal();
           this.render();
         }, 700);
-      });
-
-      this.container.querySelector('#btn-modal-send-to-phone')?.addEventListener('click', () => {
-        this.closeModal();
-        this.openSendToPhoneModal(bookId);
       });
 
       this.container.querySelector('#btn-modal-prebake-ocr')?.addEventListener('click', () => {
@@ -3182,12 +3159,11 @@ export class MangaView {
               <div class="text-warm-paper font-semibold mb-1">Pages Not in Cloud</div>
               <div>Your reading progress, bookmarks, and cover are synced, but book pages are not stored on the cloud server.</div>
               <div class="mt-2 text-warm-paper font-medium">To read on this device:</div>
-              <div class="mt-1">• <strong>Wi-Fi Transfer:</strong> On your PC, click this book's <strong>⋮ &gt; Send to Phone</strong>, then tap Wi-Fi Transfer below.</div>
+              <div class="mt-1">• <strong>Cloud Sync:</strong> On your PC, click <strong>Sync Cloud</strong> to upload pages to cloud storage.</div>
               <div class="mt-1">• <strong>Local File:</strong> Tap Select File to open the PDF/CBZ from disk.</div>
             ` : `
               <div class="text-warm-paper font-semibold mb-1">To view on this device:</div>
               <div>• <strong>Download:</strong> Fetch this book directly from cloud storage.</div>
-              <div class="mt-1">• <strong>Wi-Fi Transfer:</strong> Fast direct transfer from your PC over local Wi-Fi.</div>
               <div class="mt-1">• <strong>Local File:</strong> Select the PDF/CBZ file from your device files.</div>
             `}
           </div>
@@ -3199,11 +3175,7 @@ export class MangaView {
                 Download from Cloud
               </button>
             ` : ''}
-            <button type="button" class="tactile-btn ${hasCloudFile ? 'tactile-btn-secondary' : 'tactile-btn-primary'} w-full py-2 flex items-center justify-center gap-2" id="btn-cloud-receive-pc">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12.55a11 11 0 0 1 14.08 0M1.42 9a16 16 0 0 1 21.16 0M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01"/></svg>
-              Wi-Fi Transfer from PC
-            </button>
-            <button type="button" class="tactile-btn tactile-btn-ghost w-full py-2 flex items-center justify-center gap-2" id="btn-cloud-pick-file">
+            <button type="button" class="tactile-btn ${hasCloudFile ? 'tactile-btn-ghost' : 'tactile-btn-primary'} w-full py-2 flex items-center justify-center gap-2" id="btn-cloud-pick-file">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
               Select File from Device
             </button>
@@ -3249,13 +3221,9 @@ export class MangaView {
           btn.disabled = false;
           btn.textContent = 'Download from Cloud';
         }
-        this.showToast('Book pages are not stored in cloud (metadata only). Transfer via Wi-Fi or select file.');
+        this.showToast('Book pages are not stored in cloud (metadata only). Select file from device or sync from PC.');
         this.showCloudBookHelpModal(book);
       }
-    });
-    this.container?.querySelector('#btn-cloud-receive-pc')?.addEventListener('click', () => {
-      this.closeModal();
-      this.openReceiveFromPcModal();
     });
     this.container?.querySelector('#btn-cloud-pick-file')?.addEventListener('click', () => {
       this.closeModal();

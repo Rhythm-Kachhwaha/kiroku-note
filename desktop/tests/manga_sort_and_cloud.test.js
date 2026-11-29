@@ -128,8 +128,8 @@ describe('Manga Natural Sort', () => {
 
     assert.ok(modalHtml.includes('Pages Not in Cloud'), 'Should explain pages are not stored in cloud');
     assert.ok(!modalHtml.includes('id="btn-cloud-download-now"'), 'Must NOT offer download button if metadata only');
-    assert.ok(modalHtml.includes('Wi-Fi Transfer from PC'), 'Must offer Wi-Fi transfer option');
-    assert.ok(modalHtml.includes('tactile-btn-primary') && modalHtml.includes('id="btn-cloud-receive-pc"'), 'Wi-Fi transfer must be primary action');
+    assert.ok(!modalHtml.includes('id="btn-cloud-receive-pc"'), 'Must NOT offer broken LAN Wi-Fi transfer button');
+    assert.ok(modalHtml.includes('tactile-btn-primary') && modalHtml.includes('id="btn-cloud-pick-file"'), 'Select File must be primary action when metadata only');
   });
 
   it('renders full-download cloud modal when book has cloud file', async () => {
