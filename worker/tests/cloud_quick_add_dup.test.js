@@ -100,6 +100,7 @@ describe('Cloud Quick Add & Duplicate Detection', () => {
     assert.ok(opLogQuery, 'Must query user_op_log');
     assert.ok(!/LIMIT\s+1500\b/i.test(opLogQuery.sql), 'Must not truncate mined_words with LIMIT 1500');
     assert.ok(opLogQuery.sql.includes("'card'"), "Must include 'card' op_type alongside 'card_save' and 'save_card'");
+    assert.ok(opLogQuery.sql.includes('json_valid(payload)'), 'GET /api/known-words must guard json_extract with json_valid(payload)');
   });
 
   test('POST /api/cards/save detects duplicate when existing card has katakana reading vs hiragana request reading', async () => {

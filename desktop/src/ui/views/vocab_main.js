@@ -704,78 +704,83 @@ export class VocabMainView {
   }
 
   async loadInitialMetadata() {
-    try {
-      const [decksRes, knownRes] = await Promise.allSettled([
-        apiClient.getAnkiDecks(),
-        apiClient.getKnownWords()
-      ]);
+    const loadDecksPromise = (async () => {
+      try {
+        const decksValue = await apiClient.getAnkiDecks();
+        const fetchedDecks = Array.isArray(decksValue) ? decksValue : (decksValue?.decks || []);
+        const isConnected = Boolean(decksValue?.connected);
 
-      const fetchedDecks = decksRes.status === 'fulfilled'
-        ? (Array.isArray(decksRes.value) ? decksRes.value : (decksRes.value?.decks || []))
-        : [];
-      const isConnected = decksRes.status === 'fulfilled' && Boolean(decksRes.value?.connected);
-
-      let cachedDecks = [];
-      if (typeof localStorage !== 'undefined') {
-        try {
-          const raw = localStorage.getItem('kiroku:cached-anki-decks');
-          if (raw) cachedDecks = JSON.parse(raw);
-        } catch (err) {
-          console.debug('[VocabMain] Read cached decks error:', err);
-        }
-      }
-
-      const preferredDeck = await getUniversalAnkiDeck();
-      const baseDecks = isConnected
-        ? Array.from(new Set(fetchedDecks))
-        : Array.from(new Set([...cachedDecks, ...fetchedDecks, ...(preferredDeck ? [preferredDeck] : [])]));
-      const combinedDecks = baseDecks.filter(Boolean);
-      if (combinedDecks.length > 0) {
-        this.ankiDecks = combinedDecks;
-        if (isConnected && typeof localStorage !== 'undefined') {
+        let cachedDecks = [];
+        if (typeof localStorage !== 'undefined') {
           try {
-            localStorage.setItem('kiroku:cached-anki-decks', JSON.stringify(this.ankiDecks));
+            const raw = localStorage.getItem('kiroku:cached-anki-decks');
+            if (raw) cachedDecks = JSON.parse(raw);
           } catch (err) {
-            console.debug('[VocabMain] Cache write error:', err);
+            console.debug('[VocabMain] Read cached decks error:', err);
           }
         }
-        const select = document.getElementById('select-deck');
-        if (select) {
-          const previousValue = select.value;
-          select.innerHTML = this.ankiDecks.map(d => `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join('');
 
-          if (preferredDeck && this.ankiDecks.includes(preferredDeck)) {
+        const preferredDeck = await getUniversalAnkiDeck();
+        const baseDecks = isConnected
+          ? Array.from(new Set(fetchedDecks))
+          : Array.from(new Set([...cachedDecks, ...fetchedDecks, ...(preferredDeck ? [preferredDeck] : [])]));
+        const combinedDecks = baseDecks.filter(Boolean);
+        if (combinedDecks.length > 0) {
+          this.ankiDecks = combinedDecks;
+          if (isConnected && typeof localStorage !== 'undefined') {
+            try {
+              localStorage.setItem('kiroku:cached-anki-decks', JSON.stringify(this.ankiDecks));
+            } catch (err) {
+              console.debug('[VocabMain] Cache write error:', err);
+            }
+          }
+          const select = document.getElementById('select-deck');
+          if (select) {
+            const previousValue = select.value;
+            select.innerHTML = this.ankiDecks.map(d => `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join('');
+
+            if (preferredDeck && this.ankiDecks.includes(preferredDeck)) {
+              select.value = preferredDeck;
+            } else if (previousValue && previousValue !== 'Default' && this.ankiDecks.includes(previousValue)) {
+              select.value = previousValue;
+            } else if (this.ankiDecks.some(d => d !== 'Default')) {
+              select.value = this.ankiDecks.find(d => d !== 'Default');
+            } else if (this.ankiDecks.length > 0) {
+              select.value = this.ankiDecks[0];
+            }
+          }
+        } else if (preferredDeck) {
+          this.ankiDecks = [preferredDeck];
+          const select = document.getElementById('select-deck');
+          if (select) {
+            select.innerHTML = `<option value="${escapeHtml(preferredDeck)}">${escapeHtml(preferredDeck)}</option>`;
             select.value = preferredDeck;
-          } else if (previousValue && previousValue !== 'Default' && this.ankiDecks.includes(previousValue)) {
-            select.value = previousValue;
-          } else if (this.ankiDecks.some(d => d !== 'Default')) {
-            select.value = this.ankiDecks.find(d => d !== 'Default');
-          } else if (this.ankiDecks.length > 0) {
-            select.value = this.ankiDecks[0];
           }
         }
-      } else if (preferredDeck) {
-        this.ankiDecks = [preferredDeck];
-        const select = document.getElementById('select-deck');
-        if (select) {
-          select.innerHTML = `<option value="${escapeHtml(preferredDeck)}">${escapeHtml(preferredDeck)}</option>`;
-          select.value = preferredDeck;
-        }
+      } catch (err) {
+        console.debug('[VocabMain] Failed to load decks:', err);
       }
+    })();
 
-      if (knownRes.status === 'fulfilled' && knownRes.value) {
-        const mined = knownRes.value.mined_words || [];
-        const words = [
-          ...(knownRes.value.marked_known || []),
-          ...mined
-        ];
-        this.knownWordsSet = new Set(words);
-        this.savedWordsSet = new Set(mined.map((w) => String(w || '').normalize('NFKC').trim()).filter(Boolean));
-        this._syncSavedIndicators();
+    const loadKnownPromise = (async () => {
+      try {
+        const knownValue = await apiClient.getKnownWords();
+        if (knownValue) {
+          const mined = knownValue.mined_words || [];
+          const words = [
+            ...(knownValue.marked_known || []),
+            ...mined
+          ];
+          this.knownWordsSet = new Set(words);
+          this.savedWordsSet = new Set(mined.map((w) => String(w || '').normalize('NFKC').trim()).filter(Boolean));
+          this._syncSavedIndicators();
+        }
+      } catch (err) {
+        console.warn('[VocabMain] Failed to load known words:', err);
       }
-    } catch (err) {
-      console.warn('[VocabMain] Failed to load metadata:', err);
-    }
+    })();
+
+    await Promise.allSettled([loadKnownPromise, loadDecksPromise]);
   }
 
   setupWanakana() {
@@ -1378,6 +1383,16 @@ export class VocabMainView {
     return this.savedWordsSet.has(raw) || this.savedWordsSet.has(raw.normalize('NFKC').trim());
   }
 
+  _updateSaveButtonState(isAlreadySaved) {
+    const saveBtn = document.getElementById('btn-save-card');
+    if (!saveBtn) return;
+    saveBtn.disabled = isAlreadySaved;
+    const label = saveBtn.querySelector('span');
+    if (label) {
+      label.textContent = isAlreadySaved ? 'Already Saved' : 'Save Card';
+    }
+  }
+
   _syncSavedIndicators() {
     const dropdown = document.getElementById('candidate-dropdown');
     if (dropdown && dropdown.style.display === 'block' && Array.isArray(this._lastCandidateResults) && this._lastCandidateResults.length > 0) {
@@ -1394,6 +1409,7 @@ export class VocabMainView {
           <span class="anki-status-text text-warning">Already Saved</span>
         `;
       }
+      this._updateSaveButtonState(isAlreadySaved);
       this.updateKnownBadge(expr);
     }
   }
@@ -1548,6 +1564,7 @@ export class VocabMainView {
         statusPill.innerHTML = '';
       }
     }
+    this._updateSaveButtonState(isAlreadySaved);
 
     const sanitizeGloss = (txt) => this.sanitizeGlossText(txt);
 
@@ -1727,18 +1744,32 @@ export class VocabMainView {
       return;
     }
 
+    if (this._isWordSaved(cardPayload.expression, this.currentTerm)) {
+      if (statusPill) {
+        statusPill.style.display = 'inline-flex';
+        statusPill.innerHTML = `
+          <span class="anki-status-dot" style="background: var(--status-amber);"></span>
+          <span class="anki-status-text text-warning">Already Saved (${escapeHtml(cardPayload.expression)})</span>
+        `;
+      }
+      this._updateSaveButtonState(true);
+      return;
+    }
+
     if (btn) {
       btn.disabled = true;
       btn.classList.add('is-stamping');
     }
 
+    let savedOrDup = false;
     try {
       const result = typeof apiClient.saveAndSyncCard === 'function'
         ? await apiClient.saveAndSyncCard(cardPayload)
         : await apiClient.saveCard(cardPayload);
       this.knownWordsSet.add(cardPayload.expression);
       if (!this.savedWordsSet) this.savedWordsSet = new Set();
-      this.savedWordsSet.add(cardPayload.expression);
+      this.savedWordsSet.add(cardPayload.expression.normalize('NFKC').trim());
+      savedOrDup = true;
       const isDup = Boolean(result?.is_duplicate || result?.status === 'already_saved');
       const isSynced = result?.sync_status === 'synced';
       const statusLabel = isDup
@@ -1755,6 +1786,7 @@ export class VocabMainView {
           <span class="anki-status-text ${textClass}">${statusLabel}</span>
         `;
       }
+      this._updateSaveButtonState(true);
       this.clearDraft();
     } catch (err) {
       this.showError(`Save Failed: ${err.message}`);
@@ -1767,8 +1799,8 @@ export class VocabMainView {
       }
     } finally {
       if (btn) {
-        btn.disabled = false;
         btn.classList.remove('is-stamping');
+        if (!savedOrDup) btn.disabled = false;
       }
     }
   }

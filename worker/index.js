@@ -2379,7 +2379,7 @@ app.get('/api/known-words', async (c, next) => {
   const minedWords = [];
   const txRes = await executeTursoTransaction(c, [
     { sql: `SELECT word FROM user_known_words WHERE user_id = ? AND status = 'known'`, args: [userId] },
-    { sql: `SELECT json_extract(payload, '$.expression'), json_extract(payload, '$.normalized_expression') FROM user_op_log WHERE user_id = ? AND op_type IN ('card_save', 'save_card', 'card') ORDER BY created_at DESC`, args: [userId] },
+    { sql: `SELECT json_extract(payload, '$.expression'), json_extract(payload, '$.normalized_expression') FROM user_op_log WHERE user_id = ? AND op_type IN ('card_save', 'save_card', 'card') AND json_valid(payload) = 1 ORDER BY created_at DESC`, args: [userId] },
   ]);
   const kwRes = txRes?.[0];
   const opRes = txRes?.[1];
@@ -2566,6 +2566,7 @@ app.post('/api/cards/save', async (c, next) => {
   const dupRes = await queryTurso(c, `
     SELECT id, payload FROM user_op_log
     WHERE user_id = ? AND op_type IN ('card_save', 'save_card', 'card')
+      AND json_valid(payload) = 1
       AND (
         json_extract(payload, '$.expression') IN (?, ?)
         OR json_extract(payload, '$.normalized_expression') IN (?, ?)

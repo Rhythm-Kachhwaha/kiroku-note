@@ -294,4 +294,12 @@ test('Vocab Main: Initializes savedWordsSet, syncs on kiroku:data-changed, and r
     content.includes('_syncSavedIndicators('),
     'VocabMainView must call _syncSavedIndicators() after loadInitialMetadata updates savedWordsSet'
   );
+  assert.ok(
+    !content.includes('Promise.allSettled([\n        apiClient.getAnkiDecks(),\n        apiClient.getKnownWords()\n      ])'),
+    'loadInitialMetadata must not block getKnownWords() on slow cloud getAnkiDecks() calls'
+  );
+  assert.ok(
+    content.includes('saveBtn.disabled = isAlreadySaved'),
+    'displayTerm/_syncSavedIndicators must disable #btn-save-card when word is already saved'
+  );
 });
