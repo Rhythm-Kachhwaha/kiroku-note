@@ -4306,8 +4306,9 @@ export class MangaView {
       this._activeOcrAbort = null;
     }
 
-    // Open UI immediately so the click feels instantaneous
-    if (this.inspectorMode === 'popover') {
+    // Open UI immediately so the click feels instantaneous; never open floating popover while sidepanel is open
+    const usePopover = this.inspectorMode === 'popover' && !this.sidebarVisible;
+    if (usePopover) {
       this.openPopover(anchor);
     } else {
       this.openSidebar();
@@ -5051,16 +5052,21 @@ export class MangaView {
   }
 
   openSidebar() {
+    const wasVisible = this.sidebarVisible;
     this.sidebarVisible = true;
+    this.inspectorMode = 'sidebar';
+    this.closePopover();
     const sidebar = this.container?.querySelector('#manga-study-sidebar');
     if (sidebar) sidebar.style.display = 'flex';
     const btnSidebar = this.container?.querySelector('#btn-toggle-study-sidebar');
     if (btnSidebar) btnSidebar.classList.add('is-active');
-    const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (cb) => setTimeout(cb, 0);
-    raf(() => {
-      this.applyZoom();
-      this.renderBubbleOverlays();
-    });
+    if (!wasVisible) {
+      const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (cb) => setTimeout(cb, 0);
+      raf(() => {
+        this.applyZoom();
+        this.renderBubbleOverlays();
+      });
+    }
   }
 
   closeSidebar() {
@@ -5458,6 +5464,10 @@ export class MangaView {
    * Floating Popover & Yomitan Dictionary Lookup
    * ------------------------------------------------------------------------- */
   openPopover(anchor) {
+    if (this.sidebarVisible) {
+      this.closeSidebar();
+    }
+    this.inspectorMode = 'popover';
     const popover = this.container?.querySelector('#manga-floating-popover');
     if (!popover) return;
 

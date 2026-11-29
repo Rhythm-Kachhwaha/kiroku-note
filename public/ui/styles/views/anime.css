@@ -302,8 +302,8 @@
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  background: var(--surface-card);
-  border: 1px solid var(--border-subtle);
+  background: var(--ink-surface);
+  border: 1.5px solid var(--border-subtle);
   border-radius: var(--radius-md);
   padding: 0.65rem 1rem;
   margin-bottom: 1.25rem;
@@ -311,19 +311,55 @@
 
 .continue-badge {
   background: var(--surface-hover);
-  color: var(--text-primary);
+  color: var(--gold);
+  border: 1px solid var(--border-subtle);
   font-family: var(--font-sans);
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   font-weight: 700;
-  padding: 0.2rem 0.5rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 0.2rem 0.55rem;
   border-radius: var(--radius-sm);
+  flex-shrink: 0;
 }
 
 .continue-title {
   font-family: var(--font-japanese);
-  font-size: 0.9rem;
+  font-size: 0.92rem;
   font-weight: 600;
   color: var(--text-primary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.anime-continue-actions {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+
+.anime-continue-dismiss-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.anime-continue-dismiss-btn:hover {
+  color: var(--text-primary);
+  border-color: var(--text-muted);
+  background: var(--surface-hover);
 }
 
 .continue-time {
@@ -334,8 +370,10 @@
 }
 
 .anime-grid-continue-btn {
-  margin-left: auto;
+  margin-top: 0 !important;
   width: auto !important;
+  padding: 0.44rem 0.9rem !important;
+  font-size: 0.82rem !important;
   flex-shrink: 0;
 }
 
@@ -834,23 +872,26 @@
   margin-top: 0.75rem;
   padding: 0.6rem 0.9rem;
   border-radius: var(--radius-md);
-  border: 1px solid var(--accent-primary);
-  background: var(--accent-primary);
-  color: var(--text-primary);
+  border: 1.5px solid var(--tactile-stroke);
+  background: var(--vermilion);
+  color: var(--warm-paper);
+  box-shadow: 2px 2px 0 var(--tactile-stroke);
   font-family: var(--font-sans);
   font-size: 0.85rem;
   font-weight: 700;
   cursor: pointer;
-  transition: transform 0.16s var(--ease-out), opacity 0.16s var(--ease-out);
+  transition: transform 0.16s var(--ease-out), background 0.16s var(--ease-out), box-shadow 0.16s var(--ease-out);
 }
 
 .anime-continue-watch-btn:hover {
-  opacity: 0.92;
-  transform: translateY(-1px);
+  background: var(--vermilion-active);
+  transform: translate(-1px, -1px);
+  box-shadow: 3px 3px 0 var(--tactile-stroke);
 }
 
 .anime-continue-watch-btn:active {
-  transform: translateY(0);
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 var(--tactile-stroke);
 }
 
 .detail-synopsis {

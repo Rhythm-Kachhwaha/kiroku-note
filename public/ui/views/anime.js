@@ -656,9 +656,25 @@ export class AnimeView {
     // Determine most recently watched series for the Continue Watching banner
     let continueCandidate = null;
     let bestTs = -1;
+
+    // 1. Check recentSessions from extension/backend first for freshest watch timestamp
+    const sessionBySeries = new Map();
+    for (const sess of (this.recentSessions || [])) {
+      const sName = (sess?.series || '').trim();
+      if (!sName) continue;
+      const sTs = Number(sess?.last_watched_at || 0) || (sess?.ts ? Date.parse(sess.ts) || 0 : 0);
+      const prev = sessionBySeries.get(sName);
+      if (!prev || sTs > prev.ts) {
+        sessionBySeries.set(sName, { ts: sTs, sess });
+      }
+    }
+
     for (const item of sorted) {
       const eps = Array.isArray(item.episodes) ? item.episodes : [];
       let itemTs = Number(item.last_watched_at || 0) || (item.ts ? Date.parse(item.ts) || 0 : 0);
+      const sessInfo = sessionBySeries.get((item.series || '').trim());
+      if (sessInfo && sessInfo.ts > itemTs) itemTs = sessInfo.ts;
+
       let latestEp = eps[0] || null;
       let latestEpTs = -1;
       for (const ep of eps) {
@@ -669,32 +685,51 @@ export class AnimeView {
         }
         if (epTs > itemTs) itemTs = epTs;
       }
+      const url = this._getSeriesContinueWatchUrl(item);
+      if (!url) continue;
       if (itemTs > bestTs) {
         bestTs = itemTs;
-        continueCandidate = { series: item, episode: latestEp };
+        continueCandidate = { series: item, episode: latestEp, url, ts: itemTs };
       }
     }
 
     let continueBannerHtml = '';
-    if (continueCandidate) {
+    if (continueCandidate && continueCandidate.url) {
       const recSeries = continueCandidate.series;
       const recEp = continueCandidate.episode;
       const recTitle = escapeHtml(this.getSeriesTitle(recSeries));
-      const recUrl = this._getSeriesContinueWatchUrl(recSeries);
+      const recUrl = continueCandidate.url;
       const epNum = recEp ? this._parseEpisodeNum(recEp) : null;
       const epLabel = epNum ? `Episode ${epNum}` : (recEp?.title ? escapeHtml(recEp.title) : '');
-      continueBannerHtml = `
-        <div class="anime-continue-strip" id="anime-continue-strip">
-          <span class="continue-badge">Resume</span>
-          <span class="continue-title">${recTitle}${epLabel ? ` — ${epLabel}` : ''}</span>
-          <button type="button" class="anime-continue-watch-btn anime-grid-continue-btn" id="anime-grid-continue-btn" data-series="${escapeHtml(recSeries.series || '')}" data-watch-url="${escapeHtml(recUrl)}" title="${escapeHtml(recUrl || 'Open series')}">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
-              <polygon points="6 4 20 12 6 20 6 4"></polygon>
-            </svg>
-            <span>Continue Watching</span>
-          </button>
-        </div>
-      `;
+      const continueKey = `${recSeries.series || ''}::${epLabel}::${continueCandidate.ts || 0}`;
+      let dismissedKey = '';
+      try {
+        if (typeof localStorage !== 'undefined') {
+          dismissedKey = localStorage.getItem('kiroku.anime.dismissed_continue_key') || '';
+        }
+      } catch (_) {}
+
+      if (dismissedKey !== continueKey) {
+        continueBannerHtml = `
+          <div class="anime-continue-strip" id="anime-continue-strip" data-continue-key="${escapeHtml(continueKey)}">
+            <span class="continue-badge">Resume</span>
+            <span class="continue-title">${recTitle}${epLabel ? ` — ${epLabel}` : ''}</span>
+            <div class="anime-continue-actions">
+              <button type="button" class="anime-continue-watch-btn anime-grid-continue-btn" id="anime-grid-continue-btn" data-watch-url="${escapeHtml(recUrl)}" title="${escapeHtml(recUrl)}">
+                <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true">
+                  <polygon points="6 4 20 12 6 20 6 4"></polygon>
+                </svg>
+                <span>Continue Watching</span>
+              </button>
+              <button type="button" class="anime-continue-dismiss-btn" id="anime-continue-dismiss-btn" title="Dismiss" aria-label="Dismiss Continue Watching">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+                  <path d="M18 6L6 18M6 6l12 12"></path>
+                </svg>
+              </button>
+            </div>
+          </div>
+        `;
+      }
     }
 
     return `
@@ -809,7 +844,20 @@ export class AnimeView {
       return tb - ta;
     });
     for (const ep of eps) {
-      if (isHttpUrl(ep?.source_url)) return ep.source_url.trim();
+      const cand = ep?.source_url || ep?.url || ep?.watch_url || ep?.page_url || '';
+      if (isHttpUrl(cand)) return cand.trim();
+    }
+    if (isHttpUrl(seriesObj.source_url)) {
+      return seriesObj.source_url.trim();
+    }
+    const targetSeriesName = (seriesObj.series || '').trim().toLowerCase();
+    if (targetSeriesName && Array.isArray(this.recentSessions)) {
+      for (const sess of this.recentSessions) {
+        if ((sess?.series || '').trim().toLowerCase() === targetSeriesName) {
+          const cand = sess?.source_url || sess?.url || sess?.page_url || '';
+          if (isHttpUrl(cand)) return cand.trim();
+        }
+      }
     }
     if (Array.isArray(this.seriesCards)) {
       for (const card of this.seriesCards) {
@@ -3128,21 +3176,36 @@ export class AnimeView {
       };
     }
 
-    // Grid Continue Watching button
+    // Grid Continue Watching button (strictly opens source URL)
     const gridContinueBtn = this.container.querySelector('#anime-grid-continue-btn');
     if (gridContinueBtn) {
       gridContinueBtn.onclick = (e) => {
+        e.preventDefault();
         e.stopPropagation();
         const url = gridContinueBtn.dataset.watchUrl || '';
-        if (url && /^https?:\/\//i.test(url) && typeof window !== 'undefined' && typeof window.open === 'function') {
+        if (!url || !/^https?:\/\//i.test(url)) return;
+        if (typeof window !== 'undefined' && window.desktopAPI?.openExternal) {
+          window.desktopAPI.openExternal(url);
+        } else if (typeof window !== 'undefined' && typeof window.open === 'function') {
           window.open(url, '_blank', 'noopener,noreferrer');
-          return;
         }
-        const seriesName = gridContinueBtn.dataset.series || '';
-        const target = (this.seriesList || []).find(s => s.series === seriesName);
-        if (target) {
-          this.openSeriesDetail(target);
-        }
+      };
+    }
+
+    // Dismiss Continue Watching banner
+    const dismissContinueBtn = this.container.querySelector('#anime-continue-dismiss-btn');
+    if (dismissContinueBtn) {
+      dismissContinueBtn.onclick = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const strip = this.container?.querySelector('#anime-continue-strip');
+        const key = strip?.dataset?.continueKey || '';
+        try {
+          if (key && typeof localStorage !== 'undefined') {
+            localStorage.setItem('kiroku.anime.dismissed_continue_key', key);
+          }
+        } catch (_) {}
+        if (strip) strip.remove();
       };
     }
 
@@ -3622,7 +3685,8 @@ export class AnimeView {
               poster_url: posterUrl || ep.poster_url || '',
               synopsis: synopsis || ep.synopsis || '',
               media_type: mediaType,
-              cue_hash: ep.hash || ''
+              cue_hash: ep.hash || '',
+              source_url: ep.source_url || ''
             });
           }
         }

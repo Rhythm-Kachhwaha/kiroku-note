@@ -380,6 +380,7 @@ def get_series(
                         p.series_id, p.episode_number, p.last_position_ms, p.duration_ms,
                         p.completed, p.mined_card_count, p.last_watched_at, p.poster_url,
                         p.series_title, p.title_native, p.title_english, p.synopsis, p.media_type,
+                        p.source_url,
                         COALESCE(NULLIF(p.cue_hash, ''), c.cue_hash, '') AS cue_hash,
                         CASE WHEN c.cue_hash IS NOT NULL THEN 1 ELSE 0 END AS has_cues,
                         COALESCE(c.known_pct, 0.0) AS known_pct,
@@ -431,6 +432,7 @@ def get_series(
                         "last_watched_at": r.get("last_watched_at"),
                         "has_cues": bool(r.get("has_cues") or r.get("cue_hash")),
                         "episode_number": ep_num,
+                        "source_url": r.get("source_url") or "",
                     })
 
                 # Also surface any user cues that haven't been recorded in progress yet
