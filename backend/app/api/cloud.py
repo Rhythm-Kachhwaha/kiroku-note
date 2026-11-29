@@ -58,6 +58,7 @@ class AnimeProgressRecord(BaseModel):
     synopsis: Optional[str] = ""
     media_type: Optional[str] = "anime"
     cue_hash: Optional[str] = ""
+    source_url: Optional[str] = ""
 
 
 class AnimeProgressBatch(BaseModel):
@@ -216,7 +217,7 @@ def get_user_anime_progress(
             """
             SELECT series_id, episode_number, last_position_ms, duration_ms,
                    completed, mined_card_count, last_watched_at, poster_url,
-                   series_title, title_native, title_english, synopsis, media_type, cue_hash
+                   series_title, title_native, title_english, synopsis, media_type, cue_hash, source_url
             FROM user_anime_progress
             WHERE user_id = ? AND series_id = ?
             ORDER BY episode_number ASC
@@ -228,7 +229,7 @@ def get_user_anime_progress(
             """
             SELECT series_id, episode_number, last_position_ms, duration_ms,
                    completed, mined_card_count, last_watched_at, poster_url,
-                   series_title, title_native, title_english, synopsis, media_type, cue_hash
+                   series_title, title_native, title_english, synopsis, media_type, cue_hash, source_url
             FROM user_anime_progress
             WHERE user_id = ?
             ORDER BY last_watched_at DESC
@@ -280,7 +281,8 @@ def save_user_anime_progress(
                     title_native = CASE WHEN ? != '' THEN ? ELSE title_native END,
                     title_english = CASE WHEN ? != '' THEN ? ELSE title_english END,
                     synopsis = CASE WHEN LENGTH(?) > LENGTH(synopsis) THEN ? ELSE synopsis END,
-                    media_type = ?
+                    media_type = ?,
+                    source_url = CASE WHEN ? != '' THEN ? ELSE source_url END
                 WHERE user_id = ? AND cue_hash = ?
                 """,
                 [
@@ -292,6 +294,7 @@ def save_user_anime_progress(
                     record.title_english or "", record.title_english or "",
                     record.synopsis or "", record.synopsis or "",
                     record.media_type or "anime",
+                    record.source_url or "", record.source_url or "",
                     user_id, record.cue_hash,
                 ],
             )
@@ -302,8 +305,8 @@ def save_user_anime_progress(
         INSERT INTO user_anime_progress (
             user_id, series_id, episode_number, last_position_ms, duration_ms,
             completed, mined_card_count, last_watched_at, poster_url,
-            series_title, title_native, title_english, synopsis, media_type, cue_hash
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            series_title, title_native, title_english, synopsis, media_type, cue_hash, source_url
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (user_id, series_id, episode_number) DO UPDATE SET
             last_position_ms = MAX(user_anime_progress.last_position_ms, excluded.last_position_ms),
             duration_ms = MAX(user_anime_progress.duration_ms, excluded.duration_ms),
@@ -316,14 +319,15 @@ def save_user_anime_progress(
             title_english = CASE WHEN excluded.title_english != '' THEN excluded.title_english ELSE user_anime_progress.title_english END,
             synopsis = CASE WHEN LENGTH(excluded.synopsis) > LENGTH(user_anime_progress.synopsis) THEN excluded.synopsis ELSE user_anime_progress.synopsis END,
             media_type = excluded.media_type,
-            cue_hash = CASE WHEN excluded.cue_hash != '' THEN excluded.cue_hash ELSE user_anime_progress.cue_hash END
+            cue_hash = CASE WHEN excluded.cue_hash != '' THEN excluded.cue_hash ELSE user_anime_progress.cue_hash END,
+            source_url = CASE WHEN excluded.source_url != '' THEN excluded.source_url ELSE user_anime_progress.source_url END
         """,
         [
             user_id, record.series_id, record.episode_number, record.last_position_ms,
             record.duration_ms, record.completed, record.mined_card_count, last_watched,
             record.poster_url or "", record.series_title or "", record.title_native or "",
             record.title_english or "", record.synopsis or "", record.media_type or "anime",
-            record.cue_hash or ""
+            record.cue_hash or "", record.source_url or ""
         ]
     )
     return {"ok": True, "persisted": True}
@@ -351,8 +355,8 @@ def save_user_anime_progress_batch(
         INSERT INTO user_anime_progress (
             user_id, series_id, episode_number, last_position_ms, duration_ms,
             completed, mined_card_count, last_watched_at, poster_url,
-            series_title, title_native, title_english, synopsis, media_type, cue_hash
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            series_title, title_native, title_english, synopsis, media_type, cue_hash, source_url
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (user_id, series_id, episode_number) DO UPDATE SET
             last_position_ms = MAX(user_anime_progress.last_position_ms, excluded.last_position_ms),
             duration_ms = MAX(user_anime_progress.duration_ms, excluded.duration_ms),
@@ -365,14 +369,15 @@ def save_user_anime_progress_batch(
             title_english = CASE WHEN excluded.title_english != '' THEN excluded.title_english ELSE user_anime_progress.title_english END,
             synopsis = CASE WHEN LENGTH(excluded.synopsis) > LENGTH(user_anime_progress.synopsis) THEN excluded.synopsis ELSE user_anime_progress.synopsis END,
             media_type = excluded.media_type,
-            cue_hash = CASE WHEN excluded.cue_hash != '' THEN excluded.cue_hash ELSE user_anime_progress.cue_hash END
+            cue_hash = CASE WHEN excluded.cue_hash != '' THEN excluded.cue_hash ELSE user_anime_progress.cue_hash END,
+            source_url = CASE WHEN excluded.source_url != '' THEN excluded.source_url ELSE user_anime_progress.source_url END
         """
         args = [
             user_id, r.series_id, r.episode_number, r.last_position_ms,
             r.duration_ms, r.completed, r.mined_card_count, last_watched,
             r.poster_url or "", r.series_title or "", r.title_native or "",
             r.title_english or "", r.synopsis or "", r.media_type or "anime",
-            r.cue_hash or ""
+            r.cue_hash or "", r.source_url or ""
         ]
         stmts.append((sql, args))
 
@@ -398,7 +403,7 @@ def get_user_anime_progress_series(
     try:
         rows = turso.fetchall(
             """SELECT episode_number, last_position_ms, duration_ms, completed, mined_card_count,
-                      last_watched_at, poster_url, series_title, title_native, title_english, synopsis, media_type
+                      last_watched_at, poster_url, series_title, title_native, title_english, synopsis, media_type, cue_hash, source_url
                FROM user_anime_progress
                WHERE user_id = ? AND series_id = ?
                ORDER BY episode_number ASC""",

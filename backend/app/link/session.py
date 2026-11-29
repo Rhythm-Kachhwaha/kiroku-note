@@ -23,7 +23,8 @@ CREATE TABLE IF NOT EXISTS link_session_stat (
     gap_words_seen INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     series TEXT,
-    episode_key TEXT
+    episode_key TEXT,
+    source_url TEXT NOT NULL DEFAULT ''
 );
 """
 
@@ -43,6 +44,8 @@ def init_session_stat_db(conn: Optional[sqlite3.Connection] = None) -> None:
             conn.execute("ALTER TABLE link_session_stat ADD COLUMN series TEXT")
         if "episode_key" not in cols:
             conn.execute("ALTER TABLE link_session_stat ADD COLUMN episode_key TEXT")
+        if "source_url" not in cols:
+            conn.execute("ALTER TABLE link_session_stat ADD COLUMN source_url TEXT NOT NULL DEFAULT ''")
         conn.commit()
     finally:
         if close_after:
@@ -60,6 +63,7 @@ def save_session_stat(
     created_at: Optional[str] = None,
     series: Optional[str] = None,
     episode_key: Optional[str] = None,
+    source_url: Optional[str] = None,
     conn: Optional[sqlite3.Connection] = None,
 ) -> Dict[str, Any]:
     """Persist session stat to link_session_stat."""
@@ -70,11 +74,12 @@ def save_session_stat(
     try:
         init_session_stat_db(conn)
         ts = created_at or datetime.now(timezone.utc).isoformat()
+        clean_url = (source_url or "").strip()
         cur = conn.execute(
             """
             INSERT INTO link_session_stat (
-                session_id, site, title, watch_seconds, lines_seen, words_mined, gap_words_seen, created_at, series, episode_key
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                session_id, site, title, watch_seconds, lines_seen, words_mined, gap_words_seen, created_at, series, episode_key, source_url
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 str(session_id),
@@ -87,6 +92,7 @@ def save_session_stat(
                 ts,
                 str(series) if series is not None else None,
                 str(episode_key) if episode_key is not None else None,
+                clean_url,
             ),
         )
         conn.commit()
@@ -103,6 +109,7 @@ def save_session_stat(
             "created_at": ts,
             "series": series,
             "episode_key": episode_key,
+            "source_url": clean_url,
         }
     finally:
         if close_after:
@@ -119,7 +126,7 @@ def list_session_stats(limit: int = 50, conn: Optional[sqlite3.Connection] = Non
         init_session_stat_db(conn)
         cur = conn.execute(
             """
-            SELECT id, session_id, site, title, watch_seconds, lines_seen, words_mined, gap_words_seen, created_at, series, episode_key
+            SELECT id, session_id, site, title, watch_seconds, lines_seen, words_mined, gap_words_seen, created_at, series, episode_key, source_url
             FROM link_session_stat
             ORDER BY id DESC
             LIMIT ?
@@ -140,6 +147,7 @@ def list_session_stats(limit: int = 50, conn: Optional[sqlite3.Connection] = Non
                 "created_at": row["created_at"] if isinstance(row, sqlite3.Row) else row[8],
                 "series": row["series"] if isinstance(row, sqlite3.Row) else (row[9] if len(row) > 9 else None),
                 "episode_key": row["episode_key"] if isinstance(row, sqlite3.Row) else (row[10] if len(row) > 10 else None),
+                "source_url": row["source_url"] if isinstance(row, sqlite3.Row) else (row[11] if len(row) > 11 else ""),
             }
             for row in rows
         ]

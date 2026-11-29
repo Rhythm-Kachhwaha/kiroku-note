@@ -28,6 +28,7 @@ class SessionStatCreate(BaseModel):
     gap_words_seen: int = 0
     series: Optional[str] = None
     episode_key: Optional[str] = None
+    source_url: Optional[str] = None
 
 
 from app.link.auth import resolve_link_user as _resolve_link_user
@@ -58,9 +59,13 @@ def get_sessions(
             from app.db.turso_client import get_turso_client
             turso = get_turso_client()
             if turso.is_configured:
+                try:
+                    turso.execute("ALTER TABLE user_anime_sessions ADD COLUMN source_url TEXT DEFAULT ''")
+                except Exception:
+                    pass
                 rows = turso.execute(
                     """
-                    SELECT session_id, site, title, watch_seconds, lines_seen, words_mined, gap_words_seen, series, episode_key, created_at
+                    SELECT session_id, site, title, watch_seconds, lines_seen, words_mined, gap_words_seen, series, episode_key, source_url, created_at
                     FROM user_anime_sessions
                     WHERE user_id = ?
                     ORDER BY created_at DESC
@@ -79,6 +84,7 @@ def get_sessions(
                         "gap_words_seen": r.get("gap_words_seen", 0),
                         "series": r.get("series"),
                         "episode_key": r.get("episode_key"),
+                        "source_url": r.get("source_url") or "",
                         "created_at": r.get("created_at")
                     }
                     for r in rows
@@ -122,28 +128,34 @@ def create_session_stat(
                         gap_words_seen INTEGER DEFAULT 0,
                         series TEXT,
                         episode_key TEXT,
+                        source_url TEXT DEFAULT '',
                         created_at INTEGER,
                         PRIMARY KEY (user_id, session_id)
                     )
                     """
                 )
+                try:
+                    turso.execute("ALTER TABLE user_anime_sessions ADD COLUMN source_url TEXT DEFAULT ''")
+                except Exception:
+                    pass
                 now_ts = int(time.time() * 1000)
                 turso.execute(
                     """
                     INSERT INTO user_anime_sessions (
-                        user_id, session_id, site, title, watch_seconds, lines_seen, words_mined, gap_words_seen, series, episode_key, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        user_id, session_id, site, title, watch_seconds, lines_seen, words_mined, gap_words_seen, series, episode_key, source_url, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(user_id, session_id) DO UPDATE SET
                         watch_seconds = MAX(user_anime_sessions.watch_seconds, excluded.watch_seconds),
                         lines_seen = MAX(user_anime_sessions.lines_seen, excluded.lines_seen),
                         words_mined = MAX(user_anime_sessions.words_mined, excluded.words_mined),
                         gap_words_seen = MAX(user_anime_sessions.gap_words_seen, excluded.gap_words_seen),
+                        source_url = CASE WHEN excluded.source_url != '' THEN excluded.source_url ELSE user_anime_sessions.source_url END,
                         created_at = excluded.created_at
                     """,
                     [
                         user_id, stat.session_id, stat.site, stat.title, stat.watch_seconds,
                         stat.lines_seen, stat.words_mined, stat.gap_words_seen,
-                        stat.series or "", stat.episode_key or "", now_ts
+                        stat.series or "", stat.episode_key or "", stat.source_url or "", now_ts
                     ]
                 )
                 cloud_persisted = True
@@ -167,6 +179,7 @@ def create_session_stat(
             gap_words_seen=stat.gap_words_seen,
             series=stat.series,
             episode_key=stat.episode_key,
+            source_url=stat.source_url,
         )
         res["cloud_synced"] = cloud_persisted
         return res

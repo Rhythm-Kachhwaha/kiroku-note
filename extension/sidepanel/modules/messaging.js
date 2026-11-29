@@ -116,13 +116,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       animeTranscriptInstance.setActiveCue(message.cue);
     }
     if (typeof animeSessionLoggerInstance !== "undefined" && animeSessionLoggerInstance) {
-      if (message.series || message.cueHash || message.title || message.site) {
+      if (message.series || message.cueHash || message.title || message.site || message.sourceUrl || message.source_url) {
         animeSessionLoggerInstance.setEpisodeInfo({
           site: message.site,
           title: message.title,
           series: message.series,
+          episodeNumber: message.episodeNumber,
           episodeKey: message.episodeKey,
-          cueHash: message.cueHash
+          cueHash: message.cueHash,
+          sourceUrl: message.sourceUrl || message.source_url
         });
       }
       if (message.cue) animeSessionLoggerInstance.recordCueSeen(message.cue);

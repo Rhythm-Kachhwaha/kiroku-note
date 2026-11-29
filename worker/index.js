@@ -1319,7 +1319,7 @@ app.get('/api/link/sessions', async (c, next) => {
   await initTursoSchema(c);
   const res = await queryTurso(c, `
     SELECT session_id, episode_key, cue_hash, series, title, site, media_type,
-           watch_time_ms, lines_seen, words_mined, gap_words_encountered, updated_at
+           watch_time_ms, lines_seen, words_mined, gap_words_encountered, source_url, updated_at
     FROM user_sessions
     WHERE user_id = ?
     ORDER BY updated_at DESC
@@ -1337,7 +1337,8 @@ app.get('/api/link/sessions', async (c, next) => {
     lines_seen: Number(_cellVal(r[8], 0)) || 0,
     words_mined: Number(_cellVal(r[9], 0)) || 0,
     gap_words_encountered: Number(_cellVal(r[10], 0)) || 0,
-    updated_at: Number(_cellVal(r[11], 0)) || 0,
+    source_url: String(_cellVal(r[11], '')),
+    updated_at: Number(_cellVal(r[12], 0)) || 0,
   }));
   return c.json(sessions);
 });
@@ -1785,6 +1786,8 @@ app.get('/api/link/episodes/:cue_hash/inspect', async (c, next) => {
   const levelCounts = { N5: 0, N4: 0, N3: 0, N2: 0, N1: 0, Unranked: 0 };
   const allWordsMap = new Map();
   const gapWordsMap = new Map();
+  let totalContentOcc = 0;
+  let knownContentOcc = 0;
 
   for (const cue of (Array.isArray(cues) ? cues : [])) {
     const cueText = String(cue?.text || '').trim();
@@ -1807,6 +1810,11 @@ app.get('/api/link/episodes/:cue_hash/inspect', async (c, next) => {
 
       const reading = String(tok?.reading || tok?.canonical_reading || surface);
       const meaning = String(tok?.meaning || tok?.gloss || '');
+      const status = String(tok?.status || '').toLowerCase();
+      const tokPri = _LEVEL_PRIORITY[tokLevel] || 4;
+      const isTokKnown = knownSet.has(lemma) || knownSet.has(surface) || status === 'known' || status === 'mined' || (tokLevel !== 'Unranked' && tokPri >= learnerPri && status !== 'unknown');
+      totalContentOcc += 1;
+      if (isTokKnown) knownContentOcc += 1;
 
       if (!allWordsMap.has(lemma)) {
         allWordsMap.set(lemma, {
@@ -1814,6 +1822,7 @@ app.get('/api/link/episodes/:cue_hash/inspect', async (c, next) => {
           reading,
           meaning,
           jlpt: tokLevel,
+          is_known: isTokKnown,
           frequency: 1,
           context_sentence: cueText,
           image: cueImage,
@@ -1821,14 +1830,13 @@ app.get('/api/link/episodes/:cue_hash/inspect', async (c, next) => {
       } else {
         const ex = allWordsMap.get(lemma);
         ex.frequency += 1;
+        if (isTokKnown) ex.is_known = true;
         if (!ex.context_sentence && cueText) ex.context_sentence = cueText;
         if (!ex.image && cueImage) ex.image = cueImage;
       }
 
-      const tokPri = _LEVEL_PRIORITY[tokLevel] || 4;
-      const status = String(tok?.status || '').toLowerCase();
-      const isGap = !knownSet.has(lemma) && !knownSet.has(surface) && (
-        status === 'gap' || status === 'should_know' || status === 'unknown' || (!status && tokPri >= learnerPri)
+      const isGap = !knownSet.has(lemma) && !knownSet.has(surface) && status !== 'known' && status !== 'mined' && (
+        status === 'gap' || status === 'should_know' || status === 'should-know' || status === 'unknown' || status === 'unstyled' || !status
       );
       if (isGap) {
         if (!gapWordsMap.has(lemma)) {
@@ -1873,6 +1881,9 @@ app.get('/api/link/episodes/:cue_hash/inspect', async (c, next) => {
   const allWords = Array.from(allWordsMap.values()).sort((a, b) => b.frequency - a.frequency).slice(0, 500);
   const missedWords = Array.from(gapWordsMap.values()).sort((a, b) => b.frequency - a.frequency).slice(0, 200);
   const cuesAvailable = Array.isArray(cues) && cues.length > 0;
+  if (totalContentOcc > 0) {
+    epRecord.known_pct = Math.round((knownContentOcc / totalContentOcc) * 1000) / 10;
+  }
 
   return c.json({
     episode_record: epRecord,
@@ -2103,11 +2114,14 @@ app.post('/api/link/episodes/sync', async (c, next) => {
     } catch (_) {}
     for (const q of cleanedCues) {
       for (const t of (q.tokens || [])) {
-        const lem = String(t.lemma || t.surface || '').trim();
-        if (!lem || _EXCLUDED_POS.has(t.pos)) continue;
-        if (!_JP_CHAR_RE.test(t.surface || lem)) continue;
+        const surface = String(t.surface || '').trim();
+        const lem = String(t.lemma || surface).trim();
+        if (!surface || !lem || _EXCLUDED_POS.has(t.pos) || (t.pos && !_CONTENT_POS.has(t.pos))) continue;
+        if (!_JP_CHAR_RE.test(surface)) continue;
+        if (surface.length <= 1 && !_KANJI_CHAR_RE.test(surface)) continue;
+        if (_FUNCTION_WORDS.has(surface) || _FUNCTION_WORDS.has(lem)) continue;
         lemmas.add(lem);
-        if (t.status === 'known' || t.status === 'mined') knownLemmas.add(lem);
+        if (t.status === 'known' || t.status === 'mined' || knownLemmas.has(surface)) knownLemmas.add(lem);
       }
     }
     if (lemmas.size > 0) {
@@ -2306,13 +2320,14 @@ app.post('/api/link/sessions', async (c, next) => {
   await queryTurso(c, `
     INSERT INTO user_sessions (
       user_id, session_id, episode_key, cue_hash, series, title, site, media_type,
-      watch_time_ms, lines_seen, words_mined, gap_words_encountered, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      watch_time_ms, lines_seen, words_mined, gap_words_encountered, source_url, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (user_id, session_id) DO UPDATE SET
       watch_time_ms = MAX(user_sessions.watch_time_ms, excluded.watch_time_ms),
       lines_seen = MAX(user_sessions.lines_seen, excluded.lines_seen),
       words_mined = MAX(user_sessions.words_mined, excluded.words_mined),
       gap_words_encountered = MAX(user_sessions.gap_words_encountered, excluded.gap_words_encountered),
+      source_url = CASE WHEN excluded.source_url != '' THEN excluded.source_url ELSE user_sessions.source_url END,
       updated_at = excluded.updated_at
   `, [
     userId,
@@ -2327,6 +2342,7 @@ app.post('/api/link/sessions', async (c, next) => {
     Math.max(0, Number(body?.lines_seen || 0) || 0),
     Math.max(0, Number(body?.words_mined || 0) || 0),
     Math.max(0, Number(body?.gap_words_encountered ?? body?.gap_words_seen ?? 0) || 0),
+    String(body?.source_url || ''),
     nowTs,
   ]);
   return c.json({ ok: true, session_id: sessionId, cloud_synced: true });

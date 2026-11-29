@@ -277,6 +277,7 @@ export async function initTursoSchema(c) {
       mined_words_json TEXT,
       known_pct REAL DEFAULT 0.0,
       total_lines INTEGER DEFAULT 0,
+      source_url TEXT DEFAULT '',
       updated_at INTEGER,
       PRIMARY KEY (user_id, cue_hash)
     )`,
@@ -294,6 +295,7 @@ export async function initTursoSchema(c) {
       lines_seen INTEGER NOT NULL DEFAULT 0,
       words_mined INTEGER NOT NULL DEFAULT 0,
       gap_words_encountered INTEGER NOT NULL DEFAULT 0,
+      source_url TEXT DEFAULT '',
       updated_at INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY (user_id, session_id)
     )`,
@@ -467,6 +469,12 @@ export async function initTursoSchema(c) {
         } catch (_) {}
         try {
           await queryTurso(c, `ALTER TABLE user_episode_cues ADD COLUMN grammar_points_json TEXT DEFAULT '[]'`);
+        } catch (_) {}
+        try {
+          await queryTurso(c, `ALTER TABLE user_episode_cues ADD COLUMN source_url TEXT DEFAULT ''`);
+        } catch (_) {}
+        try {
+          await queryTurso(c, `ALTER TABLE user_sessions ADD COLUMN source_url TEXT DEFAULT ''`);
         } catch (_) {}
         initializedDatabases.add(cacheKey);
         schemaInitialized = true;

@@ -169,15 +169,24 @@
       if (cue._computedUnknownCount !== undefined) return cue._computedUnknownCount;
 
       let count = 0;
+      const EXCLUDED_POS = new Set(["助詞", "助動詞", "補助記号", "記号", "接頭辞", "接尾辞", "連体詞", "感動詞", "フィラー", "空白"]);
       if (Array.isArray(cue.tokens) && cue.tokens.length > 0) {
         count = cue.tokens.filter(t => {
           if (!t) return false;
+          const surface = String(t.surface || t.text || "").trim();
+          if (!surface) return false;
+          const posVal = t.pos;
+          const posHead = Array.isArray(posVal)
+            ? String(posVal[0] || "")
+            : String(posVal || "").split(/[-,]/)[0].trim();
+          if (EXCLUDED_POS.has(posHead)) return false;
+          if (!/[\u3040-\u309f\u30a0-\u30ff\u4e00-\u9fff]/.test(surface)) return false;
+          if (surface.length <= 1 && !/[\u4e00-\u9fff]/.test(surface)) return false;
           const status = t.status || "unstyled";
           if (status === "known" || status === "mined" || status === "mastered" || status === "should-know" || status === "should_know") {
             return false;
           }
           if (this.knownWords.size > 0) {
-            const surface = t.surface || t.text || "";
             const lemma = t.lemma || "";
             if (this.knownWords.has(surface) || this.knownWords.has(lemma)) return false;
           }

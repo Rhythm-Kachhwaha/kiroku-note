@@ -3084,7 +3084,8 @@
           episodeNumber: (epNum !== null && epNum !== undefined) ? epNum : 1,
           episodeKey: `generic/${safeSeries}/${epPart}`,
           cueHash: episodeHash,
-          mediaType: "anime"
+          mediaType: "anime",
+          sourceUrl: this.episodeMeta?.sourceUrl || (typeof location !== "undefined" ? location.href : "")
         };
 
         if (this.sessionLogger) {
@@ -3531,7 +3532,12 @@
             ? message.time * 1000
             : (typeof message.seconds === "number" ? message.seconds * 1000 : null));
         if (ms !== null && !isNaN(ms) && this.activeVideo) {
-          this.activeVideo.currentTime = Math.max(0, ms / 1000);
+          const targetSec = Math.max(0, ms / 1000);
+          if (this.activeAdapter?.capabilities?.seek && typeof this.activeAdapter.seek === "function") {
+            this.activeAdapter.seek(targetSec);
+          } else {
+            this.activeVideo.currentTime = targetSec;
+          }
           if (this.syncEngine && typeof this.syncEngine.sync === "function") {
             this.syncEngine.sync(true);
           }
@@ -3680,6 +3686,12 @@
       }
       if (message?.type === "KIROKU_OFFSET_UPDATED" && typeof message.offsetMs === "number") {
         this.syncEngine.setOffsetMs(message.offsetMs);
+        if (this.hudHost && typeof this.hudHost.setOffsetMs === "function") {
+          this.hudHost.setOffsetMs(message.offsetMs);
+        }
+        if (this.syncEngine && typeof this.syncEngine.sync === "function") {
+          this.syncEngine.sync(true);
+        }
         this.persistOffset(message.offsetMs);
         this.broadcastOffset(message.offsetMs);
         sendResponse?.({ ok: true, offsetMs: message.offsetMs });
@@ -3700,9 +3712,24 @@
         if (this.hudHost && typeof this.hudHost.setOffsetMs === "function") {
           this.hudHost.setOffsetMs(offsetMs);
         }
+        if (this.syncEngine && typeof this.syncEngine.sync === "function") {
+          this.syncEngine.sync(true);
+        }
         this.persistOffset(offsetMs);
         this.broadcastOffset(offsetMs);
         sendResponse?.({ ok: true, offset: offsetMs / 1000, offsetMs });
+        return true;
+      }
+      if (message?.type === "SELECT_YOUTUBE_TRACK" && typeof message.trackIndex === "number") {
+        if (this.ytAdapter && typeof this.ytAdapter.selectTrack === "function") {
+          this.ytAdapter.selectTrack(message.trackIndex).then(() => {
+            sendResponse?.({ ok: true, trackIndex: message.trackIndex });
+          }).catch(err => {
+            sendResponse?.({ ok: false, error: err?.message || "TRACK_SELECT_FAILED" });
+          });
+          return true;
+        }
+        sendResponse?.({ ok: false, error: "NO_YOUTUBE_ADAPTER" });
         return true;
       }
       if (message?.type === "SET_SUBTITLE_POSITION" && message.position) {
@@ -4024,25 +4051,8 @@
       if (ytMod && typeof ytMod.YouTubeAdapter === "function" && ytMod.isYouTubePage()) {
         this.ytAdapter = new ytMod.YouTubeAdapter({
           onCuesLoaded: (cues, track) => {
-            this.syncEngine.setCues(cues);
-            this.activeFilename = `YouTube CC (${track.name || track.languageCode})`;
-            try {
-              if (typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
-                chrome.runtime.sendMessage({
-                  type: "SUBTITLE_FILE_LOADED",
-                  filename: this.activeFilename
-                }).catch(() => { });
-              }
-            } catch (_) { }
-            this.broadcastActiveCue(this.syncEngine.currentCue);
-            if (this.hud) {
-              this.hud.setSubStatus({
-                source: this.activeFilename ? "file" : "embedded",
-                name: this.activeFilename || "subtitles",
-                count: this.syncEngine.cues.length,
-                offsetMs: this.syncEngine.offsetMs || 0
-              });
-            }
+            const filename = `YouTube CC (${track.name || track.languageCode})`;
+            this.handleCuesLoaded(cues, filename);
           }
         });
         this.ytAdapter.setDisplayEnabled(this.subtitlesDisplayEnabled);
@@ -4193,7 +4203,8 @@
           episodeNumber: meta?.episodeNumber || 1,
           episodeKey: meta?.episodeKey || "",
           cueHash: meta?.cueHash || "",
-          mediaType: meta?.mediaType || "anime"
+          mediaType: meta?.mediaType || "anime",
+          sourceUrl: meta?.sourceUrl || ""
         });
       } else if (meta) {
         this.sessionLogger.setEpisodeInfo(meta);

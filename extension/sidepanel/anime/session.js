@@ -73,7 +73,7 @@
 
     setEpisodeInfo(info = {}) {
       if (!info || typeof info !== "object") return;
-      const { site, title, series, episodeKey, cueHash, mediaType, sourceUrl, source_url } = info;
+      const { site, title, series, episodeNumber, episode_number, episodeKey, cueHash, mediaType, sourceUrl, source_url } = info;
       const isGeneric = (str) => !str || /^(?:Netflix\s+Subtitles(?:\s*\(Live\))?|YouTube\s+CC(?:\s*\([^)]*\))?|Embedded\s+Subtitles|No\s+subtitles(?:\s+loaded)?|subtitles|Anime|none)$/i.test(String(str).trim());
 
       const nextUrl = sourceUrl || source_url;
@@ -86,6 +86,10 @@
       }
       if (series && (!this.series || !isGeneric(series) || isGeneric(this.series))) {
         this.series = series;
+      }
+      const nextEpNum = typeof episodeNumber === "number" ? episodeNumber : (typeof episode_number === "number" ? episode_number : null);
+      if (nextEpNum && nextEpNum > 0) {
+        this.episodeNumber = nextEpNum;
       }
       if (episodeKey && (!this.episodeKey || !this.episodeKey.includes("generic/unknown") || !episodeKey.includes("unknown"))) {
         this.episodeKey = episodeKey;
@@ -275,7 +279,8 @@
         gap_words_encountered: this.gapWordsSeen,
         cue_hash: this.cueHash || undefined,
         series: this.series || undefined,
-        episode_key: this.episodeKey || undefined
+        episode_key: this.episodeKey || undefined,
+        source_url: this.sourceUrl || undefined
       };
     }
 

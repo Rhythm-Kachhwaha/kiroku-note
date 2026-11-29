@@ -279,6 +279,10 @@
       let knownTokens = 0;
       let totalTokens = 0;
 
+      const CONTENT_POS = new Set(["名詞", "動詞", "形容詞", "形状詞", "副詞"]);
+      const EXCLUDED_POS = new Set(["助詞", "助動詞", "補助記号", "記号", "接頭辞", "接尾辞", "連体詞", "感動詞", "フィラー", "空白"]);
+      const FUNCTION_WORDS = new Set(["する", "いる", "ある", "なる", "おる", "くる", "いく", "できる", "しまう", "みる", "おく", "くる", "やる", "あげる", "もらう", "くれる", "いう", "こと", "もの", "よう", "ところ", "ため", "はず", "わけ", "つもり", "まま", "ほう", "うち", "とき", "あと", "まえ", "ほか", "それ", "これ", "あれ", "どれ", "ここ", "そこ", "あそこ", "どこ", "この", "その", "あの", "どの", "こう", "そう", "ああ", "どう", "なに", "なん", "だれ", "いつ", "なぜ", "どう", "さん", "ちゃん", "くん", "さま", "たち", "など", "くらい", "ぐらい", "ほど", "だけ", "ばかり", "しか", "まで", "から", "より", "ので", "のに", "けど", "けれど", "けれども", "でも", "しかし", "そして", "それで", "だから", "また", "もう", "まだ", "すぐ", "とても", "ちょっと", "みんな", "すべて"]);
+
       for (const cue of cues) {
         let tokens = Array.isArray(cue.tokens) && cue.tokens.length > 0 ? cue.tokens : null;
         if (!tokens && typeof annotatedCuesCache !== "undefined" && annotatedCuesCache) {
@@ -291,19 +295,29 @@
         }
         tokens = tokens || [];
         for (const tok of tokens) {
-          const isPunct = tok.pos === "補助記号" || tok.pos === "記号" || !String(tok.surface || "").trim();
-          if (isPunct) continue;
+          const surface = String(tok.surface || "").trim();
+          if (!surface) continue;
+          const posVal = tok.pos;
+          const posHead = Array.isArray(posVal)
+            ? String(posVal[0] || "")
+            : String(posVal || "").split(/[-,]/)[0].trim();
+          if (EXCLUDED_POS.has(posHead) || (posHead && !CONTENT_POS.has(posHead))) continue;
+          if (!/[\u3040-\u309f\u30a0-\u30ff\u4e00-\u9fff]/.test(surface)) continue;
+          const hasKanji = /[\u4e00-\u9fff]/.test(surface);
+          if (surface.length <= 1 && !hasKanji) continue;
+
+          const lemma = String(tok.lemma || surface).trim() || surface;
+          if (FUNCTION_WORDS.has(surface) || FUNCTION_WORDS.has(lemma)) continue;
 
           totalTokens++;
           const status = tok.status || "unstyled";
-          const level = (tok.level || "").toUpperCase();
-          const lemma = tok.lemma || tok.surface || "";
+          const level = String(tok.jlpt_level || tok.jlpt || tok.level || "").toUpperCase();
 
           if (status === "known" || status === "mined") {
             knownTokens++;
           }
 
-          if (status === "gap" || status === "should_know") {
+          if (status === "gap" || status === "should_know" || status === "should-know" || status === "unstyled" || status === "unknown") {
             gapWordsMap.set(lemma, (gapWordsMap.get(lemma) || 0) + 1);
           }
 

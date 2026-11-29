@@ -58,14 +58,19 @@ def _ensure_turso_tables(turso) -> None:
             synopsis TEXT DEFAULT '',
             media_type TEXT DEFAULT 'anime',
             cue_hash TEXT DEFAULT '',
+            source_url TEXT DEFAULT '',
             PRIMARY KEY (user_id, series_id, episode_number)
         )
         """
     )
-    try:
-        turso.execute("ALTER TABLE user_anime_progress ADD COLUMN cue_hash TEXT DEFAULT ''")
-    except Exception:
-        pass
+    for col, definition in [
+        ("cue_hash", "TEXT DEFAULT ''"),
+        ("source_url", "TEXT DEFAULT ''"),
+    ]:
+        try:
+            turso.execute(f"ALTER TABLE user_anime_progress ADD COLUMN {col} {definition}")
+        except Exception:
+            pass
 
     turso.execute(
         """
@@ -83,6 +88,7 @@ def _ensure_turso_tables(turso) -> None:
             mined_words_json TEXT,
             known_pct REAL DEFAULT 0.0,
             total_lines INTEGER DEFAULT 0,
+            source_url TEXT DEFAULT '',
             updated_at INTEGER,
             PRIMARY KEY (user_id, cue_hash)
         )
@@ -93,6 +99,7 @@ def _ensure_turso_tables(turso) -> None:
         ("episode_key", "TEXT DEFAULT ''"),
         ("known_pct", "REAL DEFAULT 0.0"),
         ("total_lines", "INTEGER DEFAULT 0"),
+        ("source_url", "TEXT DEFAULT ''"),
     ]:
         try:
             turso.execute(f"ALTER TABLE user_episode_cues ADD COLUMN {col} {definition}")
@@ -307,6 +314,7 @@ def post_episode_position(
                         poster_url=request.poster_url,
                         synopsis=request.synopsis,
                         cue_hash=cue_hash,
+                        source_url=request.source_url or "",
                         last_watched_at=now_ts
                     ),
                     authorization=authorization
@@ -438,7 +446,7 @@ def get_series(
                 # Also surface any user cues that haven't been recorded in progress yet
                 unlinked_cues = turso.execute(
                     """
-                    SELECT cue_hash, title, series, episode_number, site, media_type, duration_ms, known_pct, updated_at, mined_words_json
+                    SELECT cue_hash, title, series, episode_number, site, media_type, duration_ms, known_pct, updated_at, mined_words_json, source_url
                     FROM user_episode_cues
                     WHERE user_id = ?
                     ORDER BY updated_at DESC
@@ -482,6 +490,7 @@ def get_series(
                         "last_watched_at": c.get("updated_at"),
                         "has_cues": True,
                         "episode_number": ep_num,
+                        "source_url": c.get("source_url") or "",
                     })
                     seen_cues.add(c_hash)
 
@@ -811,8 +820,8 @@ def post_episode_sync(
                 turso.execute(
                     """
                     INSERT INTO user_episode_cues (
-                        user_id, cue_hash, title, series, episode_number, episode_key, site, media_type, cues_json, duration_ms, mined_words_json, known_pct, total_lines, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        user_id, cue_hash, title, series, episode_number, episode_key, site, media_type, cues_json, duration_ms, mined_words_json, known_pct, total_lines, source_url, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(user_id, cue_hash) DO UPDATE SET
                         cues_json = excluded.cues_json,
                         title = excluded.title,
@@ -823,12 +832,13 @@ def post_episode_sync(
                         mined_words_json = CASE WHEN excluded.mined_words_json != '[]' THEN excluded.mined_words_json ELSE user_episode_cues.mined_words_json END,
                         known_pct = CASE WHEN excluded.known_pct > 0.0 THEN excluded.known_pct ELSE user_episode_cues.known_pct END,
                         total_lines = excluded.total_lines,
+                        source_url = CASE WHEN excluded.source_url != '' THEN excluded.source_url ELSE user_episode_cues.source_url END,
                         updated_at = excluded.updated_at
                     """,
                     [
                         user_id, request.hash, request.title or "", request.series or "", ep_num, request.episode_key or "",
                         request.site or "generic", request.media_type or "anime", cues_payload, request.duration_ms or 0,
-                        mined_payload, known_pct, total_lines, now_ts
+                        mined_payload, known_pct, total_lines, request.source_url or "", now_ts
                     ]
                 )
 
@@ -843,6 +853,7 @@ def post_episode_sync(
                         series_title=s_name,
                         media_type=request.media_type or "anime",
                         cue_hash=request.hash,
+                        source_url=request.source_url or "",
                         last_watched_at=now_ts
                     ),
                     authorization=authorization
