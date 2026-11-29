@@ -30,6 +30,8 @@ export class VocabMainView {
     this.imeMode = 'hiragana';
     this.activeSegment = 'capture'; // 'hiragana' | 'katakana' | 'english'
     this.knownWordsSet = new Set();
+    this.savedWordsSet = new Set();
+    this._lastCandidateResults = null;
     this.ankiDecks = ['Default'];
     this.isLoading = false;
     this.lastError = null;
@@ -43,6 +45,7 @@ export class VocabMainView {
     this.quickAddOpen = true;
     this._levelListener = null;
     this._authListener = null;
+    this._dataChangedListener = null;
     this._outsideClickListener = null;
     this._lastRefreshAt = 0;
   }
@@ -89,9 +92,19 @@ export class VocabMainView {
         select.value = nextDeck;
       }
     };
+    this._dataChangedListener = (e) => {
+      const ep = String(e?.detail?.endpoint || '');
+      if (ep.includes('/api/cards') || ep.includes('/api/known-words') || ep.includes('/api/capture')) {
+        this._lastRefreshAt = 0;
+        this.loadInitialMetadata().catch((err) => {
+          console.debug('[VocabMain] data-changed refresh error:', err);
+        });
+      }
+    };
     if (typeof window !== 'undefined') {
       window.addEventListener('kiroku:auth-changed', this._authListener);
       window.addEventListener('kiroku:anki-deck-changed', this._deckListener);
+      window.addEventListener('kiroku:data-changed', this._dataChangedListener);
     }
     this._lastRefreshAt = Date.now();
 
@@ -757,7 +770,8 @@ export class VocabMainView {
           ...mined
         ];
         this.knownWordsSet = new Set(words);
-        this.savedWordsSet = new Set(mined);
+        this.savedWordsSet = new Set(mined.map((w) => String(w || '').normalize('NFKC').trim()).filter(Boolean));
+        this._syncSavedIndicators();
       }
     } catch (err) {
       console.warn('[VocabMain] Failed to load metadata:', err);
@@ -1357,14 +1371,43 @@ export class VocabMainView {
     }, 150);
   }
 
+  _isWordSaved(expr, item = null) {
+    if (item && (item.is_duplicate || item.is_saved)) return true;
+    const raw = String(expr || '').trim();
+    if (!raw || !this.savedWordsSet) return false;
+    return this.savedWordsSet.has(raw) || this.savedWordsSet.has(raw.normalize('NFKC').trim());
+  }
+
+  _syncSavedIndicators() {
+    const dropdown = document.getElementById('candidate-dropdown');
+    if (dropdown && dropdown.style.display === 'block' && Array.isArray(this._lastCandidateResults) && this._lastCandidateResults.length > 0) {
+      this.renderCandidates(this._lastCandidateResults);
+    }
+    if (this.currentTerm) {
+      const expr = this.currentTerm.expression || this.currentTerm.word || this.currentTerm.term || '';
+      const statusPill = document.getElementById('anki-sync-status');
+      const isAlreadySaved = this._isWordSaved(expr, this.currentTerm);
+      if (statusPill && isAlreadySaved) {
+        statusPill.style.display = 'inline-flex';
+        statusPill.innerHTML = `
+          <span class="anki-status-dot" style="background: var(--status-amber);"></span>
+          <span class="anki-status-text text-warning">Already Saved</span>
+        `;
+      }
+      this.updateKnownBadge(expr);
+    }
+  }
+
   renderCandidates(results) {
     const dropdown = document.getElementById('candidate-dropdown');
     if (!dropdown) return;
 
     if (!Array.isArray(results) || results.length === 0) {
+      this._lastCandidateResults = null;
       this.hideCandidateDropdown();
       return;
     }
+    this._lastCandidateResults = results;
 
     dropdown.innerHTML = results.slice(0, 6).map((item, index) => {
       const rawExpr = item.expression || item.word || item.term || '';
@@ -1372,7 +1415,7 @@ export class VocabMainView {
       const read = escapeHtml(item.reading || '');
       const jlpt = item.jlpt ? escapeHtml(item.jlpt) : '';
       const gloss = escapeHtml(item.meaning || item.gloss || (item.definitions && item.definitions.join(', ')) || '');
-      const isSaved = Boolean(item.is_duplicate || item.is_saved || (this.savedWordsSet && this.savedWordsSet.has(rawExpr)));
+      const isSaved = this._isWordSaved(rawExpr, item);
       return `
         <div class="candidate-row" data-index="${index}" tabindex="0" role="option">
           <div class="candidate-head">
@@ -1492,11 +1535,7 @@ export class VocabMainView {
     this.updateKnownBadge(expr);
 
     const statusPill = document.getElementById('anki-sync-status');
-    const isAlreadySaved = Boolean(
-      term.is_duplicate ||
-      term.is_saved ||
-      (this.savedWordsSet && this.savedWordsSet.has(expr))
-    );
+    const isAlreadySaved = this._isWordSaved(expr, term);
     if (statusPill) {
       if (isAlreadySaved) {
         statusPill.style.display = 'inline-flex';
@@ -1740,6 +1779,10 @@ export class VocabMainView {
     this.inventoryComponent?.unmount?.();
     this._levelListener = null;
     this._authListener = null;
+    if (this._dataChangedListener && typeof window !== 'undefined') {
+      window.removeEventListener('kiroku:data-changed', this._dataChangedListener);
+    }
+    this._dataChangedListener = null;
     this._outsideClickListener = null;
     if (this.searchDebounceTimer) {
       clearTimeout(this.searchDebounceTimer);

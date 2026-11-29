@@ -2379,7 +2379,7 @@ app.get('/api/known-words', async (c, next) => {
   const minedWords = [];
   const txRes = await executeTursoTransaction(c, [
     { sql: `SELECT word FROM user_known_words WHERE user_id = ? AND status = 'known'`, args: [userId] },
-    { sql: `SELECT json_extract(payload, '$.expression') FROM user_op_log WHERE user_id = ? AND op_type IN ('card_save', 'save_card') ORDER BY created_at DESC LIMIT 1500`, args: [userId] },
+    { sql: `SELECT json_extract(payload, '$.expression'), json_extract(payload, '$.normalized_expression') FROM user_op_log WHERE user_id = ? AND op_type IN ('card_save', 'save_card', 'card') ORDER BY created_at DESC`, args: [userId] },
   ]);
   const kwRes = txRes?.[0];
   const opRes = txRes?.[1];
@@ -2389,9 +2389,12 @@ app.get('/api/known-words', async (c, next) => {
   }
   for (const r of (opRes?.rows || [])) {
     const w = String(_cellVal(r[0], '') || '').trim();
+    const normW = String(_cellVal(r[1], '') || '').trim();
     if (w) minedWords.push(w);
+    if (normW && normW !== w) minedWords.push(normW);
   }
   const allWords = Array.from(new Set([...markedKnown, ...minedWords]));
+  c.header('Cache-Control', 'no-store');
   return c.json({ words: allWords, marked_known: markedKnown, mined_words: Array.from(new Set(minedWords)) });
 });
 
@@ -2526,6 +2529,18 @@ app.get('/api/cards/stats', async (c, next) => {
   return c.json({ total, total_cards: total, synced, pending, failed: 0, sync_ratio: { synced, pending, failed: 0 } });
 });
 
+function _normalizeCardExpr(val) {
+  return String(val || '').normalize('NFKC').trim();
+}
+
+function _normalizeCardReading(val) {
+  return String(val || '')
+    .normalize('NFKC')
+    .trim()
+    .replace(/[\u30a1-\u30f6]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0x60))
+    .replace(/[\s・]+/g, '');
+}
+
 app.post('/api/cards/save', async (c, next) => {
   if (!c.env?.TURSO_DATABASE_URL) return next();
   const auth = await authenticateRequest(c);
@@ -2533,6 +2548,7 @@ app.post('/api/cards/save', async (c, next) => {
   const userId = auth.user.sub;
   const body = await c.req.json().catch(() => ({}));
   const expression = String(body?.expression || '').trim();
+  const normExpr = _normalizeCardExpr(expression);
   if (!expression) return c.json({ error: 'Bad Request', detail: 'Expression is required' }, 400);
 
   await initTursoSchema(c);
@@ -2547,33 +2563,34 @@ app.post('/api/cards/save', async (c, next) => {
   if (!deckName) deckName = 'Default';
 
   // Duplicate check against existing saved cards in user_op_log
-  try {
-    const dupRes = await queryTurso(c, `
-      SELECT id, payload FROM user_op_log
-      WHERE user_id = ? AND op_type IN ('card_save', 'save_card')
-        AND json_extract(payload, '$.expression') = ?
-      ORDER BY created_at DESC LIMIT 20
-    `, [userId, expression]);
-    const reqReading = String(body?.reading || '').trim();
-    for (const row of (dupRes?.rows || [])) {
-      const existingId = String(_cellVal(row[0], '') || '');
-      let existingPayload = {};
-      try { existingPayload = JSON.parse(String(_cellVal(row[1], '{}') || '{}')); } catch (_) {}
-      const existingReading = String(existingPayload?.reading || '').trim();
-      const existingDeck = String(existingPayload?.deck_name || deckName).trim();
-      if (!reqReading || !existingReading || reqReading === existingReading) {
-        return c.json({
-          ok: true,
-          id: existingId,
-          card_id: existingId,
-          deck_name: existingDeck || deckName,
-          is_duplicate: true,
-          status: 'already_saved',
-          sync_destination: 'cloud',
-        });
-      }
+  const dupRes = await queryTurso(c, `
+    SELECT id, payload FROM user_op_log
+    WHERE user_id = ? AND op_type IN ('card_save', 'save_card', 'card')
+      AND (
+        json_extract(payload, '$.expression') IN (?, ?)
+        OR json_extract(payload, '$.normalized_expression') IN (?, ?)
+      )
+    ORDER BY created_at DESC LIMIT 25
+  `, [userId, expression, normExpr, expression, normExpr]);
+  const normReqReading = _normalizeCardReading(body?.reading);
+  for (const row of (dupRes?.rows || [])) {
+    const existingId = String(_cellVal(row[0], '') || '');
+    let existingPayload = {};
+    try { existingPayload = JSON.parse(String(_cellVal(row[1], '{}') || '{}')); } catch (_) {}
+    const normExistingReading = _normalizeCardReading(existingPayload?.reading);
+    const existingDeck = String(existingPayload?.deck_name || deckName).trim();
+    if (!normReqReading || !normExistingReading || normReqReading === normExistingReading) {
+      return c.json({
+        ok: true,
+        id: existingId,
+        card_id: existingId,
+        deck_name: existingDeck || deckName,
+        is_duplicate: true,
+        status: 'already_saved',
+        sync_destination: 'cloud',
+      });
     }
-  } catch (_) {}
+  }
 
   const nowIso = new Date().toISOString();
   const cardId = String(body?.id || `cloud_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`);

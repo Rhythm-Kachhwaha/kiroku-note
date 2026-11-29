@@ -274,3 +274,24 @@ test('Vocab Main: Segments (Capture | Inventory) and 3 token states', () => {
   assert.ok(content.includes('legend-new'), 'Legend must include new state');
   assert.ok(content.includes('legend-known'), 'Legend must include known state');
 });
+
+test('Vocab Main: Initializes savedWordsSet, syncs on kiroku:data-changed, and refreshes UI after metadata load', () => {
+  const content = fs.readFileSync(vocabMainPath, 'utf8');
+
+  assert.ok(
+    content.includes('this.savedWordsSet = new Set()'),
+    'VocabMainView constructor must initialize this.savedWordsSet = new Set()'
+  );
+  assert.ok(
+    content.includes('kiroku:data-changed'),
+    'VocabMainView must listen to kiroku:data-changed to keep savedWordsSet fresh across tabs'
+  );
+  assert.ok(
+    content.includes('_isWordSaved('),
+    'VocabMainView must use _isWordSaved() helper for consistent saved-state checks'
+  );
+  assert.ok(
+    content.includes('_syncSavedIndicators('),
+    'VocabMainView must call _syncSavedIndicators() after loadInitialMetadata updates savedWordsSet'
+  );
+});
