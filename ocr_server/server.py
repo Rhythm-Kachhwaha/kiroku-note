@@ -222,7 +222,10 @@ def create_ocr_app(engine_holder: OcrEngineHolder | None = None) -> FastAPI:
     if engine_holder is None and os.getenv("KIROKU_OCR_PREWARM", "1").strip() != "0":
         def _prewarm_ocr() -> None:
             try:
-                holder.get_detector()
+                det = holder.get_detector()
+                if det.is_available():
+                    from PIL import Image
+                    det.detect(Image.new("RGB", (64, 64), (255, 255, 255)), conf_threshold=0.9)
                 if holder.is_available():
                     holder.get_model()
             except Exception as exc:
@@ -248,6 +251,7 @@ def create_ocr_app(engine_holder: OcrEngineHolder | None = None) -> FastAPI:
             "model_loaded": holder.is_loaded(),
             "installed": holder.is_available(),
             "detector_available": detector.is_available(),
+            "detector_provider": detector.get_active_provider(),
             "detector_provider": detector.get_active_provider(),
             "error": None,
         }

@@ -346,6 +346,12 @@ export class MangaView {
     this.prefetchOcrCache = new Map(); // key: `${bookId}_${pageNum}_${spreadMode}` -> boxes
     this.bubbleCache = new Map(); // key: `${bookId}_p${pageNum}_${spreadMode}` -> boxes
     this.ocrTextCache = new Map(); // key: cropKey -> recognized text
+    this._tokenizeCache = new Map(); // key: normalizedSentence -> merged tokens
+    this._lookupCache = new Map(); // key: term -> normalized lookup/capture payload
+    this._ocrSeq = 0;
+    this._inspectSeq = 0;
+    this._activeOcrAbort = null;
+    this._activeLookupAbort = null;
     this.prefetchTimeout = null;
     this.isPrefetching = false;
     this._saveLibraryDebounceTimer = null;
@@ -3945,10 +3951,17 @@ export class MangaView {
       const list = Array.isArray(res?.annotations) ? res.annotations : [];
       for (const item of list) {
         const pageNum = Number(item.page_number || 0);
-        const strokes = Array.isArray(item.strokes) ? item.strokes : [];
+        const strokes = Array.isArray(item.strokes)
+          ? item.strokes
+          : (Array.isArray(item.data) ? item.data : []);
         if (pageNum > 0 && strokes.length > 0) {
           const key = `${bookId}_p${pageNum}`;
-          const existing = this.pageAnnotationsMap.get(key);
+          let existing = this.pageAnnotationsMap.get(key);
+          if (!existing || existing.length === 0) {
+            try {
+              existing = await getPageAnnotations(bookId, pageNum);
+            } catch (_) {}
+          }
           if (!existing || existing.length === 0) {
             this.pageAnnotationsMap.set(key, strokes);
             try { await storePageAnnotations(bookId, pageNum, strokes); } catch (_) {}
@@ -4287,6 +4300,18 @@ export class MangaView {
   async performOcrBoxSelection(startX, startY, endX, endY, anchor, prebakedText = null) {
     this.ocrBoxSelection = { startX, startY, endX, endY };
     this.lastAnchor = anchor;
+    const ocrSeq = ++this._ocrSeq;
+    if (this._activeOcrAbort) {
+      try { this._activeOcrAbort.abort(); } catch (_) {}
+      this._activeOcrAbort = null;
+    }
+
+    // Open UI immediately so the click feels instantaneous
+    if (this.inspectorMode === 'popover') {
+      this.openPopover(anchor);
+    } else {
+      this.openSidebar();
+    }
 
     const canvas = this.container?.querySelector('#manga-canvas');
     if (canvas) {
@@ -4327,11 +4352,6 @@ export class MangaView {
     }
 
     if (prebakedText && typeof prebakedText === 'string' && prebakedText.trim()) {
-      if (this.inspectorMode === 'popover') {
-        this.openPopover(anchor);
-      } else {
-        this.openSidebar();
-      }
       await this.processRecognizedSentence(prebakedText.trim(), anchor);
       return;
     }
@@ -4339,8 +4359,14 @@ export class MangaView {
     if (!canvas || !this.activeCropDataUrl) return;
     const base64Data = this.activeCropDataUrl.split(',')[1];
 
+    const cropKey = `${this.currentBook?.id}_p${this.currentPage}_${base64Data.slice(0, 48)}_${base64Data.length}`;
+    if (this.ocrTextCache.has(cropKey)) {
+      this.recognizedText = this.ocrTextCache.get(cropKey);
+      await this.processRecognizedSentence(this.recognizedText, anchor);
+      return;
+    }
+
     if (this.inspectorMode === 'sidebar') {
-      this.openSidebar();
       const expEl = this.container?.querySelector('#manga-target-expression');
       if (expEl) expEl.textContent = '...';
       const sidebarSentenceEl = this.container?.querySelector('#manga-sidebar-sentence-text');
@@ -4348,27 +4374,24 @@ export class MangaView {
         sidebarSentenceEl.innerHTML = `<span class="text-xs text-muted">Running OCR recognition...</span>`;
       }
     } else {
-      this.openPopover(anchor);
       const sentenceEl = this.container?.querySelector('#manga-popover-sentence');
       if (sentenceEl) {
         sentenceEl.innerHTML = `<span class="text-xs text-muted">Running OCR recognition...</span>`;
       }
     }
 
-    try {
-      const cropKey = `${this.currentBook?.id}_p${this.currentPage}_${base64Data.slice(0, 48)}_${base64Data.length}`;
-      if (this.ocrTextCache.has(cropKey)) {
-        this.recognizedText = this.ocrTextCache.get(cropKey);
-        await this.processRecognizedSentence(this.recognizedText, anchor);
-        return;
-      }
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    this._activeOcrAbort = controller;
 
+    try {
       const res = await this.apiClient.request('/api/ocr/recognize', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ image: base64Data }),
-        timeoutMs: 30000
+        timeoutMs: 30000,
+        signal: controller?.signal
       });
+      if (ocrSeq !== this._ocrSeq) return;
 
       if (res && res.text) {
         this.recognizedText = res.text.trim();
@@ -4378,6 +4401,7 @@ export class MangaView {
         this.renderOcrError('No text detected in selected region');
       }
     } catch (err) {
+      if (err?.name === 'AbortError' || ocrSeq !== this._ocrSeq) return;
       console.warn('[MangaView] OCR recognition failed:', err);
       this.renderOcrError('OCR recognition failed');
     }
@@ -4510,43 +4534,53 @@ export class MangaView {
     const normalizedSentence = this._normalizeJapaneseOcrSpacing(sentence);
     this.recognizedText = normalizedSentence;
 
-    // 1. High-fidelity Morphological Tokenizer (Desktop / Backend SudachiPy + unified merge_morphemes)
+    // 1. Check session tokenize cache first for 0ms repeat bubble clicks
     let tokens = [];
     let backendMerged = false;
-    try {
-      const tokRes = await this.apiClient.tokenize(normalizedSentence, 'C', { merge: true });
-      if (tokRes && Array.isArray(tokRes.tokens) && tokRes.tokens.length > 0) {
-        backendMerged = tokRes.tokens.some(t => t.merged === true);
-        tokens = tokRes.tokens.map(t => {
-          const surface = t.surface || t.surface_form || t.text || '';
-          const rawLemma = t.dictionary_form || t.lemma || t.normalized || '';
-          return {
-            surface,
-            lemma: (rawLemma && rawLemma !== '*') ? rawLemma : surface,
-            reading: t.reading || t.reading_form || '',
-            pos: Array.isArray(t.part_of_speech) ? t.part_of_speech.join(', ') : (t.part_of_speech || t.pos || '')
-          };
-        });
-      }
-    } catch (tokErr) {
-      console.debug('[MangaView] tokenize fallback to annotateText:', tokErr);
-    }
-
-    // 2. Fallback to Subtitle Annotator API (already merged via merge_morphemes) if tokenize returned empty
-    if (!tokens || tokens.length === 0) {
+    const cachedTokens = this._tokenizeCache?.get(normalizedSentence);
+    if (Array.isArray(cachedTokens) && cachedTokens.length > 0) {
+      tokens = cachedTokens;
+      backendMerged = true;
+    } else {
+      // High-fidelity Morphological Tokenizer (Desktop / Backend SudachiPy + unified merge_morphemes)
       try {
-        const annotateRes = await this.apiClient.annotateText(normalizedSentence);
-        if (annotateRes && annotateRes.cues && annotateRes.cues[0] && Array.isArray(annotateRes.cues[0].tokens)) {
-          tokens = annotateRes.cues[0].tokens;
-          backendMerged = true;
+        const tokRes = await this.apiClient.tokenize(normalizedSentence, 'C', { merge: true });
+        if (tokRes && Array.isArray(tokRes.tokens) && tokRes.tokens.length > 0) {
+          backendMerged = tokRes.tokens.some(t => t.merged === true);
+          tokens = tokRes.tokens.map(t => {
+            const surface = t.surface || t.surface_form || t.text || '';
+            const rawLemma = t.dictionary_form || t.lemma || t.normalized || '';
+            return {
+              surface,
+              lemma: (rawLemma && rawLemma !== '*') ? rawLemma : surface,
+              reading: t.reading || t.reading_form || '',
+              pos: Array.isArray(t.part_of_speech) ? t.part_of_speech.join(', ') : (t.part_of_speech || t.pos || '')
+            };
+          });
         }
-      } catch (err) {
-        console.debug('[MangaView] annotateText fallback:', err);
+      } catch (tokErr) {
+        console.debug('[MangaView] tokenize fallback to annotateText:', tokErr);
       }
-    }
 
-    if (!backendMerged) {
-      tokens = this._mergeMangaTokens(tokens);
+      // 2. Fallback to Subtitle Annotator API (already merged via merge_morphemes) if tokenize returned empty
+      if (!tokens || tokens.length === 0) {
+        try {
+          const annotateRes = await this.apiClient.annotateText(normalizedSentence);
+          if (annotateRes && annotateRes.cues && annotateRes.cues[0] && Array.isArray(annotateRes.cues[0].tokens)) {
+            tokens = annotateRes.cues[0].tokens;
+            backendMerged = true;
+          }
+        } catch (err) {
+          console.debug('[MangaView] annotateText fallback:', err);
+        }
+      }
+
+      if (!backendMerged) {
+        tokens = this._mergeMangaTokens(tokens);
+      }
+      if (tokens.length > 0 && this._tokenizeCache) {
+        this._tokenizeCache.set(normalizedSentence, tokens);
+      }
     }
     this.recognizedTokens = tokens;
     this.renderSentenceWords(tokens, normalizedSentence);
@@ -4720,16 +4754,67 @@ export class MangaView {
       popoverLookup.innerHTML = `<span class="text-xs text-muted">Looking up ${escapeHtml(targetWord)}...</span>`;
     }
 
+    const inspectSeq = ++this._inspectSeq;
+    if (this._activeLookupAbort) {
+      try { this._activeLookupAbort.abort(); } catch (_) {}
+      this._activeLookupAbort = null;
+    }
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    this._activeLookupAbort = controller;
+
+    const normalizeLookupPayload = (res, fallbackWord) => {
+      if (!res) return null;
+      const entries = Array.isArray(res.entries) && res.entries.length > 0
+        ? res.entries
+        : (Array.isArray(res.dictionary_entries) && res.dictionary_entries.length > 0 ? res.dictionary_entries : []);
+      const first = entries[0] || {};
+      const firstSenses = Array.isArray(first.senses) && first.senses.length > 0 ? first.senses : [];
+      const firstGloss = firstSenses[0]?.glosses?.[0] || (Array.isArray(first.meanings) ? first.meanings[0] : '') || '';
+      return {
+        ...res,
+        expression: res.expression || first.expression || fallbackWord,
+        reading: res.reading || first.reading || '',
+        meaning: res.meaning || firstGloss,
+        jlpt_level: res.jlpt_level || first.jlpt_level || '',
+        entries,
+      };
+    };
+
     try {
-      let captureData = await this.apiClient.captureText(targetWord);
-      const hasEntries = captureData && (captureData.meaning || (captureData.entries && captureData.entries.length) || (captureData.dictionary_entries && captureData.dictionary_entries.length));
-      if (!hasEntries && surfaceWord && surfaceWord !== targetWord) {
-        const surfaceCapture = await this.apiClient.captureText(surfaceWord).catch(() => null);
-        if (surfaceCapture && (surfaceCapture.meaning || (surfaceCapture.entries && surfaceCapture.entries.length) || (surfaceCapture.dictionary_entries && surfaceCapture.dictionary_entries.length))) {
-          captureData = surfaceCapture;
+      let captureData = this._lookupCache?.get(targetWord) || null;
+      if (!captureData) {
+        if (typeof this.apiClient.lookupDictionary === 'function') {
+          const lookupRes = await this.apiClient.lookupDictionary(targetWord, { signal: controller?.signal }).catch(() => null);
+          const norm = normalizeLookupPayload(lookupRes, targetWord);
+          if (norm && (norm.meaning || norm.entries.length > 0)) {
+            captureData = norm;
+          }
+        }
+        if (!captureData && surfaceWord && surfaceWord !== targetWord && typeof this.apiClient.lookupDictionary === 'function') {
+          const surfaceLookup = await this.apiClient.lookupDictionary(surfaceWord, { signal: controller?.signal }).catch(() => null);
+          const normSurf = normalizeLookupPayload(surfaceLookup, surfaceWord);
+          if (normSurf && (normSurf.meaning || normSurf.entries.length > 0)) {
+            captureData = normSurf;
+          }
+        }
+        if (!captureData) {
+          const capRes = await this.apiClient.captureText(targetWord);
+          captureData = normalizeLookupPayload(capRes, targetWord) || capRes;
+          const hasEntries = captureData && (captureData.meaning || (captureData.entries && captureData.entries.length));
+          if (!hasEntries && surfaceWord && surfaceWord !== targetWord) {
+            const surfaceCapture = await this.apiClient.captureText(surfaceWord).catch(() => null);
+            const normCap = normalizeLookupPayload(surfaceCapture, surfaceWord);
+            if (normCap && (normCap.meaning || normCap.entries.length)) {
+              captureData = normCap;
+            }
+          }
+        }
+        if (captureData && (captureData.meaning || (captureData.entries && captureData.entries.length))) {
+          this._lookupCache?.set(targetWord, captureData);
         }
       }
-      this.activeCaptureData = captureData;
+      if (inspectSeq !== this._inspectSeq) return;
+      this.activeCaptureData = captureData || {};
 
       const reading = captureData.reading || token.reading || '';
       const meaning = captureData.meaning || '';
@@ -5097,7 +5182,26 @@ export class MangaView {
     if (btn) btn.disabled = true;
 
     try {
-      const fullPageB64 = canvas.toDataURL('image/jpeg', 0.85).split(',')[1];
+      // Downscale detection image to max 1400px (detector resizes to 1024px anyway) for fast encoding/transfer
+      const maxDim = Math.max(canvas.width, canvas.height);
+      let detectCanvas = canvas;
+      let detectScale = 1;
+      if (maxDim > 1400) {
+        detectScale = 1400 / maxDim;
+        detectCanvas = document.createElement('canvas');
+        detectCanvas.width = Math.max(1, Math.round(canvas.width * detectScale));
+        detectCanvas.height = Math.max(1, Math.round(canvas.height * detectScale));
+        const dCtx = detectCanvas.getContext('2d');
+        if (dCtx) {
+          dCtx.imageSmoothingEnabled = true;
+          dCtx.imageSmoothingQuality = 'medium';
+          dCtx.drawImage(canvas, 0, 0, detectCanvas.width, detectCanvas.height);
+        } else {
+          detectCanvas = canvas;
+          detectScale = 1;
+        }
+      }
+      const fullPageB64 = detectCanvas.toDataURL('image/jpeg', 0.85).split(',')[1];
       const res = await this.apiClient.request('/api/ocr/detect', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -5106,12 +5210,28 @@ export class MangaView {
       });
 
       if (res && Array.isArray(res.boxes)) {
-        this.detectedBubbles = res.boxes;
-        this.bubbleCache.set(cacheKey, res.boxes);
-        this.prefetchOcrCache.set(cacheKey, res.boxes);
+        const invScaleX = detectScale < 1 ? (canvas.width / detectCanvas.width) : 1;
+        const invScaleY = detectScale < 1 ? (canvas.height / detectCanvas.height) : 1;
+        const scaledBoxes = res.boxes.map((b) => {
+          if (detectScale >= 1 || !Array.isArray(b.box) || b.box.length < 4) return b;
+          return {
+            ...b,
+            box: [
+              Math.round(b.box[0] * invScaleX * 10) / 10,
+              Math.round(b.box[1] * invScaleY * 10) / 10,
+              Math.round(b.box[2] * invScaleX * 10) / 10,
+              Math.round(b.box[3] * invScaleY * 10) / 10,
+            ],
+            page_width: canvas.width,
+            page_height: canvas.height,
+          };
+        });
+        this.detectedBubbles = scaledBoxes;
+        this.bubbleCache.set(cacheKey, scaledBoxes);
+        this.prefetchOcrCache.set(cacheKey, scaledBoxes);
         this.renderBubbleOverlays();
         if (label) {
-          label.textContent = res.boxes.length > 0 ? `${res.boxes.length} Bubbles Found` : 'No Bubbles Found';
+          label.textContent = scaledBoxes.length > 0 ? `${scaledBoxes.length} Bubbles Found` : 'No Bubbles Found';
         }
       } else {
         if (label) label.textContent = 'No Bubbles Found';
@@ -5237,8 +5357,8 @@ export class MangaView {
 
     overlayLayer.innerHTML = '';
     const rect = canvas.getBoundingClientRect();
-    const scaleX = rect.width / canvas.width;
-    const scaleY = rect.height / canvas.height;
+    const offsetX = canvas.offsetLeft || 0;
+    const offsetY = canvas.offsetTop || 0;
     const fragment = document.createDocumentFragment();
 
     this.detectedBubbles.forEach((bubble, idx) => {
@@ -5265,10 +5385,10 @@ export class MangaView {
       const uiPadX = Math.max(5, Math.min(10, Math.round(width * 0.06)));
       const uiPadY = Math.max(5, Math.min(10, Math.round(height * 0.05)));
 
-      const displayLeft = Math.max(0, left - uiPadX);
-      const displayTop = Math.max(0, top - uiPadY);
-      const displayWidth = Math.min(rect.width - displayLeft, width + (uiPadX * 2));
-      const displayHeight = Math.min(rect.height - displayTop, height + (uiPadY * 2));
+      const displayLeft = offsetX + Math.max(0, left - uiPadX);
+      const displayTop = offsetY + Math.max(0, top - uiPadY);
+      const displayWidth = Math.min(rect.width - Math.max(0, left - uiPadX), width + (uiPadX * 2));
+      const displayHeight = Math.min(rect.height - Math.max(0, top - uiPadY), height + (uiPadY * 2));
 
       const bubbleEl = document.createElement('div');
       bubbleEl.className = 'manga-bubble-hitbox';
@@ -5279,6 +5399,9 @@ export class MangaView {
       bubbleEl.style.top = `${displayTop}px`;
       bubbleEl.style.width = `${displayWidth}px`;
       bubbleEl.style.height = `${displayHeight}px`;
+      // Smaller bubbles get higher z-index so they are never buried under larger overlapping boxes
+      const areaBucket = Math.round((displayWidth * displayHeight) / 250);
+      bubbleEl.style.zIndex = String(Math.max(16, 900 - Math.min(880, areaBucket)));
       bubbleEl.title = `Bubble ${idx + 1} (${Math.round((bubble.score || 0.95) * 100)}%) — Click to OCR`;
 
       bubbleEl.innerHTML = `<span class="manga-bubble-tag">${idx + 1}</span>`;
@@ -5846,6 +5969,7 @@ export class MangaView {
       }
 
       enqueueSyncOutbox({
+        id: `annot_${this.currentBook.id}_p${targetPage}`,
         type: 'annotations',
         bookId: this.currentBook.id,
         payload: {
@@ -6107,6 +6231,7 @@ export class MangaView {
       this.pageAnnotationsMap.delete(key);
 
       enqueueSyncOutbox({
+        id: `annot_${this.currentBook.id}_p${p}`,
         type: 'delete_annotations',
         bookId: this.currentBook.id,
         payload: {
@@ -6177,7 +6302,10 @@ export class MangaView {
   }
 
   async flushSyncOutbox() {
-    if (this._isFlushingOutbox) return;
+    if (this._isFlushingOutbox) {
+      this._pendingOutboxFlush = true;
+      return;
+    }
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
     if (!this.apiClient) return;
     this._isFlushingOutbox = true;
@@ -6236,6 +6364,10 @@ export class MangaView {
     } catch (_) {}
     finally {
       this._isFlushingOutbox = false;
+      if (this._pendingOutboxFlush) {
+        this._pendingOutboxFlush = false;
+        this.flushSyncOutbox().catch(() => {});
+      }
     }
   }
 
@@ -7140,6 +7272,9 @@ export class MangaView {
     this.updateSyncButtonUI();
 
     try {
+      // 0. Flush any pending offline outbox items (annotations, deletions, progress) first
+      await this.flushSyncOutbox().catch(() => {});
+
       // 1. Fetch cloud books to deduplicate uploads
       const cloudBooksMap = new Map();
       try {
@@ -7211,14 +7346,15 @@ export class MangaView {
         });
       }
 
-      // Tasks: annotations
+      // Tasks: annotations (include updated_at for conflict-safe cloud upsert)
       for (const annot of storedAnnotations) {
         if (annot.strokes && annot.strokes.length > 0) {
           tasks.push({
             type: 'annotation',
             bookId: annot.bookId,
             pageNumber: annot.pageNum,
-            dataJson: JSON.stringify(annot.strokes)
+            dataJson: JSON.stringify(annot.strokes),
+            updatedAt: annot.updatedAt ? Math.floor(annot.updatedAt / 1000) : Math.floor(Date.now() / 1000)
           });
         }
       }
@@ -7359,7 +7495,8 @@ export class MangaView {
             method: 'POST',
             body: {
               page_number: task.pageNumber,
-              strokes
+              strokes,
+              updated_at: task.updatedAt || Math.floor(Date.now() / 1000)
             }
           });
         }

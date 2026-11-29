@@ -889,6 +889,11 @@ body.manga-fullscreen-active #view-container {
   pointer-events: auto;
 }
 
+.manga-canvas-wrapper.is-drawing-mode .manga-bubble-hitbox,
+.manga-canvas-wrapper.is-eraser-mode .manga-bubble-hitbox {
+  pointer-events: none;
+}
+
 .manga-annotation-toolbar {
   position: absolute;
   top: 12px;

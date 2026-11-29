@@ -40,14 +40,13 @@
 }
 
 .anime-sync-progress-wrap {
-  margin-bottom: 1rem;
-  padding: 0.55rem 0.85rem;
-  background: var(--ink-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm, 4px);
+  margin-bottom: 0.6rem;
+  padding: 0.15rem 0;
+  background: transparent;
+  border: none;
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
+  gap: 0.25rem;
 }
 
 .anime-sync-progress-wrap[hidden] {
@@ -59,13 +58,13 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  font-size: 0.78rem;
+  font-size: 0.72rem;
   color: var(--text-muted);
 }
 
 .anime-sync-progress-text {
-  color: var(--warm-paper);
-  font-weight: 600;
+  color: var(--text-muted);
+  font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -73,15 +72,15 @@
 
 .anime-sync-progress-pct {
   font-variant-numeric: tabular-nums;
-  font-weight: 700;
-  color: var(--warm-paper);
+  font-weight: 600;
+  color: var(--text-muted);
 }
 
 .anime-sync-progress-track {
   width: 100%;
-  height: 5px;
-  background: var(--pure-black);
-  border: 1px solid var(--border-subtle);
+  height: 3px;
+  background: rgba(255, 255, 255, 0.08);
+  border: none;
   border-radius: var(--radius-full);
   overflow: hidden;
 }
@@ -332,6 +331,12 @@
   font-family: var(--font-sans);
   font-size: 0.8rem;
   color: var(--text-muted);
+}
+
+.anime-grid-continue-btn {
+  margin-left: auto;
+  width: auto !important;
+  flex-shrink: 0;
 }
 
 /* Series Poster Grid — Exact match to Manga Bookshelf */

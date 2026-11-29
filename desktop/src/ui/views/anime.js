@@ -82,6 +82,7 @@ export class AnimeView {
     this.syncStatus = 'idle'; // 'idle' | 'syncing' | 'synced' | 'error'
     this.syncProgressPct = 0;
     this.syncProgressText = '';
+    this._isSilentSync = false;
     this._syncHideTimer = null;
     this._autoSyncTimer = null;
   }
@@ -404,10 +405,10 @@ export class AnimeView {
             </div>
           </div>
 
-          <!-- Non-blocking Inline Sync Progress Bar -->
-          <div class="anime-sync-progress-wrap" id="anime-sync-progress" ${this.isSyncing || this.syncProgressText ? '' : 'hidden'}>
+          <!-- Subtle Inline Sync Progress Bar -->
+          <div class="anime-sync-progress-wrap" id="anime-sync-progress" ${(this.isSyncing && !this._isSilentSync) || this.syncProgressText ? '' : 'hidden'}>
             <div class="anime-sync-progress-meta">
-              <span class="anime-sync-progress-text" id="anime-sync-progress-text">${escapeHtml(this.syncProgressText || 'Syncing...')}</span>
+              <span class="anime-sync-progress-text" id="anime-sync-progress-text">${escapeHtml(this.syncProgressText || '')}</span>
               <span class="anime-sync-progress-pct" id="anime-sync-progress-pct">${Math.round(this.syncProgressPct || 0)}%</span>
             </div>
             <div class="anime-sync-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(this.syncProgressPct || 0)}">
@@ -652,7 +653,52 @@ export class AnimeView {
       `;
     }).join('');
 
+    // Determine most recently watched series for the Continue Watching banner
+    let continueCandidate = null;
+    let bestTs = -1;
+    for (const item of sorted) {
+      const eps = Array.isArray(item.episodes) ? item.episodes : [];
+      let itemTs = Number(item.last_watched_at || 0) || (item.ts ? Date.parse(item.ts) || 0 : 0);
+      let latestEp = eps[0] || null;
+      let latestEpTs = -1;
+      for (const ep of eps) {
+        const epTs = Number(ep?.last_watched_at || 0) || (ep?.ts ? Date.parse(ep.ts) || 0 : 0);
+        if (epTs >= latestEpTs) {
+          latestEpTs = epTs;
+          latestEp = ep;
+        }
+        if (epTs > itemTs) itemTs = epTs;
+      }
+      if (itemTs > bestTs) {
+        bestTs = itemTs;
+        continueCandidate = { series: item, episode: latestEp };
+      }
+    }
+
+    let continueBannerHtml = '';
+    if (continueCandidate) {
+      const recSeries = continueCandidate.series;
+      const recEp = continueCandidate.episode;
+      const recTitle = escapeHtml(this.getSeriesTitle(recSeries));
+      const recUrl = this._getSeriesContinueWatchUrl(recSeries);
+      const epNum = recEp ? this._parseEpisodeNum(recEp) : null;
+      const epLabel = epNum ? `Episode ${epNum}` : (recEp?.title ? escapeHtml(recEp.title) : '');
+      continueBannerHtml = `
+        <div class="anime-continue-strip" id="anime-continue-strip">
+          <span class="continue-badge">Resume</span>
+          <span class="continue-title">${recTitle}${epLabel ? ` — ${epLabel}` : ''}</span>
+          <button type="button" class="anime-continue-watch-btn anime-grid-continue-btn" id="anime-grid-continue-btn" data-series="${escapeHtml(recSeries.series || '')}" data-watch-url="${escapeHtml(recUrl)}" title="${escapeHtml(recUrl || 'Open series')}">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+              <polygon points="6 4 20 12 6 20 6 4"></polygon>
+            </svg>
+            <span>Continue Watching</span>
+          </button>
+        </div>
+      `;
+    }
+
     return `
+      ${continueBannerHtml}
       <div class="anime-series-grid">
         ${cardsHtml}
       </div>
@@ -3082,6 +3128,24 @@ export class AnimeView {
       };
     }
 
+    // Grid Continue Watching button
+    const gridContinueBtn = this.container.querySelector('#anime-grid-continue-btn');
+    if (gridContinueBtn) {
+      gridContinueBtn.onclick = (e) => {
+        e.stopPropagation();
+        const url = gridContinueBtn.dataset.watchUrl || '';
+        if (url && /^https?:\/\//i.test(url) && typeof window !== 'undefined' && typeof window.open === 'function') {
+          window.open(url, '_blank', 'noopener,noreferrer');
+          return;
+        }
+        const seriesName = gridContinueBtn.dataset.series || '';
+        const target = (this.seriesList || []).find(s => s.series === seriesName);
+        if (target) {
+          this.openSeriesDetail(target);
+        }
+      };
+    }
+
     // Title language toggle buttons
     const langBtns = this.container.querySelectorAll('.anime-lang-btn');
     langBtns.forEach(btn => {
@@ -3355,6 +3419,11 @@ export class AnimeView {
     const icon = btn?.querySelector('.anime-sync-icon');
     if (!btn || !label) return;
 
+    const wrap = this.container?.querySelector('#anime-sync-progress');
+    if (wrap && !this.isSyncing && !this.syncProgressText) {
+      wrap.hidden = true;
+    }
+
     if (this.isSyncing) {
       btn.classList.add('is-syncing');
       icon?.classList.add('is-spinning');
@@ -3489,6 +3558,7 @@ export class AnimeView {
       if (!token) return;
     }
     this.isSyncing = true;
+    this._isSilentSync = Boolean(options.silent);
     this.syncStatus = 'syncing';
     this.updateSyncButtonUI();
     if (!options.silent) {
@@ -3846,8 +3916,11 @@ export class AnimeView {
       }
     } finally {
       this.isSyncing = false;
+      this._isSilentSync = false;
       this.updateSyncButtonUI();
-      if (!options.silent) {
+      if (options.silent) {
+        this.updateSyncProgress(0, '');
+      } else {
         this._syncHideTimer = setTimeout(() => {
           this.updateSyncProgress(0, '');
         }, 3000);

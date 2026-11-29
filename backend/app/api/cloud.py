@@ -757,6 +757,7 @@ async def save_user_manga_library_state(request: Request, authorization: Optiona
 
 
 @router.get("/api/user/manga/annotations/{book_id}")
+@router.get("/api/user/manga/{book_id}/annotations")
 def get_user_manga_annotations(book_id: str, authorization: Optional[str] = Header(None)) -> Any:
     """Retrieve all drawing and handwriting annotations for a book."""
     turso = get_turso_client()
@@ -776,6 +777,7 @@ def get_user_manga_annotations(book_id: str, authorization: Optional[str] = Head
             data = []
         annotations.append({
             "page_number": r["page_number"],
+            "strokes": data,
             "data": data,
             "updated_at": r["updated_at"]
         })
@@ -783,7 +785,12 @@ def get_user_manga_annotations(book_id: str, authorization: Optional[str] = Head
 
 
 @router.post("/api/user/manga/annotations")
-async def save_user_manga_annotations(request: Request, authorization: Optional[str] = Header(None)) -> Any:
+@router.post("/api/user/manga/{book_id}/annotations")
+async def save_user_manga_annotations(
+    request: Request,
+    book_id: str | None = None,
+    authorization: Optional[str] = Header(None),
+) -> Any:
     """Save drawing annotations for a specific manga page."""
     turso = get_turso_client()
     if not turso.is_configured:
@@ -791,14 +798,14 @@ async def save_user_manga_annotations(request: Request, authorization: Optional[
 
     user_id = _resolve_user_id(authorization)
     body = await request.json()
-    book_id = str(body.get("book_id") or "").strip()
-    if not book_id:
+    resolved_book_id = str(book_id or body.get("book_id") or "").strip()
+    if not resolved_book_id:
         raise HTTPException(status_code=400, detail="Missing book_id")
 
-    page_number = int(body.get("page_number") or 1)
+    page_number = int(body.get("page_number") or body.get("pageNum") or 1)
     data = body.get("data_json") or body.get("strokes") or []
     data_json = data if isinstance(data, str) else json.dumps(data)
-    now_sec = int(time.time())
+    now_sec = int(body.get("updated_at") or body.get("updatedAt") or int(time.time()))
 
     turso.execute(
         """
@@ -807,13 +814,15 @@ async def save_user_manga_annotations(request: Request, authorization: Optional[
         ON CONFLICT (user_id, book_id, page_number) DO UPDATE SET
             data_json = excluded.data_json,
             updated_at = excluded.updated_at
+        WHERE excluded.updated_at >= user_manga_annotations.updated_at OR user_manga_annotations.updated_at IS NULL
         """,
-        [user_id, book_id, page_number, data_json, now_sec]
+        [user_id, resolved_book_id, page_number, data_json, now_sec]
     )
-    return {"ok": True, "saved": True}
+    return {"ok": True, "saved": True, "book_id": resolved_book_id, "page_number": page_number}
 
 
 @router.delete("/api/user/manga/annotations/{book_id}/{page_num}")
+@router.delete("/api/user/manga/{book_id}/annotations/{page_num}")
 def delete_user_manga_annotation(book_id: str, page_num: int, authorization: Optional[str] = Header(None)) -> Any:
     """Delete annotations for a single page."""
     turso = get_turso_client()
