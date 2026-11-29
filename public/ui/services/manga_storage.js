@@ -95,6 +95,8 @@ function createMemoryTx() {
   return tx;
 }
 
+let _dbPromise = null;
+
 function openDB({ requirePersistence = false } = {}) {
   if (typeof indexedDB === 'undefined') {
     if (requirePersistence) {
@@ -104,7 +106,10 @@ function openDB({ requirePersistence = false } = {}) {
       transaction: () => createMemoryTx()
     });
   }
-  return new Promise((resolve, reject) => {
+  if (_dbPromise) {
+    return _dbPromise;
+  }
+  _dbPromise = new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = (event) => {
       const db = req.result;
@@ -130,9 +135,23 @@ function openDB({ requirePersistence = false } = {}) {
         db.createObjectStore(STORE_BOOK_COVERS, { keyPath: 'bookId' });
       }
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => {
+        try { db.close(); } catch (_) {}
+        _dbPromise = null;
+      };
+      db.onclose = () => {
+        _dbPromise = null;
+      };
+      resolve(db);
+    };
+    req.onerror = () => {
+      _dbPromise = null;
+      reject(req.error);
+    };
   });
+  return _dbPromise;
 }
 
 function hasOpfs() {

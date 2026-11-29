@@ -350,8 +350,15 @@ export class MangaView {
     this._lookupCache = new Map(); // key: term -> normalized lookup/capture payload
     this._ocrSeq = 0;
     this._inspectSeq = 0;
+    this._renderSeq = 0;
     this._activeOcrAbort = null;
     this._activeLookupAbort = null;
+    this._activePrefetchAbort = null;
+    this._activePdfRenderTasks = [];
+    this._blobRevokeTimers = new Set();
+    this._resizeObserver = null;
+    this._resizeRafId = null;
+    this.activeTokenIndex = -1;
     this.prefetchTimeout = null;
     this.isPrefetching = false;
     this._saveLibraryDebounceTimer = null;
@@ -386,21 +393,17 @@ export class MangaView {
     this.boundPointerMoveHandler = (e) => this.handlePointerMove(e);
     this.boundPointerUpHandler = (e) => this.handlePointerUp(e);
     this.boundPointerCancelHandler = (e) => this.handlePointerCancel(e);
+    this.boundOnlineHandler = () => this.flushSyncOutbox();
+    this.boundVisibilityHandler = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        this.flushSyncOutbox();
+      }
+    };
+    this.boundResizeHandler = () => this._scheduleOverlayResizeSync();
     this.interactionState = 'idle';
     this.pointerEventSupported = false;
     this._isFlushingOutbox = false;
 
-    // Background offline outbox triggers
-    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-      window.addEventListener('online', () => this.flushSyncOutbox());
-    }
-    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
-      document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') {
-          this.flushSyncOutbox();
-        }
-      });
-    }
     this.flushSyncOutbox();
 
     // PWA manga import event listener (File Handling API & Web Share Target)
@@ -409,6 +412,108 @@ export class MangaView {
         await this.openFiles(e.detail.files);
       }
     };
+  }
+
+  _setBoundedCache(map, key, value, maxEntries = 100) {
+    if (!map) return;
+    if (map.has(key)) {
+      map.delete(key);
+    } else if (map.size >= maxEntries) {
+      const oldestKey = map.keys().next().value;
+      if (oldestKey !== undefined) {
+        map.delete(oldestKey);
+      }
+    }
+    map.set(key, value);
+  }
+
+  _scheduleOverlayResizeSync() {
+    if (this.activeMode !== 'reader' || !this.container) return;
+    if (this._resizeRafId) return;
+    const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (cb) => setTimeout(cb, 16);
+    this._resizeRafId = raf(() => {
+      this._resizeRafId = null;
+      if (this.activeMode !== 'reader' || !this.container) return;
+      if (this.zoomMode === 'width') {
+        this.applyZoom();
+      } else if (this.detectedBubbles.length > 0) {
+        this.renderBubbleOverlays();
+      }
+    });
+  }
+
+  _cancelActivePdfRenders() {
+    if (Array.isArray(this._activePdfRenderTasks) && this._activePdfRenderTasks.length > 0) {
+      for (const task of this._activePdfRenderTasks) {
+        try { task?.cancel?.(); } catch (_) {}
+      }
+      this._activePdfRenderTasks = [];
+    }
+  }
+
+  _cleanupReaderResources() {
+    this._renderSeq += 1;
+    this._ocrSeq += 1;
+    this._inspectSeq += 1;
+    this._cancelActivePdfRenders();
+    if (this._activeOcrAbort) {
+      try { this._activeOcrAbort.abort(); } catch (_) {}
+      this._activeOcrAbort = null;
+    }
+    if (this._activeLookupAbort) {
+      try { this._activeLookupAbort.abort(); } catch (_) {}
+      this._activeLookupAbort = null;
+    }
+    if (this._activePrefetchAbort) {
+      try { this._activePrefetchAbort.abort(); } catch (_) {}
+      this._activePrefetchAbort = null;
+    }
+    if (this.prefetchTimeout) {
+      clearTimeout(this.prefetchTimeout);
+      this.prefetchTimeout = null;
+    }
+    this.isPrefetching = false;
+    if (this._detectTimeoutId) {
+      clearTimeout(this._detectTimeoutId);
+      this._detectTimeoutId = null;
+    }
+    if (this._resizeObserver) {
+      try { this._resizeObserver.disconnect(); } catch (_) {}
+      this._resizeObserver = null;
+    }
+    if (this._resizeRafId) {
+      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this._resizeRafId);
+      else clearTimeout(this._resizeRafId);
+      this._resizeRafId = null;
+    }
+    if (this._blobRevokeTimers.size > 0) {
+      for (const timerId of this._blobRevokeTimers) {
+        clearTimeout(timerId);
+      }
+      this._blobRevokeTimers.clear();
+    }
+    if (this.pdfDoc) {
+      try { this.pdfDoc.destroy?.(); } catch (_) {}
+      this.pdfDoc = null;
+    }
+    this.cbzZip = null;
+    this.cbzImageEntries = [];
+    this.currentImage = null;
+    this.activeCropDataUrl = null;
+    this.recognizedTokens = [];
+    this.activeToken = null;
+    this.activeTokenIndex = -1;
+    this.activeCaptureData = null;
+    this.recognizedText = '';
+    this.detectedBubbles = [];
+    this.selectedBubbleIndex = -1;
+    this._currentSpreadLeftPageWidth = 0;
+    this.isPanning = false;
+    this.isSpacePressed = false;
+    this.isSelecting = false;
+    this.isDrawing = false;
+    this.currentStroke = null;
+    this.activePointers.clear();
   }
 
   triggerHaptic(type = 'light') {
@@ -635,9 +740,8 @@ export class MangaView {
     }
   }
 
-  async mount(container) {
-    this.container = container;
-    this.render();
+  _attachGlobalListeners() {
+    this._detachGlobalListeners();
     window.addEventListener('keydown', this.boundKeyHandler);
     window.addEventListener('keyup', this.boundKeyUpHandler);
     window.addEventListener('mousemove', this.boundMouseMoveHandler);
@@ -645,6 +749,37 @@ export class MangaView {
     window.addEventListener('pointermove', this.boundPointerMoveHandler);
     window.addEventListener('pointerup', this.boundPointerUpHandler);
     window.addEventListener('pointercancel', this.boundPointerCancelHandler);
+    window.addEventListener('resize', this.boundResizeHandler);
+    window.addEventListener('online', this.boundOnlineHandler);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.boundVisibilityHandler);
+    }
+  }
+
+  _detachGlobalListeners() {
+    window.removeEventListener('keydown', this.boundKeyHandler);
+    window.removeEventListener('keyup', this.boundKeyUpHandler);
+    window.removeEventListener('mousemove', this.boundMouseMoveHandler);
+    window.removeEventListener('mouseup', this.boundMouseUpHandler);
+    window.removeEventListener('pointermove', this.boundPointerMoveHandler);
+    window.removeEventListener('pointerup', this.boundPointerUpHandler);
+    window.removeEventListener('pointercancel', this.boundPointerCancelHandler);
+    window.removeEventListener('resize', this.boundResizeHandler);
+    window.removeEventListener('online', this.boundOnlineHandler);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.boundVisibilityHandler);
+    }
+    if (this._docAnnotateCloseHandler && typeof document !== 'undefined') {
+      document.removeEventListener('click', this._docAnnotateCloseHandler);
+      this._docAnnotateCloseHandler = null;
+    }
+  }
+
+  async mount(container) {
+    this.container = container;
+    this.render();
+    this._attachGlobalListeners();
+    window.removeEventListener('kiroku:pwa-manga-import', this.boundPwaMangaHandler);
     window.addEventListener('kiroku:pwa-manga-import', this.boundPwaMangaHandler);
     requestPersistentStorage().catch(() => {});
     this.rehydrateLibraryFromStorage().catch(() => {});
@@ -654,21 +789,7 @@ export class MangaView {
   }
 
   onShow() {
-    window.removeEventListener('keydown', this.boundKeyHandler);
-    window.removeEventListener('keyup', this.boundKeyUpHandler);
-    window.removeEventListener('mousemove', this.boundMouseMoveHandler);
-    window.removeEventListener('mouseup', this.boundMouseUpHandler);
-    window.removeEventListener('pointermove', this.boundPointerMoveHandler);
-    window.removeEventListener('pointerup', this.boundPointerUpHandler);
-    window.removeEventListener('pointercancel', this.boundPointerCancelHandler);
-
-    window.addEventListener('keydown', this.boundKeyHandler);
-    window.addEventListener('keyup', this.boundKeyUpHandler);
-    window.addEventListener('mousemove', this.boundMouseMoveHandler);
-    window.addEventListener('mouseup', this.boundMouseUpHandler);
-    window.addEventListener('pointermove', this.boundPointerMoveHandler);
-    window.addEventListener('pointerup', this.boundPointerUpHandler);
-    window.addEventListener('pointercancel', this.boundPointerCancelHandler);
+    this._attachGlobalListeners();
     this.checkSharedMangaPayload();
     this.fetchCloudBooks().catch(() => {});
     if (this.activeMode === 'reader' && this.currentBook) {
@@ -685,13 +806,7 @@ export class MangaView {
     if (this.activeMode === 'reader') {
       this.exitReaderToLibrary();
     }
-    window.removeEventListener('keydown', this.boundKeyHandler);
-    window.removeEventListener('keyup', this.boundKeyUpHandler);
-    window.removeEventListener('mousemove', this.boundMouseMoveHandler);
-    window.removeEventListener('mouseup', this.boundMouseUpHandler);
-    window.removeEventListener('pointermove', this.boundPointerMoveHandler);
-    window.removeEventListener('pointerup', this.boundPointerUpHandler);
-    window.removeEventListener('pointercancel', this.boundPointerCancelHandler);
+    this._detachGlobalListeners();
     if (this._panRafId) {
       cancelAnimationFrame(this._panRafId);
       this._panRafId = null;
@@ -726,17 +841,8 @@ export class MangaView {
       cancelAnimationFrame(this._panRafId);
       this._panRafId = null;
     }
-    if (this._detectTimeoutId) {
-      clearTimeout(this._detectTimeoutId);
-      this._detectTimeoutId = null;
-    }
-    window.removeEventListener('keydown', this.boundKeyHandler);
-    window.removeEventListener('keyup', this.boundKeyUpHandler);
-    window.removeEventListener('mousemove', this.boundMouseMoveHandler);
-    window.removeEventListener('mouseup', this.boundMouseUpHandler);
-    window.removeEventListener('pointermove', this.boundPointerMoveHandler);
-    window.removeEventListener('pointerup', this.boundPointerUpHandler);
-    window.removeEventListener('pointercancel', this.boundPointerCancelHandler);
+    this._cleanupReaderResources();
+    this._detachGlobalListeners();
     if (this.boundMouseBackHandler) {
       window.removeEventListener('mouseup', this.boundMouseBackHandler);
       window.removeEventListener('auxclick', this.boundMouseBackHandler);
@@ -2220,8 +2326,13 @@ export class MangaView {
     this.clearBubbleOverlays();
     this.resetZoom();
     this.bookmarkDrawerOpen = false;
-    clearTimeout(this.prefetchTimeout);
+    this._cleanupReaderResources();
+    if (this._docAnnotateCloseHandler && typeof document !== 'undefined') {
+      document.removeEventListener('click', this._docAnnotateCloseHandler);
+      this._docAnnotateCloseHandler = null;
+    }
     this.prefetchOcrCache.clear();
+    this.currentBook = null;
     this.activeMode = 'library';
     this.render();
   }
@@ -2580,6 +2691,18 @@ export class MangaView {
     });
 
     this.setupPopoverDrag();
+
+    if (this._resizeObserver) {
+      try { this._resizeObserver.disconnect(); } catch (_) {}
+      this._resizeObserver = null;
+    }
+    const mainCanvas = this.container.querySelector('#manga-canvas');
+    if (mainCanvas && typeof ResizeObserver !== 'undefined') {
+      this._resizeObserver = new ResizeObserver(() => {
+        this._scheduleOverlayResizeSync();
+      });
+      this._resizeObserver.observe(mainCanvas);
+    }
 
     const wrapper = this.container.querySelector('#manga-canvas-wrapper');
     wrapper?.addEventListener('dragover', (e) => e.preventDefault());
@@ -3035,6 +3158,7 @@ export class MangaView {
 
     try {
       this.updateLoadingStatus('Initializing pages...', 'Parsing volume contents');
+      this._cleanupReaderResources();
       // Sniff magic bytes to guarantee cbz vs pdf detection
       if (buffer && buffer.byteLength >= 4) {
         const header = new Uint8Array(buffer, 0, 4);
@@ -3299,8 +3423,9 @@ export class MangaView {
         this.pdfDoc = await loadingTask.promise;
       } catch (workerErr) {
         console.warn('[MangaView] Worker load failed, trying fallback without worker:', workerErr);
+        const fallbackCopy = arrayBuffer.slice ? arrayBuffer.slice(0) : new Uint8Array(arrayBuffer).buffer;
         const fallbackTask = window.pdfjsLib.getDocument({
-          data: dataCopy,
+          data: fallbackCopy,
           disableWorker: true
         });
         this.pdfDoc = await fallbackTask.promise;
@@ -3505,6 +3630,7 @@ export class MangaView {
       this.saveLibrary();
       // Enqueue to durable sync outbox & attempt immediate flush
       enqueueSyncOutbox({
+        id: `progress_${this.currentBook.id}`,
         type: 'reading_progress',
         bookId: this.currentBook.id,
         payload: {
@@ -3528,15 +3654,21 @@ export class MangaView {
 
   async renderCurrentPage() {
     const canvas = this.container?.querySelector('#manga-canvas');
-    if (!canvas) return;
+    if (!canvas || !this.currentBook) return;
+
+    const renderSeq = ++this._renderSeq;
+    const targetPage = this.currentPage;
+    this._cancelActivePdfRenders();
 
     if (this.currentBook?.type === 'pdf' && this.pdfDoc) {
-      await this.renderPdfPages(this.currentPage, canvas);
+      await this.renderPdfPages(targetPage, canvas, renderSeq);
     } else if (this.currentBook?.type === 'cbz' && this.cbzImageEntries.length > 0) {
-      await this.renderCbzPages(this.currentPage, canvas);
+      await this.renderCbzPages(targetPage, canvas, renderSeq);
     } else if (this.currentBook?.file) {
       await this.renderSingleImageFile(this.currentBook.file, canvas);
     }
+    if (renderSeq !== this._renderSeq || this.activeMode !== 'reader') return;
+
     this.applyZoom();
 
     // Resolve prebaked OCR or cached bubbles for current spread (handles both single & 2-page spreads)
@@ -3544,21 +3676,22 @@ export class MangaView {
 
     if (this.detectedBubbles && this.detectedBubbles.length > 0) {
       const cacheKey = `${this.currentBook?.id}_p${this.currentPage}_${this.spreadMode}`;
-      this.bubbleCache.set(cacheKey, this.detectedBubbles);
+      this._setBoundedCache(this.bubbleCache, cacheKey, this.detectedBubbles, 40);
       this.renderBubbleOverlays();
     } else {
       this.clearBubbleOverlays();
     }
 
-    // Sync and render in-viewer annotations
+    // Sync and render in-viewer annotations (CSS width/height: 100% keeps it aligned at all zooms)
     const annotCanvas = this.container?.querySelector('#manga-annotation-canvas');
     if (annotCanvas && canvas) {
       annotCanvas.width = canvas.width;
       annotCanvas.height = canvas.height;
-      annotCanvas.style.width = canvas.style.width;
-      annotCanvas.style.height = canvas.style.height;
+      annotCanvas.style.width = '';
+      annotCanvas.style.height = '';
       await this.loadAndRenderPageAnnotations();
     }
+    if (renderSeq !== this._renderSeq || this.activeMode !== 'reader') return;
 
     this.scheduleNextPagePrefetch();
   }
@@ -3625,63 +3758,88 @@ export class MangaView {
   }
 
   /* PDF Rendering (Single or 2-Page Book Spread) */
-  async renderPdfPages(pageNumber, canvas) {
+  async renderPdfPages(pageNumber, canvas, renderSeq = null) {
     const isDouble = this.spreadMode === 'double' && pageNumber < this.pageCount;
+    const isMainCanvas = !this.container || canvas === this.container?.querySelector('#manga-canvas');
+    const isStale = () => (renderSeq !== null && renderSeq !== this._renderSeq) || !this.pdfDoc;
 
     try {
       if (!isDouble) {
         // Single Page
-        this._currentSpreadLeftPageWidth = 0;
         const page = await this.pdfDoc.getPage(pageNumber);
+        if (isStale()) return;
         const viewport = page.getViewport({ scale: 2.0 });
         canvas.width = viewport.width;
         canvas.height = viewport.height;
         const ctx = canvas.getContext('2d');
         ctx.clearRect(0, 0, canvas.width, canvas.height);
-        await page.render({ canvasContext: ctx, viewport }).promise;
-        const isMainCanvas = !this.container || canvas === this.container?.querySelector('#manga-canvas');
-        if (isMainCanvas) this.currentImage = canvas;
+        const renderTask = page.render({ canvasContext: ctx, viewport });
+        if (isMainCanvas) this._activePdfRenderTasks.push(renderTask);
+        await renderTask.promise;
+        if (isStale()) return;
+        if (isMainCanvas) {
+          this._currentSpreadLeftPageWidth = 0;
+          this.currentImage = canvas;
+        }
       } else {
         const rightPage = await this.pdfDoc.getPage(pageNumber);
+        if (isStale()) return;
         const leftPage = await this.pdfDoc.getPage(pageNumber + 1);
+        if (isStale()) return;
 
         const vpR = rightPage.getViewport({ scale: 2.0 });
         const vpL = leftPage.getViewport({ scale: 2.0 });
 
         const totalWidth = vpR.width + vpL.width;
         const maxHeight = Math.max(vpR.height, vpL.height);
-        this._currentSpreadLeftPageWidth = vpL.width;
-
-        canvas.width = totalWidth;
-        canvas.height = maxHeight;
-        const ctx = canvas.getContext('2d');
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
 
         const offCanvasL = document.createElement('canvas');
         offCanvasL.width = vpL.width;
         offCanvasL.height = vpL.height;
         const offCtxL = offCanvasL.getContext('2d');
-        await leftPage.render({ canvasContext: offCtxL, viewport: vpL }).promise;
-        ctx.drawImage(offCanvasL, 0, 0);
+        const taskL = leftPage.render({ canvasContext: offCtxL, viewport: vpL });
+        if (isMainCanvas) this._activePdfRenderTasks.push(taskL);
 
         const offCanvasR = document.createElement('canvas');
         offCanvasR.width = vpR.width;
         offCanvasR.height = vpR.height;
         const offCtxR = offCanvasR.getContext('2d');
-        await rightPage.render({ canvasContext: offCtxR, viewport: vpR }).promise;
+        const taskR = rightPage.render({ canvasContext: offCtxR, viewport: vpR });
+        if (isMainCanvas) this._activePdfRenderTasks.push(taskR);
+
+        await Promise.all([taskL.promise, taskR.promise]);
+        if (isStale()) {
+          offCanvasL.width = 0; offCanvasL.height = 0;
+          offCanvasR.width = 0; offCanvasR.height = 0;
+          return;
+        }
+
+        canvas.width = totalWidth;
+        canvas.height = maxHeight;
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(offCanvasL, 0, 0);
         ctx.drawImage(offCanvasR, vpL.width, 0);
 
-        const isMainCanvas = !this.container || canvas === this.container?.querySelector('#manga-canvas');
-        if (isMainCanvas) this.currentImage = canvas;
+        offCanvasL.width = 0; offCanvasL.height = 0;
+        offCanvasR.width = 0; offCanvasR.height = 0;
+
+        if (isMainCanvas) {
+          this._currentSpreadLeftPageWidth = vpL.width;
+          this.currentImage = canvas;
+        }
       }
     } catch (err) {
+      if (err?.name === 'RenderingCancelledException') return;
       console.error('[MangaView] Failed to render PDF spread:', err);
     }
   }
 
   /* CBZ Rendering (Single or 2-Page Book Spread) */
-  async renderCbzPages(pageNumber, canvas) {
+  async renderCbzPages(pageNumber, canvas, renderSeq = null) {
     const isDouble = this.spreadMode === 'double' && pageNumber < this.cbzImageEntries.length;
+    const isMainCanvas = !this.container || canvas === this.container?.querySelector('#manga-canvas');
+    const isStale = () => renderSeq !== null && renderSeq !== this._renderSeq;
 
     try {
       const loadImgFromEntry = async (entry) => {
@@ -3709,9 +3867,8 @@ export class MangaView {
             img,
             cleanup: () => {
               if (blobUrl) {
-                setTimeout(() => {
-                  try { URL.revokeObjectURL(blobUrl); } catch (_) {}
-                }, 5000);
+                try { URL.revokeObjectURL(blobUrl); } catch (_) {}
+                blobUrl = null;
               }
             }
           };
@@ -3734,18 +3891,23 @@ export class MangaView {
       };
 
       if (!isDouble) {
-        this._currentSpreadLeftPageWidth = 0;
         const entry = this.cbzImageEntries[pageNumber - 1];
         if (!entry) throw new Error(`Page ${pageNumber} entry not found in CBZ`);
         const { img, cleanup } = await loadImgFromEntry(entry);
+        if (isStale()) {
+          cleanup();
+          return;
+        }
         canvas.width = img.naturalWidth || img.width;
         canvas.height = img.naturalHeight || img.height;
         const ctx = canvas.getContext('2d');
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(img, 0, 0);
         cleanup();
-        const isMainCanvas = !this.container || canvas === this.container?.querySelector('#manga-canvas');
-        if (isMainCanvas) this.currentImage = img;
+        if (isMainCanvas) {
+          this._currentSpreadLeftPageWidth = 0;
+          this.currentImage = canvas;
+        }
       } else {
         const entryR = this.cbzImageEntries[pageNumber - 1];
         const entryL = this.cbzImageEntries[pageNumber];
@@ -3753,6 +3915,11 @@ export class MangaView {
           loadImgFromEntry(entryR),
           loadImgFromEntry(entryL)
         ]);
+        if (isStale()) {
+          cleanR();
+          cleanL();
+          return;
+        }
 
         const wR = imgRight.naturalWidth || imgRight.width;
         const hR = imgRight.naturalHeight || imgRight.height;
@@ -3761,7 +3928,6 @@ export class MangaView {
 
         const totalWidth = wL + wR;
         const maxHeight = Math.max(hL, hR);
-        this._currentSpreadLeftPageWidth = wL;
 
         canvas.width = totalWidth;
         canvas.height = maxHeight;
@@ -3773,8 +3939,10 @@ export class MangaView {
         cleanR();
         cleanL();
 
-        const isMainCanvas = !this.container || canvas === this.container?.querySelector('#manga-canvas');
-        if (isMainCanvas) this.currentImage = canvas;
+        if (isMainCanvas) {
+          this._currentSpreadLeftPageWidth = wL;
+          this.currentImage = canvas;
+        }
       }
     } catch (err) {
       console.error('[MangaView] Failed to render CBZ spread:', err);
@@ -3783,20 +3951,25 @@ export class MangaView {
 
   async renderSingleImageFile(file, canvas) {
     this._currentSpreadLeftPageWidth = 0;
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const img = new Image();
-      img.onload = () => {
-        canvas.width = img.width;
-        canvas.height = img.height;
-        const ctx = canvas.getContext('2d');
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(img, 0, 0);
-        this.currentImage = img;
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const img = new Image();
+        img.onload = () => {
+          canvas.width = img.naturalWidth || img.width;
+          canvas.height = img.naturalHeight || img.height;
+          const ctx = canvas.getContext('2d');
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0);
+          this.currentImage = canvas;
+          resolve();
+        };
+        img.onerror = () => resolve();
+        img.src = e.target.result;
       };
-      img.src = e.target.result;
-    };
-    reader.readAsDataURL(file);
+      reader.onerror = () => resolve();
+      reader.readAsDataURL(file);
+    });
   }
 
   handleKeyDown(e) {
@@ -4350,10 +4523,12 @@ export class MangaView {
       cropCtx.drawImage(canvas, cropX1, cropY1, width, height, 0, 0, targetW, targetH);
 
       this.activeCropDataUrl = cropCanvas.toDataURL('image/jpeg', 0.92);
+      cropCanvas.width = 0;
+      cropCanvas.height = 0;
     }
 
     if (prebakedText && typeof prebakedText === 'string' && prebakedText.trim()) {
-      await this.processRecognizedSentence(prebakedText.trim(), anchor);
+      await this.processRecognizedSentence(prebakedText.trim(), anchor, ocrSeq);
       return;
     }
 
@@ -4363,7 +4538,7 @@ export class MangaView {
     const cropKey = `${this.currentBook?.id}_p${this.currentPage}_${base64Data.slice(0, 48)}_${base64Data.length}`;
     if (this.ocrTextCache.has(cropKey)) {
       this.recognizedText = this.ocrTextCache.get(cropKey);
-      await this.processRecognizedSentence(this.recognizedText, anchor);
+      await this.processRecognizedSentence(this.recognizedText, anchor, ocrSeq);
       return;
     }
 
@@ -4396,8 +4571,8 @@ export class MangaView {
 
       if (res && res.text) {
         this.recognizedText = res.text.trim();
-        this.ocrTextCache.set(cropKey, this.recognizedText);
-        await this.processRecognizedSentence(this.recognizedText, anchor);
+        this._setBoundedCache(this.ocrTextCache, cropKey, this.recognizedText, 100);
+        await this.processRecognizedSentence(this.recognizedText, anchor, ocrSeq);
       } else {
         this.renderOcrError('No text detected in selected region');
       }
@@ -4530,7 +4705,7 @@ export class MangaView {
     return merged;
   }
 
-  async processRecognizedSentence(sentence, anchor) {
+  async processRecognizedSentence(sentence, anchor, ocrSeq = this._ocrSeq) {
     if (!sentence) return;
     const normalizedSentence = this._normalizeJapaneseOcrSpacing(sentence);
     this.recognizedText = normalizedSentence;
@@ -4546,6 +4721,7 @@ export class MangaView {
       // High-fidelity Morphological Tokenizer (Desktop / Backend SudachiPy + unified merge_morphemes)
       try {
         const tokRes = await this.apiClient.tokenize(normalizedSentence, 'C', { merge: true });
+        if (ocrSeq !== this._ocrSeq) return;
         if (tokRes && Array.isArray(tokRes.tokens) && tokRes.tokens.length > 0) {
           backendMerged = tokRes.tokens.some(t => t.merged === true);
           tokens = tokRes.tokens.map(t => {
@@ -4560,6 +4736,7 @@ export class MangaView {
           });
         }
       } catch (tokErr) {
+        if (ocrSeq !== this._ocrSeq) return;
         console.debug('[MangaView] tokenize fallback to annotateText:', tokErr);
       }
 
@@ -4567,11 +4744,13 @@ export class MangaView {
       if (!tokens || tokens.length === 0) {
         try {
           const annotateRes = await this.apiClient.annotateText(normalizedSentence);
+          if (ocrSeq !== this._ocrSeq) return;
           if (annotateRes && annotateRes.cues && annotateRes.cues[0] && Array.isArray(annotateRes.cues[0].tokens)) {
             tokens = annotateRes.cues[0].tokens;
             backendMerged = true;
           }
         } catch (err) {
+          if (ocrSeq !== this._ocrSeq) return;
           console.debug('[MangaView] annotateText fallback:', err);
         }
       }
@@ -4580,9 +4759,10 @@ export class MangaView {
         tokens = this._mergeMangaTokens(tokens);
       }
       if (tokens.length > 0 && this._tokenizeCache) {
-        this._tokenizeCache.set(normalizedSentence, tokens);
+        this._setBoundedCache(this._tokenizeCache, normalizedSentence, tokens, 150);
       }
     }
+    if (ocrSeq !== this._ocrSeq) return;
     this.recognizedTokens = tokens;
     this.renderSentenceWords(tokens, normalizedSentence);
 
@@ -4687,6 +4867,10 @@ export class MangaView {
   async inspectToken(token, chipEl = null) {
     if (!token) return;
     this.activeToken = token;
+    const tokenIdxFromChip = chipEl?.dataset?.tokenIndex !== undefined ? parseInt(chipEl.dataset.tokenIndex, 10) : -1;
+    this.activeTokenIndex = !isNaN(tokenIdxFromChip) && tokenIdxFromChip >= 0
+      ? tokenIdxFromChip
+      : (Array.isArray(this.recognizedTokens) ? this.recognizedTokens.indexOf(token) : -1);
 
     const rawLemma = (token.lemma && token.lemma !== '*') ? token.lemma : '';
     const surfaceWord = (token.surface || token.text || '').trim();
@@ -4735,10 +4919,11 @@ export class MangaView {
       }
     }
 
+    const isAlreadyKnown = Boolean(this.knownWordsSet?.has(targetWord) || this.lastMinedWord === targetWord);
     if (mineBtn) {
-      mineBtn.classList.remove('is-mined');
-      mineBtn.disabled = false;
-      if (mineLabel) mineLabel.textContent = `Save`;
+      mineBtn.classList.toggle('is-mined', isAlreadyKnown);
+      mineBtn.disabled = isAlreadyKnown;
+      if (mineLabel) mineLabel.textContent = isAlreadyKnown ? 'Already Saved' : 'Save';
     }
 
     if (defsList) {
@@ -4811,7 +4996,7 @@ export class MangaView {
           }
         }
         if (captureData && (captureData.meaning || (captureData.entries && captureData.entries.length))) {
-          this._lookupCache?.set(targetWord, captureData);
+          this._setBoundedCache(this._lookupCache, targetWord, captureData, 200);
         }
       }
       if (inspectSeq !== this._inspectSeq) return;
@@ -4908,20 +5093,22 @@ export class MangaView {
       // Render into floating popover
       if (popoverLookup) {
         const defsHtml = formatDefinitionsHtml(captureData);
+        const showPopReading = shouldShowReading(targetWord, reading);
+        const popAlreadySaved = Boolean(this.knownWordsSet?.has(targetWord) || this.lastMinedWord === targetWord);
         popoverLookup.innerHTML = `
           <div class="manga-dict-entry">
             <div class="flex items-center justify-between">
               <div class="flex flex-col">
-                <span class="text-xs text-gold font-japanese">${escapeHtml(reading)}</span>
+                ${showPopReading ? `<span class="text-xs text-gold font-japanese">${escapeHtml(reading)}</span>` : ''}
                 <span class="font-bold text-accent text-base font-japanese">${escapeHtml(targetWord)}</span>
               </div>
               <button type="button" 
-                class="tactile-btn tactile-btn-gold tactile-btn-sm btn-manga-mine-word" 
+                class="tactile-btn tactile-btn-gold tactile-btn-sm btn-manga-mine-word${popAlreadySaved ? ' is-mined' : ''}" 
                 data-word="${escapeHtml(targetWord)}" 
                 data-reading="${escapeHtml(reading)}" 
-                data-meaning="${escapeHtml(meaning)}">
-                <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
-                <span>Save</span>
+                data-meaning="${escapeHtml(meaning)}"${popAlreadySaved ? ' disabled' : ''}>
+                <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="${popAlreadySaved ? 'M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z' : 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z'}"/></svg>
+                <span>${popAlreadySaved ? 'Already Saved' : 'Save'}</span>
               </button>
             </div>
             ${defsHtml}
@@ -4929,6 +5116,7 @@ export class MangaView {
         `;
       }
     } catch (err) {
+      if (err?.name === 'AbortError' || inspectSeq !== this._inspectSeq) return;
       console.warn('[MangaView] captureText error:', err);
       if (defsList) {
         defsList.innerHTML = `<span class="text-xs text-muted">Definitions unavailable</span>`;
@@ -4939,6 +5127,61 @@ export class MangaView {
     }
   }
 
+  async _saveMinedCard({ word, reading = '', meaning = '' }) {
+    const isDesktop = typeof window !== 'undefined' && Boolean(window.desktopAPI?.isDesktop);
+    let targetDeck = await getUniversalAnkiDeck();
+    if (!targetDeck) {
+      if (isDesktop) {
+        throw new Error('No Anki deck selected. Please choose a deck in Settings.');
+      }
+      targetDeck = 'Default';
+    }
+
+    const sentence = this.recognizedText || '';
+    const cardPayload = {
+      expression: word,
+      reading: reading || word,
+      meaning: meaning,
+      example_sentence: sentence,
+      sentence: sentence,
+      image_url: this.activeCropDataUrl || '',
+      image_data: this.activeCropDataUrl || '',
+      source: 'manga',
+      source_type: 'manga',
+      source_title: this.currentBook?.title || 'Manga',
+      deck_name: targetDeck,
+      tags: 'kiroku,manga'
+    };
+
+    let saveRes = null;
+    if (typeof this.apiClient.saveAndSyncCard === 'function') {
+      saveRes = await this.apiClient.saveAndSyncCard(cardPayload);
+    } else if (typeof this.apiClient.saveCard === 'function') {
+      saveRes = await this.apiClient.saveCard(cardPayload);
+    } else {
+      saveRes = await this.apiClient.request('/api/cards/save', {
+        method: 'POST',
+        body: cardPayload
+      });
+    }
+
+    if (!this.knownWordsSet) this.knownWordsSet = new Set();
+    this.knownWordsSet.add(word);
+
+    try {
+      if (typeof this.apiClient.markKnownWord === 'function') {
+        await this.apiClient.markKnownWord(word);
+      }
+    } catch (err) {
+      console.debug('[MangaView] Mark known fallback:', err);
+    }
+
+    this.lastMinedWord = word;
+    return {
+      isDuplicate: Boolean(saveRes?.is_duplicate || saveRes?.status === 'already_saved')
+    };
+  }
+
   async mineActiveWord() {
     if (!this.activeToken) return;
     const word = (this.activeToken.lemma || this.activeToken.surface || this.activeToken.text || '').trim();
@@ -4946,7 +5189,6 @@ export class MangaView {
 
     const reading = this.activeCaptureData?.reading || this.activeToken.reading || '';
     const meaning = this.activeCaptureData?.meaning || '';
-    const sentence = this.recognizedText || '';
 
     const mineBtn = this.container?.querySelector('#btn-sidebar-mine-card');
     const mineLabel = this.container?.querySelector('#label-sidebar-mine-card');
@@ -4956,61 +5198,12 @@ export class MangaView {
     }
 
     try {
-      const isDesktop = typeof window !== 'undefined' && Boolean(window.desktopAPI?.isDesktop);
-      let targetDeck = await getUniversalAnkiDeck();
-      if (!targetDeck) {
-        if (isDesktop) {
-          throw new Error('No Anki deck selected. Please choose a deck in Settings.');
-        }
-        targetDeck = 'Default';
-      }
-
-      const cardPayload = {
-        expression: word,
-        reading: reading || word,
-        meaning: meaning,
-        example_sentence: sentence,
-        sentence: sentence,
-        image_url: this.activeCropDataUrl || '',
-        image_data: this.activeCropDataUrl || '',
-        source: 'manga',
-        source_type: 'manga',
-        source_title: this.currentBook?.title || 'Manga',
-        deck_name: targetDeck,
-        tags: 'kiroku,manga'
-      };
-
-      let saveRes = null;
-      if (typeof this.apiClient.saveAndSyncCard === 'function') {
-        saveRes = await this.apiClient.saveAndSyncCard(cardPayload);
-      } else if (typeof this.apiClient.saveCard === 'function') {
-        saveRes = await this.apiClient.saveCard(cardPayload);
-      } else {
-        saveRes = await this.apiClient.request('/api/cards/save', {
-          method: 'POST',
-          body: cardPayload
-        });
-      }
-
-      if (!this.knownWordsSet) this.knownWordsSet = new Set();
-      this.knownWordsSet.add(word);
-
-      // Mark word as known in background
-      try {
-        if (typeof this.apiClient.markKnownWord === 'function') {
-          await this.apiClient.markKnownWord(word);
-        }
-      } catch (err) {
-        console.debug('[MangaView] Mark known fallback:', err);
-      }
-
-      const isDup = Boolean(saveRes?.is_duplicate || saveRes?.status === 'already_saved');
+      const { isDuplicate } = await this._saveMinedCard({ word, reading, meaning });
       if (mineBtn) {
         mineBtn.classList.add('is-mined');
         mineBtn.disabled = true;
-        if (mineLabel) mineLabel.textContent = isDup ? 'Already Saved' : '✓ Saved';
+        if (mineLabel) mineLabel.textContent = isDuplicate ? 'Already Saved' : 'Saved';
       }
-      this.lastMinedWord = word;
     } catch (err) {
       console.warn('[MangaView] Mining failed:', err);
       if (mineBtn) {
@@ -5064,22 +5257,23 @@ export class MangaView {
       const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (cb) => setTimeout(cb, 0);
       raf(() => {
         this.applyZoom();
-        this.renderBubbleOverlays();
       });
     }
   }
 
   closeSidebar() {
+    const wasVisible = this.sidebarVisible;
     this.sidebarVisible = false;
     const sidebar = this.container?.querySelector('#manga-study-sidebar');
     if (sidebar) sidebar.style.display = 'none';
     const btnSidebar = this.container?.querySelector('#btn-toggle-study-sidebar');
     if (btnSidebar) btnSidebar.classList.remove('is-active');
-    const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (cb) => setTimeout(cb, 0);
-    raf(() => {
-      this.applyZoom();
-      this.renderBubbleOverlays();
-    });
+    if (wasVisible) {
+      const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (cb) => setTimeout(cb, 0);
+      raf(() => {
+        this.applyZoom();
+      });
+    }
   }
 
   toggleSidebar() {
@@ -5094,8 +5288,16 @@ export class MangaView {
     if (this.inspectorMode === 'sidebar') {
       this.inspectorMode = 'popover';
       this.closeSidebar();
-      if (this.lastAnchor) {
-        this.openPopover(this.lastAnchor);
+      this.openPopover(this.lastAnchor);
+      if (this.recognizedText) {
+        const popSentenceEl = this.container?.querySelector('#manga-popover-sentence');
+        if (popSentenceEl && (!popSentenceEl.children.length || popSentenceEl.querySelector('.text-muted'))) {
+          this.renderSentenceWords(this.recognizedTokens, this.recognizedText);
+        }
+      }
+      if (this.activeToken) {
+        const activeWordSpan = this.container?.querySelector(`#manga-popover-sentence .manga-clickable-word[data-token-index="${this.activeTokenIndex}"]`);
+        this.inspectToken(this.activeToken, activeWordSpan);
       }
     } else {
       this.inspectorMode = 'sidebar';
@@ -5108,8 +5310,8 @@ export class MangaView {
         }
       }
       if (this.activeToken) {
-        const activeWordSpan = this.container?.querySelector(`.manga-clickable-word[data-token-index="${this.activeTokenIndex}"]`);
-        this.lookupSidebarWord(this.activeToken, activeWordSpan);
+        const activeWordSpan = this.container?.querySelector(`#manga-sidebar-sentence-text .manga-clickable-word[data-token-index="${this.activeTokenIndex}"]`);
+        this.inspectToken(this.activeToken, activeWordSpan);
       }
     }
   }
@@ -5117,6 +5319,8 @@ export class MangaView {
   renderOcrError(msg) {
     const sentenceEl = this.container?.querySelector('#manga-popover-sentence');
     if (sentenceEl) sentenceEl.innerHTML = `<span class="text-xs text-danger">${escapeHtml(msg)}</span>`;
+    const sidebarSentenceEl = this.container?.querySelector('#manga-sidebar-sentence-text');
+    if (sidebarSentenceEl) sidebarSentenceEl.innerHTML = `<span class="text-xs text-danger">${escapeHtml(msg)}</span>`;
     const tokenContainer = this.container?.querySelector('#manga-sentence-tokens-container');
     if (tokenContainer) tokenContainer.innerHTML = `<span class="text-xs text-danger">${escapeHtml(msg)}</span>`;
   }
@@ -5183,14 +5387,18 @@ export class MangaView {
     }
 
     // 3. On Desktop: Run live OCR bubble detection via local Python backend
+    const targetBookId = this.currentBook?.id;
+    const targetPage = this.currentPage;
+    const targetSpread = this.spreadMode;
     this.isAutoDetecting = true;
     if (label) label.textContent = 'Detecting...';
     if (btn) btn.disabled = true;
 
+    let detectCanvas = null;
     try {
       // Downscale detection image to max 1400px (detector resizes to 1024px anyway) for fast encoding/transfer
       const maxDim = Math.max(canvas.width, canvas.height);
-      let detectCanvas = canvas;
+      detectCanvas = canvas;
       let detectScale = 1;
       if (maxDim > 1400) {
         detectScale = 1400 / maxDim;
@@ -5208,6 +5416,10 @@ export class MangaView {
         }
       }
       const fullPageB64 = detectCanvas.toDataURL('image/jpeg', 0.85).split(',')[1];
+      if (detectCanvas !== canvas) {
+        detectCanvas.width = 0;
+        detectCanvas.height = 0;
+      }
       const res = await this.apiClient.request('/api/ocr/detect', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -5216,8 +5428,8 @@ export class MangaView {
       });
 
       if (res && Array.isArray(res.boxes)) {
-        const invScaleX = detectScale < 1 ? (canvas.width / detectCanvas.width) : 1;
-        const invScaleY = detectScale < 1 ? (canvas.height / detectCanvas.height) : 1;
+        const invScaleX = detectScale < 1 ? (canvas.width / (Math.max(1, Math.round(canvas.width * detectScale)))) : 1;
+        const invScaleY = detectScale < 1 ? (canvas.height / (Math.max(1, Math.round(canvas.height * detectScale)))) : 1;
         const scaledBoxes = res.boxes.map((b) => {
           if (detectScale >= 1 || !Array.isArray(b.box) || b.box.length < 4) return b;
           return {
@@ -5232,12 +5444,14 @@ export class MangaView {
             page_height: canvas.height,
           };
         });
-        this.detectedBubbles = scaledBoxes;
-        this.bubbleCache.set(cacheKey, scaledBoxes);
-        this.prefetchOcrCache.set(cacheKey, scaledBoxes);
-        this.renderBubbleOverlays();
-        if (label) {
-          label.textContent = scaledBoxes.length > 0 ? `${scaledBoxes.length} Bubbles Found` : 'No Bubbles Found';
+        this._setBoundedCache(this.bubbleCache, cacheKey, scaledBoxes, 40);
+        this._setBoundedCache(this.prefetchOcrCache, cacheKey, scaledBoxes, 40);
+        if (this.activeMode === 'reader' && this.currentBook?.id === targetBookId && this.currentPage === targetPage && this.spreadMode === targetSpread) {
+          this.detectedBubbles = scaledBoxes;
+          this.renderBubbleOverlays();
+          if (label) {
+            label.textContent = scaledBoxes.length > 0 ? `${scaledBoxes.length} Bubbles Found` : 'No Bubbles Found';
+          }
         }
       } else {
         if (label) label.textContent = 'No Bubbles Found';
@@ -5423,9 +5637,10 @@ export class MangaView {
         overlayLayer.querySelectorAll('.manga-bubble-hitbox').forEach(b => b.classList.remove('is-selected'));
         bubbleEl.classList.add('is-selected');
 
+        const bRect = bubbleEl.getBoundingClientRect();
         const anchor = {
-          x: displayLeft + rect.left,
-          y: displayTop + displayHeight + rect.top + 8
+          x: bRect.left,
+          y: bRect.bottom + 8
         };
         const cropX1 = (x1 / baseW) * canvas.width;
         const cropY1 = (y1 / baseH) * canvas.height;
@@ -5530,12 +5745,14 @@ export class MangaView {
         header.style.cursor = 'grab';
         window.removeEventListener('pointermove', onPointerMove);
         window.removeEventListener('pointerup', onPointerUp);
+        window.removeEventListener('pointercancel', onPointerUp);
         window.removeEventListener('mousemove', onPointerMove);
         window.removeEventListener('mouseup', onPointerUp);
       };
 
       window.addEventListener('pointermove', onPointerMove);
       window.addEventListener('pointerup', onPointerUp);
+      window.addEventListener('pointercancel', onPointerUp);
       window.addEventListener('mousemove', onPointerMove);
       window.addEventListener('mouseup', onPointerUp);
       if (e.cancelable) e.preventDefault();
@@ -5608,62 +5825,16 @@ export class MangaView {
     this.triggerHaptic('heavy');
     if (btn) {
       btn.disabled = true;
-      btn.innerHTML = `<svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z"/></svg><span>Saved</span>`;
+      btn.innerHTML = `<span>Saving...</span>`;
     }
 
     try {
-      const isDesktop = typeof window !== 'undefined' && Boolean(window.desktopAPI?.isDesktop);
-      let targetDeck = await getUniversalAnkiDeck();
-      if (!targetDeck) {
-        if (isDesktop) {
-          throw new Error('No Anki deck selected. Please choose a deck in Settings.');
-        }
-        targetDeck = 'Default';
+      const { isDuplicate } = await this._saveMinedCard({ word, reading, meaning });
+      if (btn) {
+        btn.classList.add('is-mined');
+        btn.disabled = true;
+        btn.innerHTML = `<svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z"/></svg><span>${isDuplicate ? 'Already Saved' : 'Saved'}</span>`;
       }
-
-      const cardPayload = {
-        expression: word,
-        reading: reading || word,
-        meaning: meaning,
-        example_sentence: this.recognizedText,
-        sentence: this.recognizedText,
-        image_url: this.activeCropDataUrl || '',
-        image_data: this.activeCropDataUrl || '',
-        source: 'manga',
-        source_type: 'manga',
-        source_title: this.currentBook?.title || 'Manga',
-        deck_name: targetDeck,
-        tags: 'kiroku,manga'
-      };
-
-      let saveRes = null;
-      if (typeof this.apiClient.saveAndSyncCard === 'function') {
-        saveRes = await this.apiClient.saveAndSyncCard(cardPayload);
-      } else if (typeof this.apiClient.saveCard === 'function') {
-        saveRes = await this.apiClient.saveCard(cardPayload);
-      } else {
-        saveRes = await this.apiClient.request('/api/cards/save', {
-          method: 'POST',
-          body: cardPayload
-        });
-      }
-
-      if (!this.knownWordsSet) this.knownWordsSet = new Set();
-      this.knownWordsSet.add(word);
-
-      try {
-        if (typeof this.apiClient.markKnownWord === 'function') {
-          await this.apiClient.markKnownWord(word);
-        }
-      } catch (err) {
-        console.debug('[MangaView] Mark known fallback:', err);
-      }
-
-      if (btn && (saveRes?.is_duplicate || saveRes?.status === 'already_saved')) {
-        btn.innerHTML = `<svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z"/></svg><span>Already Saved</span>`;
-      }
-
-      this.lastMinedWord = word;
     } catch (err) {
       console.warn('[MangaView] Mine word failed:', err);
       if (btn) {
@@ -5820,11 +5991,19 @@ export class MangaView {
   }
 
   async runNextPagePrefetch(targetPage, cacheKey) {
-    if (this.isPrefetching || !this.currentBook) return;
+    if (this.isPrefetching || !this.currentBook || this.activeMode !== 'reader') return;
+    const bookId = this.currentBook.id;
+    const spreadMode = this.spreadMode;
     this.isPrefetching = true;
 
+    if (this._activePrefetchAbort) {
+      try { this._activePrefetchAbort.abort(); } catch (_) {}
+    }
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    this._activePrefetchAbort = controller;
+
+    const offscreenCanvas = document.createElement('canvas');
     try {
-      const offscreenCanvas = document.createElement('canvas');
       if (this.currentBook.type === 'pdf' && this.pdfDoc) {
         await this.renderPdfPages(targetPage, offscreenCanvas);
       } else if (this.currentBook.type === 'cbz' && this.cbzImageEntries.length > 0) {
@@ -5833,31 +6012,43 @@ export class MangaView {
         return;
       }
 
+      if (this.activeMode !== 'reader' || this.currentBook?.id !== bookId || controller?.signal?.aborted) return;
       if (!offscreenCanvas.width || !offscreenCanvas.height) return;
       const fullPageB64 = offscreenCanvas.toDataURL('image/jpeg', 0.85).split(',')[1];
+      offscreenCanvas.width = 0;
+      offscreenCanvas.height = 0;
       if (!fullPageB64) return;
 
       const res = await this.apiClient.request('/api/ocr/detect', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ image: fullPageB64, conf_threshold: 0.35 }),
-        timeoutMs: 30000
+        timeoutMs: 30000,
+        signal: controller?.signal
       });
 
+      if (this.activeMode !== 'reader' || this.currentBook?.id !== bookId) return;
       if (res && Array.isArray(res.boxes)) {
-        this.prefetchOcrCache.set(cacheKey, res.boxes);
-        this.bubbleCache.set(cacheKey, res.boxes);
-        const altKey = `${this.currentBook.id}_p${targetPage}_${this.spreadMode}`;
-        this.bubbleCache.set(altKey, res.boxes);
+        this._setBoundedCache(this.prefetchOcrCache, cacheKey, res.boxes, 40);
+        this._setBoundedCache(this.bubbleCache, cacheKey, res.boxes, 40);
+        const altKey = `${bookId}_p${targetPage}_${spreadMode}`;
+        this._setBoundedCache(this.bubbleCache, altKey, res.boxes, 40);
         // If the user arrived at targetPage while prefetch was in-flight, display immediately!
-        if (this.currentPage === targetPage && this.detectedBubbles.length === 0) {
+        if (this.currentPage === targetPage && this.spreadMode === spreadMode && this.detectedBubbles.length === 0) {
           this.detectedBubbles = res.boxes;
           this.renderBubbleOverlays();
         }
       }
     } catch (err) {
-      console.debug('[MangaView] Next-page background prefetch skipped:', err);
+      if (err?.name !== 'AbortError') {
+        console.debug('[MangaView] Next-page background prefetch skipped:', err);
+      }
     } finally {
+      offscreenCanvas.width = 0;
+      offscreenCanvas.height = 0;
+      if (this._activePrefetchAbort === controller) {
+        this._activePrefetchAbort = null;
+      }
       this.isPrefetching = false;
     }
   }
@@ -5892,6 +6083,7 @@ export class MangaView {
 
     this.isDrawing = true;
     this.currentStroke = {
+      bookId: this.currentBook?.id || null,
       tool: this.activeTool,
       color: this.activeTool === 'eraser' ? 'rgba(0,0,0,1)' : this.annotationColor,
       width: this.activeTool === 'eraser' ? Math.max(24, this.annotationLineWidth * 3) : this.annotationLineWidth,
@@ -5899,6 +6091,22 @@ export class MangaView {
       offsetX,
       points: [{ x, y }]
     };
+
+    const ctx = annotCanvas.getContext('2d');
+    if (ctx) {
+      ctx.save();
+      if (this.currentStroke.tool === 'eraser') {
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.fillStyle = 'rgba(0,0,0,1)';
+      } else {
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.fillStyle = resolveCanvasColor(this.currentStroke.color);
+      }
+      ctx.beginPath();
+      ctx.arc(x, y, (this.currentStroke.width || 4) / 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
   }
 
   continueAnnotationStroke(e) {
@@ -5945,6 +6153,7 @@ export class MangaView {
 
     const targetPage = stroke.targetPage || this.currentPage;
     const offsetX = stroke.offsetX || 0;
+    const bookId = stroke.bookId || this.currentBook?.id;
 
     // Convert stroke points to page-local coordinates for storage
     const localStroke = {
@@ -5957,7 +6166,7 @@ export class MangaView {
       }))
     };
 
-    const key = `${this.currentBook?.id}_p${targetPage}`;
+    const key = `${bookId}_p${targetPage}`;
     let pageStrokes = this.pageAnnotationsMap.get(key) || [];
     pageStrokes.push(localStroke);
     this.pageAnnotationsMap.set(key, pageStrokes);
@@ -5971,19 +6180,19 @@ export class MangaView {
     this.annotationRedoMap.delete(key);
     this.updateUndoRedoButtonState();
 
-    if (this.currentBook?.id) {
+    if (bookId) {
       try {
-        await storePageAnnotations(this.currentBook.id, targetPage, pageStrokes);
+        await storePageAnnotations(bookId, targetPage, pageStrokes);
       } catch (err) {
         console.warn('[MangaView] Failed to save annotation locally:', err);
       }
 
       enqueueSyncOutbox({
-        id: `annot_${this.currentBook.id}_p${targetPage}`,
+        id: `annot_${bookId}_p${targetPage}`,
         type: 'annotations',
-        bookId: this.currentBook.id,
+        bookId,
         payload: {
-          book_id: this.currentBook.id,
+          book_id: bookId,
           page_number: targetPage,
           data_json: JSON.stringify(pageStrokes),
           updated_at: Math.floor(Date.now() / 1000)
@@ -5995,23 +6204,33 @@ export class MangaView {
   drawStrokesToCanvas(ctx, strokes, offsetX = 0) {
     if (!strokes || !strokes.length) return;
     for (const s of strokes) {
-      if (!s.points || s.points.length < 2) continue;
+      if (!s.points || s.points.length === 0) continue;
       ctx.save();
       if (s.tool === 'eraser') {
         ctx.globalCompositeOperation = 'destination-out';
+        ctx.fillStyle = 'rgba(0,0,0,1)';
       } else {
         ctx.globalCompositeOperation = 'source-over';
-        ctx.strokeStyle = resolveCanvasColor(s.color);
+        const resolved = resolveCanvasColor(s.color);
+        ctx.strokeStyle = resolved;
+        ctx.fillStyle = resolved;
       }
-      ctx.lineWidth = s.width || 4;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.beginPath();
-      ctx.moveTo(s.points[0].x + offsetX, s.points[0].y);
-      for (let i = 1; i < s.points.length; i++) {
-        ctx.lineTo(s.points[i].x + offsetX, s.points[i].y);
+      const lineWidth = s.width || 4;
+      if (s.points.length === 1) {
+        ctx.beginPath();
+        ctx.arc(s.points[0].x + offsetX, s.points[0].y, lineWidth / 2, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.lineWidth = lineWidth;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(s.points[0].x + offsetX, s.points[0].y);
+        for (let i = 1; i < s.points.length; i++) {
+          ctx.lineTo(s.points[i].x + offsetX, s.points[i].y);
+        }
+        ctx.stroke();
       }
-      ctx.stroke();
       ctx.restore();
     }
   }
@@ -6053,6 +6272,7 @@ export class MangaView {
     } catch (_) {}
 
     enqueueSyncOutbox({
+      id: `annot_${this.currentBook.id}_p${targetPage}`,
       type: 'annotations',
       bookId: this.currentBook.id,
       payload: {
@@ -6100,6 +6320,7 @@ export class MangaView {
     } catch (_) {}
 
     enqueueSyncOutbox({
+      id: `annot_${this.currentBook.id}_p${targetPage}`,
       type: 'annotations',
       bookId: this.currentBook.id,
       payload: {
@@ -6151,15 +6372,17 @@ export class MangaView {
     ctx.clearRect(0, 0, annotCanvas.width, annotCanvas.height);
 
     if (!this.currentBook) return;
-
-    const isDouble = this.spreadMode === 'double' && this.currentPage < this.pageCount && (this._currentSpreadLeftPageWidth || 0) > 0;
+    const bookId = this.currentBook.id;
+    const pageNum = this.currentPage;
+    const isDouble = this.spreadMode === 'double' && pageNum < this.pageCount && (this._currentSpreadLeftPageWidth || 0) > 0;
 
     // 1. Right page (currentPage)
-    const rightKey = `${this.currentBook.id}_p${this.currentPage}`;
+    const rightKey = `${bookId}_p${pageNum}`;
     let rightStrokes = this.pageAnnotationsMap.get(rightKey);
     if (!rightStrokes) {
       try {
-        rightStrokes = await getPageAnnotations(this.currentBook.id, this.currentPage);
+        rightStrokes = await getPageAnnotations(bookId, pageNum);
+        if (this.currentBook?.id !== bookId || this.currentPage !== pageNum) return;
         if (rightStrokes && rightStrokes.length) {
           this.pageAnnotationsMap.set(rightKey, rightStrokes);
         }
@@ -6169,17 +6392,21 @@ export class MangaView {
     // 2. Left page (currentPage + 1) if double-page spread
     let leftStrokes = null;
     if (isDouble) {
-      const leftKey = `${this.currentBook.id}_p${this.currentPage + 1}`;
+      const leftKey = `${bookId}_p${pageNum + 1}`;
       leftStrokes = this.pageAnnotationsMap.get(leftKey);
       if (!leftStrokes) {
         try {
-          leftStrokes = await getPageAnnotations(this.currentBook.id, this.currentPage + 1);
+          leftStrokes = await getPageAnnotations(bookId, pageNum + 1);
+          if (this.currentBook?.id !== bookId || this.currentPage !== pageNum) return;
           if (leftStrokes && leftStrokes.length) {
             this.pageAnnotationsMap.set(leftKey, leftStrokes);
           }
         } catch (_) {}
       }
     }
+
+    if (this.currentBook?.id !== bookId || this.currentPage !== pageNum) return;
+    ctx.clearRect(0, 0, annotCanvas.width, annotCanvas.height);
 
     // 3. Render strokes with page offsets
     if (leftStrokes && leftStrokes.length) {
@@ -6268,6 +6495,7 @@ export class MangaView {
     this.saveLibrary();
 
     enqueueSyncOutbox({
+      id: `progress_${this.currentBook.id}`,
       type: 'reading_progress',
       bookId: this.currentBook.id,
       payload: {
