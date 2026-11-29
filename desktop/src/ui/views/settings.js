@@ -127,7 +127,7 @@ export class SettingsView {
                 <span class="bento-stamp bento-stamp-vermilion">STUDY &amp; READING</span>
               </div>
               <div class="settings-bento-grid">
-                <!-- Target JLPT Study Level Card (Intact) -->
+                <!-- Target JLPT Study Level Card (Restored Original) -->
                 <div class="settings-card tactile-card bento-span-2" id="settings-card-level">
                   <div class="budget-slider-stage">
                     <div class="budget-card">
@@ -136,44 +136,51 @@ export class SettingsView {
                           <span class="label">Universal JLPT Study Level</span>
                           <span class="sub">Set your target Japanese study level.</span>
                         </div>
-                        <div class="target-readout">
-                          <span class="live-amount" id="jlpt-level-current" data-ghost="N3">N3</span>
-                        </div>
+                        <span class="status-badge">
+                          <span class="tier" data-tier="safe"><span class="tier-icon"></span>Active</span>
+                        </span>
+                      </div>
+
+                      <div class="value-display">
+                        <span class="live-amount" id="jlpt-level-current" data-ghost="N3">N3</span>
+                        <span class="per-month">TARGET LEVEL</span>
                       </div>
 
                       <div class="slider-wrap">
-                        <div class="track-shell">
-                          <div class="track-fill"></div>
-                          <div class="ticks">
-                            <span class="tick"></span>
-                            <span class="tick"></span>
-                            <span class="tick"></span>
-                            <span class="tick"></span>
-                            <span class="tick"></span>
-                          </div>
-                          <div class="thumb-indicator" aria-hidden="true"></div>
+                        <div class="live-tooltip" aria-hidden="true"></div>
+                        <div class="track-marks" aria-hidden="true">
+                          <span></span><span></span><span></span><span></span><span></span>
                         </div>
-
+                        <div class="track-base">
+                          <div class="track-fill"></div>
+                        </div>
+                        <div class="fx-anchor" aria-hidden="true">
+                          <span class="shock-ring"></span><span class="shock-ring"></span>
+                          <span class="spark"></span><span class="spark"></span>
+                          <span class="spark"></span><span class="spark"></span>
+                          <span class="spark"></span><span class="spark"></span>
+                          <span class="spark"></span><span class="spark"></span>
+                          <span class="spark"></span><span class="spark"></span>
+                        </div>
                         <div class="steps-row" id="settings-level-pills" role="radiogroup" aria-label="Universal JLPT study level">
                           <input type="radio" name="jlpt-level" id="jlpt-n5" class="step" value="N5">
-                          <label for="jlpt-n5" class="step-label">N5</label>
+                          <label for="jlpt-n5" class="tick" aria-label="N5"></label>
                           <input type="radio" name="jlpt-level" id="jlpt-n4" class="step" value="N4">
-                          <label for="jlpt-n4" class="step-label">N4</label>
+                          <label for="jlpt-n4" class="tick" aria-label="N4"></label>
                           <input type="radio" name="jlpt-level" id="jlpt-n3" class="step" value="N3" checked>
-                          <label for="jlpt-n3" class="step-label">N3</label>
+                          <label for="jlpt-n3" class="tick" aria-label="N3"></label>
                           <input type="radio" name="jlpt-level" id="jlpt-n2" class="step" value="N2">
-                          <label for="jlpt-n2" class="step-label">N2</label>
+                          <label for="jlpt-n2" class="tick" aria-label="N2"></label>
                           <input type="radio" name="jlpt-level" id="jlpt-n1" class="step" value="N1">
-                          <label for="jlpt-n1" class="step-label">N1</label>
+                          <label for="jlpt-n1" class="tick" aria-label="N1"></label>
                         </div>
                       </div>
 
-                      <div class="step-markers" aria-hidden="true">
-                        <span>N5</span>
-                        <span>N4</span>
-                        <span>N3</span>
-                        <span>N2</span>
-                        <span>N1</span>
+                      <div class="scale">
+                        <span>N5</span><span>N4</span><span>N3</span><span>N2</span><span>N1</span>
+                      </div>
+                      <div class="card-footnote">
+                        Your target level sets the focus for Kanji, Vocabulary, Grammar, and Practice.
                       </div>
                     </div>
                   </div>
