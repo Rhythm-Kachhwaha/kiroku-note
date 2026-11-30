@@ -380,6 +380,10 @@ class KanjiDrawerController {
 
   cancelStrokeAnimations() {
     this.strokePlayToken += 1;
+    if (this._strokeRafId) {
+      cancelAnimationFrame(this._strokeRafId);
+      this._strokeRafId = null;
+    }
     this.strokeAnimations.forEach((a) => {
       try { a.cancel(); } catch (e) {}
     });
@@ -394,29 +398,33 @@ class KanjiDrawerController {
       return;
     }
 
-    const length = path.getTotalLength ? path.getTotalLength() : 100;
-    path.style.strokeDasharray = `${length}px ${length}px`;
-    path.style.strokeDashoffset = `${length}px`;
+    const rawLen = path.getTotalLength ? path.getTotalLength() : 100;
+    const length = Number.isFinite(rawLen) && rawLen > 0 ? rawLen : 100;
+    path.style.strokeDasharray = `${length} ${length}`;
+    path.style.strokeDashoffset = `${length}`;
     path.style.stroke = 'var(--gold-eye)';
     path.style.strokeWidth = '4.5';
     path.style.opacity = '1';
     path.style.fill = 'none';
 
-    const duration = Math.max(160, Math.min(Math.round(length * 1.4), 480));
-    const easing = typeof document !== 'undefined'
-      ? getComputedStyle(document.documentElement).getPropertyValue('--spring-smooth').trim() || 'ease-out'
-      : 'ease-out';
+    const duration = Math.max(360, Math.min(Math.round(length * 2.8), 900));
+    const startTime = performance.now();
 
-    if (path.animate) {
-      const anim = path.animate(
-        [{ strokeDashoffset: `${length}px` }, { strokeDashoffset: '0px' }],
-        { duration, easing, fill: 'forwards' }
-      );
-      this.strokeAnimations.add(anim);
-      anim.onfinish = () => {
-        this.strokeAnimations.delete(anim);
-        if (!this.isPlaying || playToken !== this.strokePlayToken) return;
-        path.style.strokeDashoffset = '0px';
+    const step = (now) => {
+      if (!this.isPlaying || playToken !== this.strokePlayToken) {
+        this._strokeRafId = null;
+        return;
+      }
+      const elapsed = now - startTime;
+      const t = Math.min(1, Math.max(0, elapsed / duration));
+      const eased = 1 - Math.pow(1 - t, 3);
+      path.style.strokeDashoffset = `${(length * (1 - eased)).toFixed(2)}`;
+
+      if (t < 1) {
+        this._strokeRafId = requestAnimationFrame(step);
+      } else {
+        this._strokeRafId = null;
+        path.style.strokeDashoffset = '0';
         path.style.fill = 'none';
         if (this.currentStrokeIndex < this.strokePaths.length - 1) {
           this.renderStrokeStep(this.currentStrokeIndex + 1, true);
@@ -428,22 +436,10 @@ class KanjiDrawerController {
           path.style.stroke = 'var(--warm-paper)';
           path.style.strokeWidth = '3';
         }
-      };
-      anim.oncancel = () => {
-        this.strokeAnimations.delete(anim);
-      };
-    } else {
-      path.style.strokeDashoffset = '0px';
-      path.style.fill = 'none';
-      if (this.currentStrokeIndex < this.strokePaths.length - 1) {
-        this.renderStrokeStep(this.currentStrokeIndex + 1, true);
-        this.animateCurrentStroke(playToken);
-      } else {
-        this.isPlaying = false;
-        this.updatePlayButton();
-        this.renderStrokeStep(this.strokePaths.length - 1, false);
       }
-    }
+    };
+
+    this._strokeRafId = requestAnimationFrame(step);
   }
 
   async loadCompounds(char, token = this.openToken) {

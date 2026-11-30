@@ -198,38 +198,50 @@
   }
 
   /* Anime Screen Mobile Posters & Controls */
+  .anime-view-wrapper,
+  .anime-view-container {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    overflow-x: hidden !important;
+  }
+
   .anime-header-row {
     flex-direction: column !important;
     align-items: stretch !important;
     gap: 0.65rem !important;
     margin-bottom: 0.85rem !important;
     padding-bottom: 0.65rem !important;
+    width: 100% !important;
+    min-width: 0 !important;
   }
 
   .anime-header-right {
     display: flex !important;
     align-items: center !important;
-    gap: 0.4rem !important;
-    overflow-x: auto !important;
-    -webkit-overflow-scrolling: touch !important;
-    padding-bottom: 3px !important;
-    scrollbar-width: none !important;
+    justify-content: space-between !important;
+    gap: 0.45rem !important;
     width: 100% !important;
-    flex-wrap: nowrap !important;
-  }
-
-  .anime-header-right::-webkit-scrollbar {
-    display: none !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    flex-wrap: wrap !important;
   }
 
   .anime-category-pills {
     display: flex !important;
     align-items: center !important;
     gap: 0.35rem !important;
-    flex-shrink: 0 !important;
+    flex: 1 1 100% !important;
+    max-width: 100% !important;
     overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+    scrollbar-width: none !important;
     white-space: nowrap !important;
     padding: 0.25rem 0.4rem !important;
+  }
+
+  .anime-category-pills::-webkit-scrollbar {
+    display: none !important;
   }
 
   .anime-cat-pill {
@@ -603,8 +615,40 @@
     margin-left: 0 !important;
   }
 
+  .vocab-search-section {
+    padding: 0.35rem 0 0.5rem 0 !important;
+    margin-bottom: 0.45rem !important;
+  }
+
   .vocab-search-bar-row {
     gap: 0.4rem !important;
+    flex-wrap: wrap !important;
+  }
+
+  .vocab-input-wrap {
+    flex: 1 1 100% !important;
+    min-width: 0 !important;
+  }
+
+  .vocab-search-input {
+    font-size: 0.95rem !important;
+    padding: 0.55rem 0.75rem 0.55rem 2.35rem !important;
+    min-height: 44px !important;
+    line-height: 1.3 !important;
+  }
+
+  .vocab-workspace-toolbar {
+    margin-bottom: 0.35rem !important;
+  }
+
+  .vocab-workspace-split {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 0.75rem !important;
+  }
+
+  .vocab-quick-add-dock {
+    order: -1 !important;
   }
 
   .cards-table-container,
@@ -791,24 +835,26 @@
 
   /* Anime Detail Mobile Enhancements */
   .anime-detail-top-bar {
-    flex-direction: column !important;
-    align-items: stretch !important;
-    gap: 0.6rem !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    flex-wrap: nowrap !important;
+    gap: 0.5rem !important;
   }
 
   .anime-back-btn {
-    align-self: flex-start !important;
-    white-space: nowrap !important;
-    min-height: 38px !important;
+    flex-shrink: 0 !important;
+    min-height: 40px !important;
   }
 
   .anime-detail-top-actions {
-    width: 100% !important;
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
     display: flex !important;
     flex-wrap: wrap !important;
     align-items: center !important;
-    justify-content: space-between !important;
-    gap: 0.5rem !important;
+    justify-content: flex-end !important;
+    gap: 0.45rem !important;
   }
 
   .anime-detail-header {
@@ -1038,12 +1084,45 @@
     max-width: 100% !important;
   }
 
-  .home-bento-hero-row,
+  .home-bento-hero-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 0.65rem !important;
+  }
+
+  .bento-pillar-card--vocab,
+  .bento-pillar-card--kanji {
+    min-height: 124px !important;
+  }
+
+  .bento-pillar-card--grammar {
+    grid-column: 1 / -1 !important;
+    min-height: auto !important;
+  }
+
   .home-bento-middle-row,
   .home-bento-sub-row,
   .home-bento-wide-row {
     grid-template-columns: 1fr !important;
     gap: 0.65rem !important;
+  }
+
+  .review-hero-actions {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 0.5rem !important;
+    width: 100% !important;
+  }
+
+  .review-start-btn,
+  .boost-limit-container {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+  }
+
+  .btn-boost-limit {
+    width: 100% !important;
+    white-space: nowrap !important;
+    justify-content: center !important;
   }
 
   .home-review-widget,

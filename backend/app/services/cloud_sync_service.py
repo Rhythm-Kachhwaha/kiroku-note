@@ -794,7 +794,7 @@ class CloudSyncService:
                 stored = load_stored_llm_config()
                 local_level = normalize_jlpt_level(
                     stored.get("learner_jlpt_level") or stored.get("jlpt_level")
-                ) or "N4"
+                )
                 local_prefs = stored.get("learner_preferences") or {}
                 if not isinstance(local_prefs, dict):
                     local_prefs = {}
@@ -803,7 +803,7 @@ class CloudSyncService:
                 cloud_updated = int((cloud_prefs or {}).get("updated_at") or 0)
                 cloud_level = normalize_jlpt_level((cloud_prefs or {}).get("learner_level")) if cloud_prefs else None
 
-                if cloud_prefs and cloud_updated > local_updated and cloud_level:
+                if cloud_prefs and cloud_level and (not local_level or cloud_updated > local_updated):
                     stored["learner_jlpt_level"] = cloud_level
                     stored["jlpt_level"] = cloud_level
                     stored["learner_updated_at"] = cloud_updated
@@ -812,17 +812,21 @@ class CloudSyncService:
                     stored["learner_preferences"] = {**local_prefs, **{k: v for k, v in cloud_prefs.items() if k != "updated_at"}}
                     save_stored_llm_config(stored)
                     synced_level = cloud_level
-                else:
+                elif local_level or local_deck:
                     await client.put(
                         f"{worker_url}/api/learner/settings",
                         headers=headers,
                         json={
-                            "learner_level": local_level,
+                            **({"learner_level": local_level} if local_level else {}),
                             "anki_deck": local_deck,
-                            "preferences": {**local_prefs, "learner_level": local_level, "anki_deck": local_deck},
+                            "preferences": {
+                                **local_prefs,
+                                **({"learner_level": local_level} if local_level else {}),
+                                "anki_deck": local_deck,
+                            },
                         },
                     )
-                    synced_level = local_level
+                    synced_level = local_level or cloud_level
             except Exception as e:
                 logger.warning("Learner settings sync notice: %s", e)
 

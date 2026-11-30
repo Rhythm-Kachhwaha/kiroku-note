@@ -1018,12 +1018,11 @@ export class AnimeView {
         <div class="anime-detail-container">
           <!-- Top Bar: Back Button, Language Toggle & Category -->
           <div class="anime-detail-top-bar">
-            <button class="anime-back-btn" id="anime-back-btn" title="Back to Media Library">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <button type="button" class="anime-back-btn anime-back-icon-btn" id="anime-back-btn" title="Back to Media Library" aria-label="Back to Media Library">
+              <svg class="anime-back-arrow-svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
                 <line x1="19" y1="12" x2="5" y2="12"></line>
                 <polyline points="12 19 5 12 12 5"></polyline>
               </svg>
-              <span>Back to Media Library</span>
             </button>
             <div class="anime-detail-top-actions">
               <div class="anime-lang-toggle" role="group" aria-label="Title Language">

@@ -246,18 +246,26 @@ export class KanjiView {
                 <span class="hero-letter">漢</span><span class="hero-letter">字</span>
               </span>
             </div>
-            <div class="kanji-view-toggle tactile-segmented" role="tablist" aria-label="Kanji Display Mode">
-              <button type="button" class="kanji-toggle-btn ${this.viewMode === 'grid' ? 'is-active' : ''}" id="btn-view-grid" data-mode="grid" role="tab" aria-selected="${this.viewMode === 'grid'}">
+            <div class="kanji-header-actions">
+              <div class="kanji-view-toggle tactile-segmented" role="tablist" aria-label="Kanji Display Mode">
+                <button type="button" class="kanji-toggle-btn ${this.viewMode === 'grid' ? 'is-active' : ''}" id="btn-view-grid" data-mode="grid" role="tab" aria-selected="${this.viewMode === 'grid'}">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
+                    <path d="M4 11h5V5H4v6zm0 7h5v-6H4v6zm6 0h5v-6h-5v6zm6 0h5v-6h-5v6zm-6-7h5V5h-5v6zm6-6v6h5V5h-5z"/>
+                  </svg>
+                  <span>Grid View</span>
+                </button>
+                <button type="button" class="kanji-toggle-btn ${this.viewMode === 'list' ? 'is-active' : ''}" id="btn-view-list" data-mode="list" role="tab" aria-selected="${this.viewMode === 'list'}">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
+                    <path d="M4 14h4v-4H4v4zm0 5h4v-4H4v4zM4 9h4V5H4v4zm5 5h12v-4H9v4zm0 5h12v-4H9v4zM9 5v4h12V5H9z"/>
+                  </svg>
+                  <span>List View</span>
+                </button>
+              </div>
+              <button type="button" class="tactile-btn tactile-btn-sm tactile-btn-primary kanji-review-launch-btn" id="btn-kanji-grid-review" title="Review kanji flashcards for selected JLPT level">
                 <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
-                  <path d="M4 11h5V5H4v6zm0 7h5v-6H4v6zm6 0h5v-6h-5v6zm6 0h5v-6h-5v6zm-6-7h5V5h-5v6zm6-6v6h5V5h-5z"/>
+                  <path d="M8 5v14l11-7z"/>
                 </svg>
-                <span>Grid View</span>
-              </button>
-              <button type="button" class="kanji-toggle-btn ${this.viewMode === 'list' ? 'is-active' : ''}" id="btn-view-list" data-mode="list" role="tab" aria-selected="${this.viewMode === 'list'}">
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
-                  <path d="M4 14h4v-4H4v4zm0 5h4v-4H4v4zM4 9h4V5H4v4zm5 5h12v-4H9v4zm0 5h12v-4H9v4zM9 5v4h12V5H9z"/>
-                </svg>
-                <span>List View</span>
+                <span>Review</span>
               </button>
             </div>
           </div>
@@ -268,9 +276,6 @@ export class KanjiView {
           <div class="kanji-search-card tactile-card">
             <div class="kanji-search-row">
               <div class="kanji-input-wrap">
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
-                  <path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/>
-                </svg>
                 <input
                   type="text"
                   id="kanji-search-input"
@@ -278,8 +283,13 @@ export class KanjiView {
                   placeholder="Enter Kanji, English, or Reading (e.g. 静, quiet, せい)..."
                   value="${this.currentChar}"
                 />
+                <button type="button" class="kanji-search-submit-btn" id="btn-kanji-lookup" title="Lookup Kanji" aria-label="Lookup Kanji">
+                  <svg class="kanji-search-anim-svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="11" cy="11" r="7"/>
+                    <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                  </svg>
+                </button>
               </div>
-              <button class="tactile-btn tactile-btn-primary" id="btn-kanji-lookup">Lookup</button>
             </div>
 
             <!-- JLPT Filter Pills -->
@@ -288,12 +298,6 @@ export class KanjiView {
                 <button class="level-pill ${lvl === this.activeLevel ? 'is-active' : ''}" data-level="${lvl}">${lvl}</button>
               `).join('')}
               <button class="level-pill ${this.activeLevel === 'joyo' ? 'is-active' : ''}" data-level="joyo">Joyo</button>
-              <button type="button" class="tactile-btn tactile-btn-sm tactile-btn-primary kanji-review-launch-btn" id="btn-kanji-grid-review" title="Review kanji flashcards for selected JLPT level">
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
-                  <path d="M8 5v14l11-7z"/>
-                </svg>
-                <span>Review</span>
-              </button>
             </div>
 
             <!-- Kanji Quick Browse Row with Dropdown & Option to View All -->
@@ -1176,6 +1180,10 @@ export class KanjiView {
 
   cancelStrokeAnimations() {
     this.strokePlayToken += 1;
+    if (this._strokeRafId) {
+      cancelAnimationFrame(this._strokeRafId);
+      this._strokeRafId = null;
+    }
     this.strokeAnimations.forEach((animation) => {
       try {
         animation.cancel();
@@ -1193,39 +1201,39 @@ export class KanjiView {
       return;
     }
 
-    const length = (typeof path.getTotalLength === 'function') ? path.getTotalLength() : 100;
-    path.style.strokeDasharray = `${length}px ${length}px`;
-    path.style.strokeDashoffset = `${length}px`;
+    const rawLen = (typeof path.getTotalLength === 'function') ? path.getTotalLength() : 100;
+    const length = Number.isFinite(rawLen) && rawLen > 0 ? rawLen : 100;
+    path.style.strokeDasharray = `${length} ${length}`;
+    path.style.strokeDashoffset = `${length}`;
     path.style.stroke = 'var(--gold-eye)';
     path.style.strokeWidth = '4.5';
     path.style.opacity = '1';
     path.style.fill = 'none';
 
-    const duration = Math.max(160, Math.min(Math.round(length * 1.4), 480));
-    const easing = typeof document !== 'undefined'
-      ? getComputedStyle(document.documentElement).getPropertyValue('--spring-smooth').trim() || 'ease-out'
-      : 'ease-out';
+    const duration = Math.max(360, Math.min(Math.round(length * 2.8), 900));
+    const startTime = performance.now();
 
-    if (typeof path.animate === 'function') {
-      const animation = path.animate(
-        [{ strokeDashoffset: `${length}px` }, { strokeDashoffset: '0px' }],
-        { duration, easing, fill: 'forwards' },
-      );
-      this.strokeAnimations.add(animation);
-      animation.onfinish = () => {
-        this.strokeAnimations.delete(animation);
-        path.style.strokeDashoffset = '0px';
+    const step = (now) => {
+      if (!this.isPlaying || playToken !== this.strokePlayToken) {
+        this._strokeRafId = null;
+        return;
+      }
+      const elapsed = now - startTime;
+      const t = Math.min(1, Math.max(0, elapsed / duration));
+      const eased = 1 - Math.pow(1 - t, 3);
+      path.style.strokeDashoffset = `${(length * (1 - eased)).toFixed(2)}`;
+
+      if (t < 1) {
+        this._strokeRafId = requestAnimationFrame(step);
+      } else {
+        this._strokeRafId = null;
+        path.style.strokeDashoffset = '0';
         path.style.fill = 'none';
         this.advanceStroke(playToken);
-      };
-      animation.oncancel = () => {
-        this.strokeAnimations.delete(animation);
-      };
-    } else {
-      path.style.strokeDashoffset = '0px';
-      path.style.fill = 'none';
-      this.advanceStroke(playToken);
-    }
+      }
+    };
+
+    this._strokeRafId = requestAnimationFrame(step);
   }
 
   advanceStroke(playToken) {
