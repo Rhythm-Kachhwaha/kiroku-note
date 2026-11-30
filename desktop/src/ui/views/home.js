@@ -1824,6 +1824,7 @@ export class HomeView {
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
           this.riveMascot?.resize?.();
+          this.riveMascot?.resume?.();
         });
       });
     }
@@ -1844,6 +1845,7 @@ export class HomeView {
       }
     }
     this.stopTiltTracking();
+    this.riveMascot?.resetInputs?.();
     this.riveMascot?.pause?.();
     this.activeListenerCount = 0;
   }

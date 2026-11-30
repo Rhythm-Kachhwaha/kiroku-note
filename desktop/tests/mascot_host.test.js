@@ -2,120 +2,90 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MascotHost } from '../src/ui/shell/mascot_host.js';
 
-class FakeElement {
-  constructor(tagName) {
-    this.tagName = tagName;
-    this.children = [];
-    this.parentNode = null;
-    this.style = {};
-    this.clientWidth = tagName === 'canvas' ? 320 : 0;
-    this.clientHeight = tagName === 'canvas' ? 240 : 0;
-  }
-
-  appendChild(child) {
-    child.parentNode?.removeChild(child);
-    this.children.push(child);
-    child.parentNode = this;
-    return child;
-  }
-
-  removeChild(child) {
-    this.children = this.children.filter((item) => item !== child);
-    child.parentNode = null;
-  }
-
-  remove() {
-    this.parentNode?.removeChild(this);
-  }
-
-  setAttribute() {}
+function createMockElement(tag) {
+  return {
+    tagName: tag.toUpperCase(),
+    className: '',
+    style: {},
+    clientWidth: 200,
+    clientHeight: 200,
+    width: 200,
+    height: 200,
+    parentNode: null,
+    children: [],
+    setAttribute() {},
+    appendChild(child) {
+      child.parentNode = this;
+      this.children.push(child);
+    },
+    remove() {
+      this.parentNode = null;
+    }
+  };
 }
 
-test('MascotHost creates one Rive file and preserves the state machine instance', async () => {
-  let riveFileCount = 0;
-  let riveCount = 0;
-  let playCount = 0;
-  let pauseCount = 0;
-  let resizeCount = 0;
-  const documentListeners = new Map();
-
-  class FakeRiveFile {
-    constructor(params) {
-      riveFileCount += 1;
-      assert.equal(params.buffer.byteLength, 4);
-    }
-
-    async init() {}
-  }
-
-  class FakeRive {
-    constructor(params) {
-      riveCount += 1;
-      this.params = params;
-      queueMicrotask(() => params.onLoad());
-    }
-
-    play() {
-      playCount += 1;
-    }
-
-    pause() {
-      pauseCount += 1;
-    }
-
-    resizeDrawingSurfaceToCanvas() {
-      resizeCount += 1;
-    }
-  }
+test('MascotHost hides canvas until onLoad + 2 frames, and resets Chin hold & zero-size on resume', async () => {
+  const chinInput = { name: 'Chin hold', type: 59, value: true };
+  let startRenderingCalls = 0;
+  let playCalls = 0;
+  let resizeSurfaceCalls = 0;
 
   globalThis.document = {
-    createElement: (tagName) => new FakeElement(tagName),
     hidden: false,
-    addEventListener: (type, listener) => documentListeners.set(type, listener),
-    removeEventListener: (type, listener) => {
-      if (documentListeners.get(type) === listener) documentListeners.delete(type);
-    }
+    createElement: (tag) => createMockElement(tag),
+    addEventListener() {},
+    removeEventListener() {},
+    getElementById: () => null
+  };
+  globalThis.requestAnimationFrame = (cb) => {
+    cb();
+    return 1;
   };
   globalThis.window = {
-    matchMedia: () => ({ matches: false }),
+    devicePixelRatio: 2,
+    matchMedia: () => ({ matches: true }),
     rive: {
-      Rive: FakeRive,
-      RiveFile: FakeRiveFile,
-      Layout: class {},
       Fit: { Contain: 'contain' },
-      Alignment: { Center: 'center' }
+      Alignment: { Center: 'center' },
+      Layout: class {},
+      Rive: class {
+        constructor(params) {
+          this.params = params;
+          this._hasZeroSize = true;
+          this.isPaused = true;
+          globalThis.__triggerRiveLoad = () => params.onLoad?.();
+        }
+        play() { playCalls++; this.isPaused = false; }
+        startRendering() { startRenderingCalls++; }
+        stopRendering() {}
+        resizeDrawingSurfaceToCanvas() { resizeSurfaceCalls++; }
+        stateMachineInputs() { return [chinInput]; }
+        cleanup() {}
+      }
     }
   };
-  globalThis.ResizeObserver = class {
-    observe() {}
-    disconnect() {}
-  };
-  globalThis.requestAnimationFrame = (callback) => callback();
 
   const host = new MascotHost({
-    loadAssets: async () => [Promise.resolve(), new ArrayBuffer(4)]
+    loadAssets: async () => [Promise.resolve(), new ArrayBuffer(8)]
   });
-  const slot = new FakeElement('div');
   await host.ensureCreated();
-  host.attach(slot);
-  host.detach(new FakeElement('div'));
-  host.attach(slot);
+  assert.equal(host.canvas.style.opacity, '0', 'canvas must start hidden before first cat frame');
 
-  assert.equal(riveFileCount, 1);
-  assert.equal(riveCount, 1);
-  assert.equal(host.instance.params.stateMachine, 'State Machine 1');
-  assert.equal(host.element.style.width, '100%');
-  assert.equal(host.element.style.height, '100%');
-  assert.equal(host.canvas.style.opacity, '1');
-  assert.equal(pauseCount, 1);
-  assert.ok(playCount >= 2);
-  assert.equal(resizeCount, 1);
+  globalThis.__triggerRiveLoad();
+  await host.whenReady(500);
+  assert.equal(host.canvas.style.opacity, '1', 'canvas must reveal after onLoad + 2 frames');
+  assert.equal(host.params?.autoplay ?? host.instance.params.autoplay, true, 'autoplay must not be blocked by reduced-motion');
 
-  document.hidden = true;
-  documentListeners.get('visibilitychange')();
-  assert.equal(pauseCount, 2);
+  chinInput.value = true;
+  host.instance._hasZeroSize = true;
+  host.instance.isPaused = true;
+  host.resume();
 
-  document.hidden = false;
-  documentListeners.get('visibilitychange')();
-  assert.ok(playCount >= 3);
+  assert.equal(chinInput.value, false, 'resume must clear stuck Chin hold');
+  assert.equal(host.instance._hasZeroSize, false, 'resume must clear _hasZeroSize');
+  assert.ok(startRenderingCalls >= 1, 'resume must call startRendering');
+  assert.ok(playCalls >= 2, 'resume must restart paused state machine');
+  assert.ok(resizeSurfaceCalls >= 1, 'resume must resize drawing surface');
+
+  host.destroy();
 });

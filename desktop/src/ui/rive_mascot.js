@@ -80,9 +80,30 @@ export function prefetchRiveAssets() {
         }
         markPerf('getRiveAssetUrl:resolved');
 
+        const cacheKey = src;
+        if (typeof caches !== 'undefined') {
+          try {
+            const cache = await caches.open('kiroku-rive-v1');
+            const cached = await cache.match(cacheKey);
+            if (cached) {
+              const buf = await cached.arrayBuffer();
+              if (buf && buf.byteLength > 0) {
+                markPerf('riv:bytes_received_cache');
+                return buf;
+              }
+            }
+          } catch (_) {}
+        }
+
         const response = await fetch(src);
         if (!response.ok) {
           throw new Error(`HTTP ${response.status} ${response.statusText}`);
+        }
+        if (typeof caches !== 'undefined') {
+          try {
+            const cache = await caches.open('kiroku-rive-v1');
+            await cache.put(cacheKey, response.clone());
+          } catch (_) {}
         }
         const buf = await response.arrayBuffer();
         markPerf('riv:bytes_received');
