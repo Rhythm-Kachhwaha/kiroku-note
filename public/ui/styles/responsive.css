@@ -32,7 +32,7 @@
 
 /* Touch ergonomics & minimum tap targets */
 @media (pointer: coarse), (max-width: 768px) {
-  button:not(.top-chrome button):not(.chrome-action-btn):not(.top-chrome-auth-btn):not(.top-chrome-learner-badge):not(.kanji-search-submit-btn):not(.ime-pill):not(.manga-annotation-toolbar button),
+  button:not(.top-chrome button):not(.chrome-action-btn):not(.top-chrome-auth-btn):not(.top-chrome-learner-badge):not(.kanji-search-submit-btn):not(.ime-pill):not(.manga-annotation-toolbar button):not(.inspector-grammar-dump-btn),
   .btn,
   .tactile-button,
   .tactile-pill,
@@ -389,6 +389,54 @@
     overflow-wrap: anywhere !important;
     word-break: break-word !important;
     box-sizing: border-box !important;
+  }
+
+  .inspector-grammar-strip {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 0.65rem !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+
+  .inspector-grammar-pill {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+    padding: 0.75rem 0.85rem !important;
+    gap: 0.4rem !important;
+  }
+
+  .grammar-pill-main {
+    display: flex !important;
+    align-items: center !important;
+    flex-wrap: wrap !important;
+    gap: 0.45rem !important;
+    width: 100% !important;
+  }
+
+  .inspector-grammar-dump-btn {
+    margin-left: auto !important;
+    width: 28px !important;
+    height: 28px !important;
+    min-width: 28px !important;
+    min-height: 28px !important;
+    border-radius: 50% !important;
+    flex-shrink: 0 !important;
+    padding: 0 !important;
+  }
+
+  .inspector-grammar-sent {
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+    margin-top: 0.35rem !important;
+    padding-top: 0.5rem !important;
+    white-space: normal !important;
+    overflow-wrap: anywhere !important;
   }
 
   /* Manga View 2-Column Grid & Folders */

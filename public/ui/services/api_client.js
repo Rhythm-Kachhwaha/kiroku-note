@@ -148,6 +148,9 @@ export class ApiClient {
     } else {
       const text = await response.text();
       const trimmed = text ? text.trimStart() : '';
+      if (trimmed.startsWith('<!DOCTYPE') || trimmed.startsWith('<html') || contentType.includes('text/html')) {
+        throw new Error(`Service temporarily unavailable (HTTP ${response.status}). Please retry in a few seconds.`);
+      }
       if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
         try {
           data = JSON.parse(text);

@@ -1636,7 +1636,11 @@ export class GrammarView {
       if (reqSeq !== this.syllabusRequestSequence || !this.container) return;
       console.error('[Grammar] Load syllabus failed:', err);
       listContainer.innerHTML = `<div class="syllabus-empty-state text-sm text-error py-6 text-center">Failed to load syllabus points.</div>`;
-      this.showError('Syllabus error: ' + (err.message || 'Network error'));
+      const rawMsg = String(err?.message || 'Network error');
+      const safeMsg = (rawMsg.includes('<!DOCTYPE') || rawMsg.includes('<html'))
+        ? 'Grammar service is temporarily restarting. Please retry in a moment.'
+        : rawMsg;
+      this.showError('Syllabus error: ' + safeMsg);
     }
   }
 
