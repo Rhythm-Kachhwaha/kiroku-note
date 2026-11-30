@@ -13,6 +13,7 @@ import { ReviewPlayer } from './review_player.js';
 import { SyncLoaderOverlay } from '../components/sync_loader.js';
 import { ReviewSettingsModal } from '../components/review_settings_modal.js';
 import { getUniversalAnkiDeck, getUniversalJlptLevel, getCachedJlptLevel } from '../utils/learner.js';
+import { escapeHtml } from '../utils/sanitizer.js';
 import { isCloudWebMode } from '../utils/platform.js';
 import { getAllStoredBooksMetadata, getBookCover } from '../services/manga_storage.js';
 
