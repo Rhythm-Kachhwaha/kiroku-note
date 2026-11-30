@@ -179,7 +179,8 @@ export async function dispatchFetch(path, options = {}) {
     });
 
     const contentType = res.headers.get('content-type') || '';
-    const isBinary = /^(image|audio|video)\//i.test(contentType) || contentType.includes('application/octet-stream');
+    const isSvg = contentType.toLowerCase().includes('image/svg+xml');
+    const isBinary = !isSvg && (/^(image|audio|video)\//i.test(contentType) || contentType.includes('application/octet-stream'));
     let data;
     if (contentType.includes('application/json')) {
       data = await res.json();

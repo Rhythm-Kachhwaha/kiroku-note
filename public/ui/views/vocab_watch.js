@@ -8,7 +8,7 @@ import { LinkStore } from '../services/link_store.js';
 import { LinkMineService } from '../services/link_mine.js';
 import { apiClient } from '../services/api_client.js';
 import { escapeHtml } from '../utils/sanitizer.js';
-import { getUniversalJlptLevel } from '../utils/learner.js';
+import { getUniversalJlptLevel, getCachedJlptLevel } from '../utils/learner.js';
 
 export class VocabWatchView {
   constructor(options = {}) {
@@ -21,7 +21,7 @@ export class VocabWatchView {
       apiClient: this.apiClient
     });
     this.container = null;
-    this.learnerLevel = options.learnerLevel || 'N4';
+    this.learnerLevel = options.learnerLevel || getCachedJlptLevel() || '';
 
     this.state = 'not-connected'; // 'not-connected' | 'connected-no-video' | 'watching'
     this.activeCue = null;

@@ -73,8 +73,8 @@ export class MascotHost {
     this.canvas.className = 'rive-mascot-canvas';
     this.canvas.setAttribute('aria-hidden', 'true');
     this.element.appendChild(this.canvas);
-    this.canvas.style.opacity = '1';
-    this.canvas.style.transition = 'none';
+    this.canvas.style.opacity = '0';
+    this.canvas.style.transition = 'opacity 160ms ease';
 
     const assets = this.loadAssets
       ? await this.loadAssets()
@@ -87,20 +87,25 @@ export class MascotHost {
       if (this.ready) return;
       this.ready = true;
       this.resize();
-      requestAnimationFrame(() => {
-        markPerf('first_frame_drawn');
-        this.onReady?.();
-        if (this._readyListeners?.length) {
-          const listeners = [...this._readyListeners];
-          this._readyListeners = [];
-          listeners.forEach((fn) => fn());
-        }
+      const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (cb) => setTimeout(cb, 0);
+      // Advance 2 frames so State Machine 1 draws the cat before revealing, hiding RIVE's initial frame
+      raf(() => {
+        raf(() => {
+          if (this.canvas) this.canvas.style.opacity = '1';
+          markPerf('first_frame_drawn');
+          this.onReady?.();
+          if (this._readyListeners?.length) {
+            const listeners = [...this._readyListeners];
+            this._readyListeners = [];
+            listeners.forEach((fn) => fn());
+          }
+        });
       });
     };
 
     const params = {
       canvas: this.canvas,
-      autoplay: !this.reducedMotion,
+      autoplay: true,
       stateMachine: STATE_MACHINE_NAME,
       layout: new window.rive.Layout({
         fit: window.rive.Fit.Contain,
@@ -174,7 +179,7 @@ export class MascotHost {
       slotEl.appendChild(this.element);
     }
     this.attachedSlot = slotEl;
-    if (this.canvas) this.canvas.style.opacity = '1';
+    if (this.canvas) this.canvas.style.opacity = this.ready ? '1' : '0';
     if (typeof document !== 'undefined' && document.hidden) this.pause();
     else this.resume();
     this.resize();
@@ -184,7 +189,17 @@ export class MascotHost {
     if (this.fallback) this.onFallback?.();
   }
 
+  resetInputs() {
+    if (!this.instance) return;
+    try {
+      const inputs = this.instance.stateMachineInputs?.(STATE_MACHINE_NAME);
+      const chinInput = inputs?.find((i) => i.name === 'Chin hold' || i.type === 59);
+      if (chinInput) chinInput.value = false;
+    } catch (_) {}
+  }
+
   detach(stashEl = null) {
+    this.resetInputs();
     this.pause();
     stashEl = stashEl || document.getElementById('mascot-host-stash');
     if (stashEl && this.element) stashEl.appendChild(this.element);
@@ -198,15 +213,14 @@ export class MascotHost {
   }
 
   resume() {
-    if (!this.reducedMotion && this.instance) {
+    if (this.instance) {
       try {
+        this.resetInputs();
         this.lastSurfaceSize = null;
         if (this.instance._hasZeroSize) {
           this.instance._hasZeroSize = false;
         }
-        if (this.instance._explicitlyStoppedRendering) {
-          this.instance.startRendering?.();
-        }
+        this.instance.startRendering?.();
         let shouldPlay = false;
         try {
           shouldPlay = Boolean(this.instance?.isPaused || this.instance?.isStopped);
@@ -215,8 +229,6 @@ export class MascotHost {
         }
         if (shouldPlay) {
           this.instance.play?.(STATE_MACHINE_NAME);
-        } else {
-          this.instance.startRendering?.();
         }
         const width = this.canvas?.clientWidth ?? 0;
         const height = this.canvas?.clientHeight ?? 0;

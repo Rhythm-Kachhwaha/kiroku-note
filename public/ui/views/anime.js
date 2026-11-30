@@ -11,7 +11,7 @@ import { LinkStore } from '../services/link_store.js';
 import { LinkMineService } from '../services/link_mine.js';
 import { apiClient } from '../services/api_client.js';
 import { escapeHtml } from '../utils/sanitizer.js';
-import { getUniversalJlptLevel, getUniversalAnkiDeck } from '../utils/learner.js';
+import { getUniversalJlptLevel, getCachedJlptLevel, getUniversalAnkiDeck } from '../utils/learner.js';
 import { JimakuSearchProvider } from './theater.js';
 import { SubtitleParser } from '../lib-shared/subtitle_parser.mjs';
 
@@ -863,7 +863,7 @@ export class AnimeView {
     }) || episodes[0];
 
     if (targetEp && targetEp.hash) {
-      const lvl = this.learnerLevel || 'N3';
+      const lvl = this.learnerLevel || getCachedJlptLevel() || '';
       const inspCacheKey = `kiroku:anime-insp:${targetEp.hash}:${lvl}`;
       let hadCachedInsp = false;
       if (!this.episodeInspectorCache.has(targetEp.hash) && typeof localStorage !== 'undefined') {
@@ -1619,7 +1619,7 @@ export class AnimeView {
     const dumped = this.getDumpedGrammar();
     const rawFilteredGrammar = rawGrammar.filter(g => !dumped.has(g.point) && !dumped.has(g.pattern_key));
     const activeLevel = (typeof localStorage !== 'undefined' ? (localStorage.getItem('learner_jlpt_level') || localStorage.getItem('learner.jlptLevel')) : null);
-    const targetLevel = (this.learnerLevel || activeLevel || data?.target_learner_level || diff.target_learner_level || 'N3').toUpperCase();
+    const targetLevel = (this.learnerLevel || activeLevel || data?.target_learner_level || diff.target_learner_level || '').toUpperCase();
     const reachMap = { N5: 'N4', N4: 'N3', N3: 'N2', N2: 'N1', N1: 'N1' };
     const reachLevel = reachMap[targetLevel] || 'N2';
 
@@ -1662,7 +1662,7 @@ export class AnimeView {
             <span class="inspector-section-title">Difficulty Breakdown</span>
             <div class="inspector-diff-badges">
               <span class="diff-level-badge level-${(diff.overall_level || 'N4').toLowerCase()}" title="Episode Vocabulary Level based on subtitle content">Episode Level: ${escapeHtml(diff.overall_level || 'N4')}</span>
-              <span class="diff-target-badge level-${(targetLevel || 'N3').toLowerCase()}" title="Your universal target JLPT study level">Your Target: ${escapeHtml(targetLevel || 'N3')}</span>
+              <span class="diff-target-badge level-${(targetLevel || 'n3').toLowerCase()}" title="Your universal target JLPT study level">Your Target: ${escapeHtml(targetLevel || '—')}</span>
               <span class="diff-count-badge">${diff.unique_words_count || allWords.length || 0} unique words</span>
             </div>
           </div>
@@ -1964,7 +1964,7 @@ export class AnimeView {
       this._inFlightInspectors.delete(hash);
       if (data) {
         this._setBoundedCache(this.episodeInspectorCache, hash, data, 30);
-        const lvl = this.learnerLevel || 'N3';
+        const lvl = this.learnerLevel || getCachedJlptLevel() || '';
         this._safeStorageSet(`kiroku:anime-insp:${hash}:${lvl}`, JSON.stringify(data));
       }
 
@@ -2317,7 +2317,8 @@ export class AnimeView {
     if (f === 'ALL') return true;
     const lvl = (itemLevel || '').toUpperCase();
     if (!lvl) return false;
-    const t = (targetLevel || 'N3').toUpperCase();
+    const t = (targetLevel || '').toUpperCase();
+    if (!t) return true;
     const reachMap = { N5: 'N4', N4: 'N3', N3: 'N2', N2: 'N1', N1: 'N1' };
     const reach = reachMap[t] || 'N2';
     if (f === 'TARGET') return lvl === t;
@@ -2982,7 +2983,7 @@ export class AnimeView {
           );
         }
       }
-      const lvl = this.learnerLevel || 'N3';
+      const lvl = this.learnerLevel || getCachedJlptLevel() || '';
       this._safeStorageSet(`kiroku:anime-insp:${epHash}:${lvl}`, JSON.stringify(insp));
     }
     if (this.selectedEpisodePrimer) {
@@ -4068,7 +4069,7 @@ export class AnimeView {
                 if (!hasCloudCues && rawCues.length === 0) continue;
                 let grammarPoints = [];
                 try {
-                  const insp = await this.apiClient.getEpisodeInspector(leHash, this.learnerLevel || 'N4');
+                  const insp = await this.apiClient.getEpisodeInspector(leHash, this.learnerLevel || getCachedJlptLevel() || undefined);
                   if (Array.isArray(insp?.grammar_points)) grammarPoints = insp.grammar_points;
                 } catch (_) {}
                 const compactCues = rawCues.map((q, qIdx) => {

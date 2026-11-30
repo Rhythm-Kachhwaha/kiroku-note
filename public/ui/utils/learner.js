@@ -63,10 +63,14 @@ export async function getUniversalJlptLevel() {
     }
   }
 
-  // 3. Try backend
+  // 3. Try backend (and progress summary in cloud mode if /api/learner returns empty)
   try {
     const res = await apiClient.getLearnerSettings();
-    const backendLevel = normalizeJlptLevel(res?.preferences?.learner_level || res?.learner_level);
+    let backendLevel = normalizeJlptLevel(res?.preferences?.learner_level || res?.learner_level);
+    if (!backendLevel && isCloudWebMode()) {
+      const sumRes = await apiClient.getUserProgressSummary().catch(() => null);
+      backendLevel = normalizeJlptLevel(sumRes?.learner_level || sumRes?.preferences?.learner_level);
+    }
     if (backendLevel) {
       cachedLevel = backendLevel;
       if (typeof localStorage !== 'undefined') {
@@ -90,7 +94,11 @@ export async function getUniversalJlptLevel() {
 export async function refreshUniversalJlptLevel() {
   try {
     const res = await apiClient.getLearnerSettings();
-    const backendLevel = normalizeJlptLevel(res?.preferences?.learner_level || res?.learner_level);
+    let backendLevel = normalizeJlptLevel(res?.preferences?.learner_level || res?.learner_level);
+    if (!backendLevel && isCloudWebMode()) {
+      const sumRes = await apiClient.getUserProgressSummary().catch(() => null);
+      backendLevel = normalizeJlptLevel(sumRes?.learner_level || sumRes?.preferences?.learner_level);
+    }
     if (backendLevel) {
       cachedLevel = backendLevel;
       if (typeof localStorage !== 'undefined') {
