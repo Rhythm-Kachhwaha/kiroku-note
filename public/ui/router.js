@@ -8,7 +8,7 @@ import { VocabMainView } from './views/vocab_main.js';
 import { VocabHistoryView } from './views/vocab_history.js';
 import { GrammarView } from './views/grammar.js';
 import { KanjiView } from './views/kanji.js';
-import { TestView } from './views/test.js';
+import { NotesView } from './views/notes.js';
 import { StudyView } from './views/study.js';
 import { SettingsView } from './views/settings.js';
 import { AnimeView } from './views/anime.js';
@@ -34,7 +34,7 @@ export class AppRouter {
     this.pendingTab = null;
     this.isInitialNavigation = true;
 
-    this.tabOrder = ['home', 'vocab', 'grammar', 'kanji', 'test', 'anime', 'study', 'manga'];
+    this.tabOrder = ['home', 'vocab', 'grammar', 'kanji', 'notes', 'anime', 'study', 'manga'];
 
     this.routes = {
       'home': HomeView,
@@ -42,7 +42,7 @@ export class AppRouter {
       'vocab-history': VocabHistoryView,
       'grammar': GrammarView,
       'kanji': KanjiView,
-      'test': TestView,
+      'notes': NotesView,
       'anime': AnimeView,
       'manga': MangaView,
       'manga-shared': MangaView,
