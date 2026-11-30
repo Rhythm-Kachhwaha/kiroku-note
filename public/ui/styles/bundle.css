@@ -1,6 +1,5 @@
 @import './views/shared.css';
 @import './views/shell-extras.css';
-@import './responsive.css';
 @import './views/home.css';
 @import './views/vocab.css';
 @import './views/grammar.css';
@@ -14,4 +13,5 @@
 @import './components/sync_loader.css';
 @import './components/review_settings_modal.css';
 @import './views/review_player.css';
+@import './responsive.css';
 

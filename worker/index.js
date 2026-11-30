@@ -2727,7 +2727,7 @@ async function _handleGetLearnerSettings(c, next) {
 app.get('/api/learner/settings', _handleGetLearnerSettings);
 app.get('/api/learner', _handleGetLearnerSettings);
 
-app.get('/api/anki/decks', async (c, next) => {
+async function _handleGetDecks(c, next) {
   if (!c.env?.TURSO_DATABASE_URL) return next();
   const auth = await authenticateRequest(c);
   if (!auth.authenticated || !auth.user?.sub) {
@@ -2762,7 +2762,9 @@ app.get('/api/anki/decks', async (c, next) => {
   });
   if (deckSet.size === 0) deckSet.add('Default');
   return c.json({ ok: true, connected: false, decks: Array.from(deckSet) });
-});
+}
+app.get('/api/anki/decks', _handleGetDecks);
+app.get('/api/review/decks', _handleGetDecks);
 
 async function _handleUpdateLearnerSettings(c, next) {
   if (!c.env?.TURSO_DATABASE_URL) return next();

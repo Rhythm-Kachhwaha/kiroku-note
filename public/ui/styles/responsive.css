@@ -32,7 +32,7 @@
 
 /* Touch ergonomics & minimum tap targets */
 @media (pointer: coarse), (max-width: 768px) {
-  button:not(.top-chrome button):not(.chrome-action-btn):not(.top-chrome-auth-btn):not(.top-chrome-learner-badge),
+  button:not(.top-chrome button):not(.chrome-action-btn):not(.top-chrome-auth-btn):not(.top-chrome-learner-badge):not(.kanji-search-submit-btn),
   .btn,
   .tactile-button,
   .tactile-pill,
@@ -232,7 +232,9 @@
     align-items: center !important;
     gap: 0.35rem !important;
     flex: 1 1 100% !important;
+    width: 100% !important;
     max-width: 100% !important;
+    box-sizing: border-box !important;
     overflow-x: auto !important;
     -webkit-overflow-scrolling: touch !important;
     scrollbar-width: none !important;
@@ -248,18 +250,23 @@
     padding: 0.35rem 0.65rem !important;
     font-size: 0.75rem !important;
     white-space: nowrap !important;
+    flex-shrink: 0 !important;
   }
 
   .anime-stream-pill {
     flex-direction: column !important;
-    align-items: flex-start !important;
+    align-items: stretch !important;
     gap: 0.5rem !important;
     padding: 0.65rem 0.85rem !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
   }
 
   .stream-pill-left {
     width: 100% !important;
-    flex-wrap: wrap !important;
+    min-width: 0 !important;
+    flex-wrap: nowrap !important;
   }
 
   .stream-open-btn {
@@ -361,9 +368,15 @@
     align-items: center !important;
   }
 
+  .kanji-header-actions {
+    width: 100% !important;
+    justify-content: space-between !important;
+    align-items: center !important;
+  }
+
   .kanji-review-launch-btn {
-    margin-left: 0 !important;
-    flex: 1 1 auto !important;
+    margin-left: auto !important;
+    flex: 0 0 auto !important;
     justify-content: center !important;
     min-height: 38px !important;
   }
@@ -632,9 +645,16 @@
 
   .vocab-search-input {
     font-size: 0.95rem !important;
-    padding: 0.55rem 0.75rem 0.55rem 2.35rem !important;
-    min-height: 44px !important;
+    padding: 0.5rem 0.75rem 0.5rem 2.25rem !important;
+    min-height: 40px !important;
+    height: 40px !important;
     line-height: 1.3 !important;
+  }
+
+  .vocab-input-wrap .search-icon {
+    left: 10px !important;
+    width: 16px !important;
+    height: 16px !important;
   }
 
   .vocab-workspace-toolbar {
@@ -1106,14 +1126,20 @@
     gap: 0.65rem !important;
   }
 
-  .review-hero-actions {
+  .review-widget-body {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 0.75rem !important;
+  }
+
+  .review-widget-actions {
     display: flex !important;
     flex-wrap: wrap !important;
     gap: 0.5rem !important;
     width: 100% !important;
   }
 
-  .review-start-btn,
+  .btn-start-review,
   .boost-limit-container {
     flex: 1 1 auto !important;
     min-width: 0 !important;
