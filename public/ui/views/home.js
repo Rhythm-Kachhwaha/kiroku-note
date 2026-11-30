@@ -1380,21 +1380,10 @@ export class HomeView {
         ? cardEl.querySelector('svg')
         : null;
 
-      const reducedMotion = typeof window !== 'undefined' &&
-        window.matchMedia &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-      // In normal mode, ensure animations are unpaused and start from stroke 1
+      // Ensure stroke-order SMIL animations are unpaused and start from stroke 1
       try {
-        if (reducedMotion) {
-          if (svgEl?.pauseAnimations) svgEl.pauseAnimations();
-          if (svgEl?.setCurrentTime) svgEl.setCurrentTime(config.restTime);
-        } else {
-          if (svgEl?.setCurrentTime) svgEl.setCurrentTime(0);
-          if (svgEl?.animationsPaused?.()) {
-            svgEl.unpauseAnimations();
-          }
-        }
+        if (typeof svgEl?.setCurrentTime === 'function') svgEl.setCurrentTime(0);
+        if (typeof svgEl?.unpauseAnimations === 'function') svgEl.unpauseAnimations();
       } catch (e) {
         console.debug('[Home] SVG animation init warning:', e);
       }
@@ -1420,7 +1409,7 @@ export class HomeView {
           glyphWrap?.classList?.remove?.('is-easing-out');
 
           const isDocHidden = typeof document !== 'undefined' && document.hidden === true;
-          if (reducedMotion || isDocHidden) {
+          if (isDocHidden) {
             try {
               ctrl.svg?.pauseAnimations?.();
               ctrl.svg?.setCurrentTime?.(ctrl.config.restTime);
@@ -1436,7 +1425,7 @@ export class HomeView {
               if (typeof ctrl.svg.setCurrentTime === 'function') {
                 ctrl.svg.setCurrentTime(0);
               }
-              if (typeof ctrl.svg.unpauseAnimations === 'function' && ctrl.svg.animationsPaused?.()) {
+              if (typeof ctrl.svg.unpauseAnimations === 'function') {
                 ctrl.svg.unpauseAnimations();
               }
             }
@@ -1454,7 +1443,7 @@ export class HomeView {
             ctrl.strokeTimers.forEach((t) => clearTimeout(t));
             ctrl.strokeTimers = [];
           }
-          if (reducedMotion) {
+          if (typeof document !== 'undefined' && document.hidden === true) {
             try {
               ctrl.svg?.pauseAnimations?.();
               ctrl.svg?.setCurrentTime?.(ctrl.config.restTime);
@@ -1822,14 +1811,9 @@ export class HomeView {
       this.hydrateImmersionThumbnails();
     }
     // Resume and rewind stroke animations on view activation
-    const reducedMotion = typeof window !== 'undefined' &&
-      window.matchMedia &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (!reducedMotion) {
-      for (const ctrl of this.cardControllers.values()) {
-        ctrl.inViewport = true;
-        ctrl.play();
-      }
+    for (const ctrl of this.cardControllers.values()) {
+      ctrl.inViewport = true;
+      ctrl.play();
     }
     if (this.riveMascot) {
       const mascotSlot = this.container?.querySelector?.('.mascot-character-wrap');
