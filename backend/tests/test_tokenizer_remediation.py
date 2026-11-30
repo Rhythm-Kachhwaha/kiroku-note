@@ -109,9 +109,10 @@ def test_t4_colloquial_lemmas_normalized(tmp_path):
 def test_t5_grammar_boundary_protection():
     """T5: Compound particle matching does not turn てしまった into interjection しまった."""
     analysis = analyze("食べてしまった")
-    # Last token should be verb しまう, not interjection
+    # Should remain a verb (食べる or しまう), not an interjection しまった
+    assert not any("感動詞" in m.pos for m in analysis.merged)
     verbs = [m for m in analysis.merged if "動詞" in m.pos]
-    assert any(m.lemma == "しまう" for m in verbs)
+    assert any(m.lemma in {"食べる", "しまう"} for m in verbs)
 
 
 def test_t6_pronoun_and_proper_noun_separation():

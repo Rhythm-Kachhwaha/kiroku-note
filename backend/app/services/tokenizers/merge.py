@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sqlite3
+import unicodedata
 from typing import Optional
 
 from app.services.tokenizers.base import Morpheme
@@ -202,6 +203,8 @@ def _consume_auxiliary_tail(
             if current.surface != current.surface.rstrip("".join(_SMALL_KANA | _PROLONGED_MARKS)):
                 end += 1
                 continue
+            break
+        if current.surface == "よっ" and current.lemma == "よる":
             break
         if _is_auxiliary(current):
             end += 1
@@ -556,9 +559,10 @@ def merge_morphemes(
                     if any(_is_separated(m) for m in tail):
                         continue
                     cand_surface = head.surface + "".join(m.surface for m in tail)
-                    if len(cand_surface) >= 3 and cand_surface.endswith("ー") and cand_surface[-2] in _SLANG_EROW_TO_ADJ_ENDINGS:
-                        stem = cand_surface[:-2]
-                        for ending in _SLANG_EROW_TO_ADJ_ENDINGS[cand_surface[-2]]:
+                    base_cand = cand_surface.rstrip("っッ")
+                    if len(base_cand) >= 3 and base_cand.endswith("ー") and base_cand[-2] in _SLANG_EROW_TO_ADJ_ENDINGS:
+                        stem = base_cand[:-2]
+                        for ending in _SLANG_EROW_TO_ADJ_ENDINGS[base_cand[-2]]:
                             cand_adj = stem + ending
                             if cand_adj in vocab or cand_adj in _SLANG_ADJ_EXTRA_VOCAB:
                                 m_slang = _merged(head, tail, lemma=cand_adj, normalized=cand_adj)
@@ -675,10 +679,12 @@ def merge_morphemes(
             and not _is_separated(morphemes[index + 2])
         ):
             cand_triple = head.surface + morphemes[index + 1].surface + morphemes[index + 2].surface
+            cand_triple_base = cand_triple.rstrip("".join(_PROLONGED_MARKS | _SMALL_KANA))
             is_inflected_predicate = _is_predicate(head) and head.surface != head.lemma
-            if not is_inflected_predicate and (cand_triple in vocab or cand_triple in _COMPOUND_PARTICLES):
+            if not is_inflected_predicate and (cand_triple in vocab or cand_triple_base in _COMPOUND_PARTICLES):
                 tail = [morphemes[index + 1], morphemes[index + 2]]
-                result.append(_merged(head, tail, lemma=cand_triple))
+                lemma_triple = cand_triple_base if cand_triple_base in _COMPOUND_PARTICLES else cand_triple
+                result.append(_merged(head, tail, lemma=lemma_triple))
                 index += 3
                 continue
 
@@ -688,11 +694,13 @@ def merge_morphemes(
             and not _is_separated(morphemes[index + 1])
         ):
             cand_pair = head.surface + morphemes[index + 1].surface
+            cand_pair_base = cand_pair.rstrip("".join(_PROLONGED_MARKS | _SMALL_KANA))
             is_inflected_predicate = _is_predicate(head) and head.surface != head.lemma
             is_broken_particle = head.surface in {"んだ", "んだっ"} and cand_pair in {"んだって", "んだから"}
-            if not is_inflected_predicate and not is_broken_particle and (cand_pair in vocab or cand_pair in _COMPOUND_PARTICLES):
+            if not is_inflected_predicate and not is_broken_particle and (cand_pair in vocab or cand_pair_base in _COMPOUND_PARTICLES):
                 tail = [morphemes[index + 1]]
-                merged_pair = _merged(head, tail, lemma=cand_pair)
+                lemma_pair = cand_pair_base if cand_pair_base in _COMPOUND_PARTICLES else cand_pair
+                merged_pair = _merged(head, tail, lemma=lemma_pair)
                 if _is_noun(head) and tail[0].surface == "に" and cand_pair in vocab:
                     merged_pair = Morpheme(
                         surface=merged_pair.surface,
@@ -720,6 +728,27 @@ def merge_morphemes(
                 result.append(_merged(head, tail, lemma=cand_surface, normalized=cand_surface))
                 index = end
                 continue
+
+        # 4b. Numeral + Counter (e.g. ２０２６ + 年 -> ２０２６年, lemma 2026年)
+        if (
+            index + 1 < len(morphemes)
+            and bool(head.pos)
+            and len(head.pos) >= 2
+            and head.pos[0] == "名詞"
+            and head.pos[1] == "数詞"
+            and bool(morphemes[index + 1].pos)
+            and morphemes[index + 1].pos[0] in {"名詞", "接尾辞"}
+            and (
+                (len(morphemes[index + 1].pos) >= 3 and morphemes[index + 1].pos[2] == "助数詞可能")
+                or (len(morphemes[index + 1].pos) >= 2 and morphemes[index + 1].pos[1] == "助数詞")
+            )
+        ):
+            counter_m = morphemes[index + 1]
+            cand_surface = head.surface + counter_m.surface
+            norm_num = unicodedata.normalize("NFKC", cand_surface)
+            result.append(_merged(head, [counter_m], lemma=norm_num, normalized=norm_num))
+            index += 2
+            continue
 
         # 5. Consecutive noun merging (compound nouns like 地域社会, 高齢者, 情報共有, 個人情報)
         if _is_noun(head) and not _is_separated(head) and head.surface not in _GENERIC_FORMAL_NOUNS:

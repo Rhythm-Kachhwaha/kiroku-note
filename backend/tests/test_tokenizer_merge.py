@@ -259,3 +259,22 @@ def test_audit_regressions_fixed(sudachi):
 
     m_nandesu = merge_morphemes(sudachi.tokenize("そうなんです"))
     assert "なんです" in [m.surface for m in m_nandesu]
+
+    # 13. Real manga dialogue batch: elongated slang + っ, よっ boundary, elongated compound particles
+    m_yabee = merge_morphemes(sudachi.tokenize("やべーっ"))
+    assert [(m.surface, m.lemma) for m in m_yabee] == [("やべーっ", "やばい")]
+
+    m_shiranaiyo = merge_morphemes(sudachi.tokenize("しらないよっ"))
+    assert [m.surface for m in m_shiranaiyo] == ["しらない", "よっ"]
+
+    m_noka = merge_morphemes(sudachi.tokenize("いくのかー？"))
+    assert [(m.surface, m.lemma) for m in m_noka] == [("いく", "いく"), ("のかー", "のか"), ("？", "?")]
+
+    m_kamo = merge_morphemes(sudachi.tokenize("そうかもー"))
+    assert [(m.surface, m.lemma) for m in m_kamo] == [("そう", "そう"), ("かもー", "かも")]
+
+    m_nani = merge_morphemes(sudachi.tokenize("なにしてんだろう…"))
+    assert [m.surface for m in m_nani] == ["なに", "して", "んだろう", "…"]
+
+    m_tabecha = merge_morphemes(sudachi.tokenize("食べちゃったの！？"))
+    assert [(m.surface, m.lemma) for m in m_tabecha] == [("食べちゃった", "食べる"), ("の", "の"), ("！", "!"), ("？", "?")]

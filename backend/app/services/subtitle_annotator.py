@@ -1397,6 +1397,55 @@ class SubtitleAnnotatorService:
             if (
                 boundary is not None
                 and boundary.surface == text[i : boundary.end]
+                and boundary.pos
+                and len(boundary.pos) >= 2
+                and boundary.pos[1] == "数詞"
+            ):
+                counter = morpheme_boundaries.get(boundary.end)
+                if (
+                    counter is not None
+                    and counter.pos
+                    and len(counter.pos) >= 3
+                    and counter.pos[2] == "助数詞可能"
+                    and counter.surface == text[boundary.end : counter.end]
+                ):
+                    surf = text[i : counter.end]
+                    norm_lemma = unicodedata.normalize("NFKC", surf)
+                    tokens.append(
+                        AnnotatedToken(
+                            surface=surf,
+                            lemma=norm_lemma,
+                            reading=(boundary.reading or "") + (counter.reading or ""),
+                            status="unstyled",
+                            jlpt_level=None,
+                            start=start,
+                            end=end,
+                            start_char=i,
+                            end_char=counter.end,
+                        )
+                    )
+                    i = counter.end
+                    continue
+                norm_lemma = unicodedata.normalize("NFKC", boundary.surface)
+                tokens.append(
+                    AnnotatedToken(
+                        surface=boundary.surface,
+                        lemma=norm_lemma,
+                        reading=boundary.reading or "",
+                        status="unstyled",
+                        jlpt_level=None,
+                        start=start,
+                        end=end,
+                        start_char=i,
+                        end_char=boundary.end,
+                    )
+                )
+                i = boundary.end
+                continue
+
+            if (
+                boundary is not None
+                and boundary.surface == text[i : boundary.end]
                 and boundary.lemma in self._vocab_cache
             ):
                 jlpt_lvl, reading = self._vocab_cache[boundary.lemma]
