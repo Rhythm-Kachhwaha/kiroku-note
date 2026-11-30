@@ -42,7 +42,10 @@ export class TopChrome {
       if (this.syncCoordinator.isCloudWebMode()) {
         refreshUniversalJlptLevel();
       }
-      window.addEventListener('kiroku:auth-refresh', () => this.checkAuthStatus());
+      window.addEventListener('kiroku:auth-refresh', () => {
+        this.checkAuthStatus();
+        refreshUniversalJlptLevel();
+      });
 
       if (window.desktopAPI?.auth?.onAuthSuccess) {
         window.desktopAPI.auth.onAuthSuccess((session) => {
@@ -51,6 +54,7 @@ export class TopChrome {
             this.updateAuthUI(session.user);
             AuthModal.setStoredUser(session.user);
             this.triggerCloudSync({ silent: false });
+            refreshUniversalJlptLevel();
           }
         });
       }

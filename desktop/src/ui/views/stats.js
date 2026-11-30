@@ -901,7 +901,7 @@ export class StatsView {
       const reading = escapeHtml(c.reading || '');
       const meaning = escapeHtml(c.meaning || '');
       const deck = escapeHtml(c.deck_name || 'Default');
-      const lvl = escapeHtml(c.jlpt_level || 'N4');
+      const lvl = escapeHtml(c.jlpt_level || '—');
       const syncStatus = (c.sync_status || 'synced').toLowerCase();
       const dateStr = c.created_at ? new Date(c.created_at).toLocaleDateString() : '--';
 

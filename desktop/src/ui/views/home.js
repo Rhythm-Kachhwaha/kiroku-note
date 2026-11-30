@@ -1083,7 +1083,7 @@ export class HomeView {
         <div class="wotd-header-row">
           <div class="wotd-badge-group">
             <span class="wotd-section-tag font-mono">WORD OF THE DAY</span>
-            <span class="wotd-jlpt-pill font-mono">${data.jlpt_level || 'N4'}</span>
+            ${data.jlpt_level ? `<span class="wotd-jlpt-pill font-mono">${escapeHtml(data.jlpt_level)}</span>` : ''}
             ${data.category ? `<span class="wotd-category-pill font-mono">${data.category}</span>` : ''}
           </div>
           <div class="wotd-actions-row">
@@ -2166,7 +2166,7 @@ export class HomeView {
               meaning: this.currentDailyWord.meaning,
               example_sentence: this.currentDailyWord.example_sentence || '',
               example_translation: this.currentDailyWord.example_translation || '',
-              jlpt_level: this.currentDailyWord.jlpt_level || 'N3',
+              jlpt_level: this.currentDailyWord.jlpt_level || '',
               deck_name: targetDeck,
               tags: 'word-of-the-day'
             };

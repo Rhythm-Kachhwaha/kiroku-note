@@ -2091,11 +2091,12 @@ export class KanjiView {
     }
   }
 
-  async startKanjiReview(level = this.listLevel || this.activeLevel || 'N3') {
+  async startKanjiReview(level = getCachedJlptLevel() || this.listLevel || this.activeLevel || '') {
     if (this._isStartingReview || this.kanjiReviewSession) return;
     this._isStartingReview = true;
     const token = ++this._reviewStartToken;
-    const targetLevel = (level || 'N3').toUpperCase() === 'JOYO' ? 'JOYO' : (level || 'N3').toUpperCase();
+    const resolved = level || getCachedJlptLevel() || this.listLevel || this.activeLevel || '';
+    const targetLevel = resolved.toUpperCase() === 'JOYO' ? 'JOYO' : resolved.toUpperCase();
     try {
       const [studyRes, knownRes, targetDeck] = await Promise.all([
         (this.viewMode === 'list' && this.listLevel === targetLevel && this.listItems.length > 0)

@@ -1501,7 +1501,7 @@ export class VocabInventoryComponent {
         });
       }
 
-      const targetLvl = this.learnerLevel || 'N4';
+      const targetLvl = this.learnerLevel || getCachedJlptLevel() || '';
       const syncShelfLocalCache = (catKey, list) => {
         if (typeof localStorage === 'undefined' || !Array.isArray(list)) return;
         try {
@@ -1908,7 +1908,7 @@ export class VocabInventoryComponent {
       }).catch((err) => console.debug('[VocabInventory] load gaps error:', err));
 
       // 2. Lexical shelves: Adverbs, Onomatopoeia, Adjectives (cumulative N5..targetLvl)
-      const targetLvl = this.learnerLevel || 'N4';
+      const targetLvl = this.learnerLevel || getCachedJlptLevel() || '';
       const readShelfCache = (category) => {
         if (typeof localStorage === 'undefined') return null;
         try {
@@ -2997,7 +2997,7 @@ export class VocabInventoryComponent {
       verbs: 'Verbs by Group',
       loanwords: 'Loan Words (Katakana)',
       keigo: 'Keigo Honorifics',
-      'jlpt-gaps': `JLPT Gaps (${this.learnerLevel || 'N3'})`,
+      'jlpt-gaps': this.learnerLevel ? `JLPT Gaps (${this.learnerLevel})` : 'JLPT Gaps',
     };
 
     this.shelfReviewSession = {

@@ -397,7 +397,7 @@ export class StudyView {
     const totalBank = this.cachedBankSummary?.total_questions ?? null;
     const jlptMeta = totalBank !== null
       ? `${totalBank.toLocaleString()} Questions`
-      : `Level ${escapeHtml(this.activeLevel || 'N4')}`;
+      : `Level ${escapeHtml(this.activeLevel || getCachedJlptLevel() || '—')}`;
 
     const recoveryHtml = recovery?.action === 'offer' ? (() => {
       const label = recovery.type === 'exam' ? 'Exam' : 'Practice Drill';

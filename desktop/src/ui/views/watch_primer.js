@@ -15,7 +15,7 @@
 
 import { escapeHtml } from '../utils/sanitizer.js';
 import { apiClient } from '../services/api_client.js';
-import { getUniversalAnkiDeck } from '../utils/learner.js';
+import { getUniversalAnkiDeck, getCachedJlptLevel } from '../utils/learner.js';
 
 export class WatchPrimerView {
   constructor(options = {}) {
@@ -123,7 +123,7 @@ export class WatchPrimerView {
             Episode Primer
           </h2>
           <div style="font-size: 0.875rem; color: var(--text-muted); display: flex; gap: 1rem;">
-            <span>Learner Level: <strong>${escapeHtml(data.learner_level || 'N4')}</strong></span>
+            <span>Learner Level: <strong>${escapeHtml(data.learner_level || getCachedJlptLevel() || '—')}</strong></span>
             <span>Total Cues: <strong>${escapeHtml(data.total_cues || 0)}</strong></span>
             <span>Gap Words: <strong>${gapWords.length}</strong></span>
           </div>

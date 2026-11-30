@@ -1639,8 +1639,8 @@ app.get('/api/link/episodes/:cue_hash/inspect', async (c, next) => {
   if (!auth.authenticated || !auth.user?.sub) return c.json({ error: 'Unauthorized', message: 'Authentication required' }, 401);
   const userId = auth.user.sub;
   const cueHash = decodeURIComponent(c.req.param('cue_hash') || '').trim();
-  const learnerLevel = (c.req.query('learner_level') || 'N3').toUpperCase();
-  const learnerPri = _LEVEL_PRIORITY[learnerLevel] || 3;
+  let learnerLevel = String(c.req.query('learner_level') || '').trim().toUpperCase();
+  if (!/^N[1-5]$/.test(learnerLevel)) learnerLevel = '';
 
   await initTursoSchema(c);
 
@@ -1736,7 +1736,12 @@ app.get('/api/link/episodes/:cue_hash/inspect', async (c, next) => {
       { sql: `SELECT word FROM user_known_words WHERE user_id = ? AND status = 'known'`, args: [userId] },
       { sql: `SELECT json_extract(payload, '$.expression'), json_extract(payload, '$.deinflected_text') FROM user_op_log WHERE user_id = ? AND op_type IN ('card_save', 'save_card') LIMIT 5000`, args: [userId] },
       { sql: `SELECT point_id, mastery_level FROM grammar_reviews WHERE user_id = ?`, args: [userId] },
+      { sql: `SELECT learner_level FROM user_preferences WHERE user_id = ? LIMIT 1`, args: [userId] },
     ]);
+    if (!learnerLevel) {
+      const prefLvl = String(_cellVal(txInsp?.[3]?.rows?.[0]?.[0], '') || '').trim().toUpperCase();
+      if (/^N[1-5]$/.test(prefLvl)) learnerLevel = prefLvl;
+    }
     for (const r of (txInsp?.[0]?.rows || [])) {
       const w = String(_cellVal(r[0], '') || '').trim();
       if (w) knownSet.add(w);
@@ -1753,6 +1758,7 @@ app.get('/api/link/episodes/:cue_hash/inspect', async (c, next) => {
       if (pid) grammarFilterMap.set(pid, ml);
     }
   } catch (_) {}
+  const learnerPri = _LEVEL_PRIORITY[learnerLevel] || 0;
 
   const filterGrammarList = (list) => (Array.isArray(list) ? list : []).filter((gp) => {
     const key = String(gp?.pattern_key || gp?.point || gp?.display || '').trim();
