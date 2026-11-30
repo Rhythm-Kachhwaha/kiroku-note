@@ -609,6 +609,65 @@ def merge_morphemes(
             )
             index += 2
             continue
+        # Explanatory copula: な (助動詞) + ん (準体助詞) + だ/だー/です/だろ/だろう -> なんだ/なんだー/なんです
+        if (
+            index + 2 < len(morphemes)
+            and head.surface == "な"
+            and bool(head.pos)
+            and head.pos[0] == "助動詞"
+            and morphemes[index + 1].surface == "ん"
+            and bool(morphemes[index + 1].pos)
+            and morphemes[index + 1].pos[0] == "助詞"
+            and bool(morphemes[index + 2].pos)
+            and morphemes[index + 2].pos[0] == "助動詞"
+        ):
+            m1, m2 = morphemes[index + 1], morphemes[index + 2]
+            da_base = m2.surface.rstrip("".join(_PROLONGED_MARKS))
+            if da_base in {"だ", "です", "だろ", "だろう"}:
+                surf = head.surface + m1.surface + m2.surface
+                lemma = "なんです" if da_base == "です" else "なんだ"
+                result.append(
+                    Morpheme(
+                        surface=surf,
+                        lemma=lemma,
+                        reading=(head.reading or "") + (m1.reading or "") + (m2.reading or ""),
+                        pos=("助動詞", "*", "*", "*", "*", "*"),
+                        start=head.start,
+                        end=m2.end,
+                        normalized=lemma,
+                        is_oov=head.is_oov or m1.is_oov or m2.is_oov,
+                    )
+                )
+                index += 3
+                continue
+        # Explanatory: ん (準体助詞) + だ/だー/です/だろ/だろう -> んだ/んだー/んです
+        if (
+            index + 1 < len(morphemes)
+            and head.surface == "ん"
+            and bool(head.pos)
+            and head.pos[0] == "助詞"
+            and bool(morphemes[index + 1].pos)
+            and morphemes[index + 1].pos[0] == "助動詞"
+        ):
+            m1 = morphemes[index + 1]
+            da_base = m1.surface.rstrip("".join(_PROLONGED_MARKS))
+            if da_base in {"だ", "です", "だろ", "だろう"}:
+                surf = head.surface + m1.surface
+                lemma = "んです" if da_base == "です" else "んだ"
+                result.append(
+                    Morpheme(
+                        surface=surf,
+                        lemma=lemma,
+                        reading=(head.reading or "") + (m1.reading or ""),
+                        pos=("助動詞", "*", "*", "*", "*", "*"),
+                        start=head.start,
+                        end=m1.end,
+                        normalized=lemma,
+                        is_oov=head.is_oov or m1.is_oov,
+                    )
+                )
+                index += 2
+                continue
         if (
             index + 2 < len(morphemes)
             and not _is_separated(head)

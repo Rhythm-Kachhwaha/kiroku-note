@@ -252,3 +252,10 @@ def test_audit_regressions_fixed(sudachi):
 
     m_nokana = merge_morphemes(sudachi.tokenize("言っちゃっていいのかな"))
     assert "のかな" in [m.surface for m in m_nokana]
+
+    # 12. Explanatory copula な+ん+だー / ん+だー / な+ん+です -> なんだー / んだー / なんです
+    m_nanda = merge_morphemes(sudachi.tokenize("あれなんだー？"))
+    assert [m.surface for m in m_nanda] == ["あれ", "なんだー", "？"]
+
+    m_nandesu = merge_morphemes(sudachi.tokenize("そうなんです"))
+    assert "なんです" in [m.surface for m in m_nandesu]
