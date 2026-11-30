@@ -3082,6 +3082,15 @@ export class AnimeView {
     const dumped = this.getDumpedGrammar();
     dumped.add(point);
     if (key) dumped.add(key);
+    if (this.episodeCache && typeof this.episodeCache.values === 'function') {
+      for (const epData of this.episodeCache.values()) {
+        if (Array.isArray(epData?.grammar_points)) {
+          epData.grammar_points = epData.grammar_points.filter(
+            (g) => g.point !== point && (g.pattern_key || g.point) !== (key || point)
+          );
+        }
+      }
+    }
     try {
       if (typeof localStorage === 'undefined' && !this._memoryStorage) {
         this._memoryStorage = {

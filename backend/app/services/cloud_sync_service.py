@@ -486,7 +486,7 @@ class CloudSyncService:
             grammar_reviews = []
             try:
                 gp_rows = conn.execute(
-                    """SELECT pattern_key, mastery_score, drill_count
+                    """SELECT pattern_key, mastery_score, drill_count, status
                        FROM grammar_points
                        WHERE mastery_score > 0 OR drill_count > 0 OR status != 'new'
                        LIMIT 500"""
@@ -495,8 +495,12 @@ class CloudSyncService:
                     pk = str(gr[0] or "").strip()
                     if not pk:
                         continue
-                    ms = float(gr[1] or 0.0)
-                    ml = int(round(ms * 100)) if ms <= 1.0 else int(round(ms))
+                    st = str(gr[3] or "").strip().lower()
+                    if st == "ignored":
+                        ml = -1
+                    else:
+                        ms = float(gr[1] or 0.0)
+                        ml = int(round(ms * 100)) if ms <= 1.0 else int(round(ms))
                     grammar_reviews.append({
                         "point_id": pk,
                         "mastery_level": ml,
@@ -731,6 +735,14 @@ class CloudSyncService:
                                     continue
                                 ml = float(gp.get("mastery_level") or 0)
                                 dc = int(gp.get("consecutive_correct") or 0)
+                                if ml < 0:
+                                    conn.execute(
+                                        """UPDATE grammar_points
+                                           SET status = 'ignored'
+                                           WHERE pattern_key = ?""",
+                                        (pid,),
+                                    )
+                                    continue
                                 norm_score = ml / 100.0 if ml > 1.0 else ml
                                 conn.execute(
                                     """UPDATE grammar_points
