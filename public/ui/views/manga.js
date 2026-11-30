@@ -3209,7 +3209,7 @@ export class MangaView {
       }
 
       // Upgrade cover thumbnail if missing or older low-res version
-      if (!book.coverUrl || book.coverVersion !== 2) {
+      if (!book.coverUrl || book.coverVersion !== 4) {
         this.updateLoadingStatus('Rendering crisp cover...', 'Updating thumbnail');
         await this.generateCrispCover(book, true);
       }
@@ -3525,12 +3525,12 @@ export class MangaView {
   }
 
   async generateCrispCover(book, force = false) {
-    if (!force && book.coverUrl && book.coverVersion === 3) return;
+    if (!force && book.coverUrl && book.coverVersion === 4) return;
     ensurePdfWorker();
 
     try {
       const thumbCanvas = document.createElement('canvas');
-      const MAX_THUMB_DIM = 200; // Fixed maximum 200px dimension to eliminate quota issues
+      const MAX_THUMB_DIM = 480; // Crisp 480px thumbnail stored as WebP in IndexedDB
 
       if (book.type === 'pdf' && this.pdfDoc) {
         const page1 = await this.pdfDoc.getPage(1);
@@ -3552,7 +3552,7 @@ export class MangaView {
               if (book._objectCoverUrl) URL.revokeObjectURL(book._objectCoverUrl);
               book._objectCoverUrl = URL.createObjectURL(blob);
               book.coverUrl = book._objectCoverUrl;
-              book.coverVersion = 3;
+              book.coverVersion = 4;
               this.saveLibrary();
               const cardImg = this.container?.querySelector(`[data-book-id="${book.id}"] .manga-book-cover-img`);
               if (cardImg && book.coverUrl) cardImg.src = book.coverUrl;
@@ -3562,7 +3562,7 @@ export class MangaView {
           const dataUrl = thumbCanvas.toDataURL('image/jpeg', 0.85);
           await storeBookCover(book.id, dataUrl);
           book.coverUrl = dataUrl;
-          book.coverVersion = 3;
+          book.coverVersion = 4;
           this.saveLibrary();
         }
       } else if (book.type === 'cbz' && this.cbzImageEntries.length > 0) {
@@ -3587,7 +3587,7 @@ export class MangaView {
                   if (book._objectCoverUrl) URL.revokeObjectURL(book._objectCoverUrl);
                   book._objectCoverUrl = URL.createObjectURL(coverBlob);
                   book.coverUrl = book._objectCoverUrl;
-                  book.coverVersion = 3;
+                  book.coverVersion = 4;
                   this.saveLibrary();
                   const cardImg = this.container?.querySelector(`[data-book-id="${book.id}"] .manga-book-cover-img`);
                   if (cardImg && book.coverUrl) cardImg.src = book.coverUrl;
@@ -3599,7 +3599,7 @@ export class MangaView {
               const dataUrl = thumbCanvas.toDataURL('image/jpeg', 0.85);
               storeBookCover(book.id, dataUrl).then(() => {
                 book.coverUrl = dataUrl;
-                book.coverVersion = 3;
+                book.coverVersion = 4;
                 this.saveLibrary();
                 URL.revokeObjectURL(url);
                 resolve();

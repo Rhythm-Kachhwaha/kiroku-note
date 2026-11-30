@@ -549,7 +549,10 @@ export class KanjiView {
 
         <!-- Compact Add Custom Compound Popover -->
         <div class="kanji-add-popover tactile-card" id="kanji-add-popover" style="display: none;">
-          <h4 class="kanji-add-popover-title" id="kanji-add-popover-title">Add Compound</h4>
+          <div class="kanji-add-popover-header">
+            <h4 class="kanji-add-popover-title" id="kanji-add-popover-title">Add Compound</h4>
+            <button type="button" class="kanji-add-popover-close" id="btn-close-custom-compound" title="Close" aria-label="Close">×</button>
+          </div>
           <div class="kanji-inspector-field">
             <label class="kanji-inspector-label" for="kanji-add-term">Term</label>
             <input type="text" id="kanji-add-term" class="tactile-input font-japanese text-sm" placeholder="e.g. 正確" />
@@ -857,15 +860,48 @@ export class KanjiView {
     }
 
     // Add Compound Popover Events
+    const btnClosePop = document.getElementById('btn-close-custom-compound');
     const btnCancelPop = document.getElementById('btn-cancel-custom-compound');
     const btnSavePop = document.getElementById('btn-save-custom-compound');
+    const termPopInput = document.getElementById('kanji-add-term');
+    const readingPopInput = document.getElementById('kanji-add-reading');
+    const meaningPopInput = document.getElementById('kanji-add-meaning');
 
+    if (btnClosePop) {
+      btnClosePop.addEventListener('click', () => this.closeAddPopover());
+    }
     if (btnCancelPop) {
       btnCancelPop.addEventListener('click', () => this.closeAddPopover());
     }
     if (btnSavePop) {
       btnSavePop.addEventListener('click', () => this.saveCustomCompound());
     }
+    if (readingPopInput) {
+      readingPopInput.addEventListener('input', () => { this._addCompoundManualReading = true; });
+    }
+    if (meaningPopInput) {
+      meaningPopInput.addEventListener('input', () => { this._addCompoundManualMeaning = true; });
+    }
+    if (termPopInput) {
+      termPopInput.addEventListener('input', () => {
+        const val = termPopInput.value.trim();
+        if (this._compoundLookupTimer) clearTimeout(this._compoundLookupTimer);
+        if (!val) return;
+        this._compoundLookupTimer = setTimeout(() => this._autofillCustomCompound(val), 280);
+      });
+    }
+
+    if (this._popoverDocClickListener) {
+      document.removeEventListener('click', this._popoverDocClickListener);
+    }
+    this._popoverDocClickListener = (e) => {
+      if (!this.activePopoverKanji) return;
+      const popover = document.getElementById('kanji-add-popover');
+      if (popover && !popover.contains(e.target) && !e.target.closest('.kanji-compound-add-btn')) {
+        this.closeAddPopover();
+      }
+    };
+    document.addEventListener('click', this._popoverDocClickListener);
 
     // Global Keydown Handler (Escape closes inspector and popover)
     this._keydownListener = (e) => {
@@ -1919,6 +1955,8 @@ export class KanjiView {
     if (!popover || !targetBtn) return;
 
     if (title) title.textContent = `Add Compound for ${char}`;
+    this._addCompoundManualReading = false;
+    this._addCompoundManualMeaning = false;
     if (termInput) {
       termInput.value = '';
       termInput.placeholder = `e.g. ${char}...`;
@@ -1926,17 +1964,23 @@ export class KanjiView {
     if (readingInput) readingInput.value = '';
     if (meaningInput) meaningInput.value = '';
 
-    const rect = targetBtn.getBoundingClientRect();
-    const popoverWidth = 280;
-    let left = rect.left - popoverWidth + 30;
-    if (left < 10) left = 10;
-    let top = rect.bottom + 8;
-    if (top + 220 > window.innerHeight) {
-      top = rect.top - 230;
+    if (window.innerWidth <= 768) {
+      popover.style.left = '50%';
+      popover.style.top = '50%';
+      popover.style.transform = 'translate(-50%, -50%)';
+    } else {
+      const rect = targetBtn.getBoundingClientRect();
+      const popoverWidth = 280;
+      let left = rect.left - popoverWidth + 30;
+      if (left < 10) left = 10;
+      let top = rect.bottom + 8;
+      if (top + 220 > window.innerHeight) {
+        top = Math.max(12, rect.top - 230);
+      }
+      popover.style.left = `${left}px`;
+      popover.style.top = `${top}px`;
+      popover.style.transform = '';
     }
-
-    popover.style.left = `${left}px`;
-    popover.style.top = `${top}px`;
     popover.style.display = 'flex';
 
     if (this._popoverFocusTimer) clearTimeout(this._popoverFocusTimer);
@@ -1946,8 +1990,32 @@ export class KanjiView {
     }, 50);
   }
 
+  async _autofillCustomCompound(term) {
+    this._compoundLookupSeq = (this._compoundLookupSeq || 0) + 1;
+    const seq = this._compoundLookupSeq;
+    try {
+      const res = await apiClient.lookupWord(term);
+      if (seq !== this._compoundLookupSeq) return;
+      const entry = res?.entries?.[0] || (res?.expression ? res : null);
+      if (!entry) return;
+      const readingInput = document.getElementById('kanji-add-reading');
+      const meaningInput = document.getElementById('kanji-add-meaning');
+      if (readingInput && !this._addCompoundManualReading && entry.reading) {
+        readingInput.value = entry.reading;
+      }
+      const meanings = Array.isArray(entry.meanings) ? entry.meanings : (entry.meaning ? [entry.meaning] : []);
+      if (meaningInput && !this._addCompoundManualMeaning && meanings.length > 0) {
+        meaningInput.value = meanings.slice(0, 3).join('; ');
+      }
+    } catch (_) {}
+  }
+
   closeAddPopover() {
     this.activePopoverKanji = null;
+    if (this._compoundLookupTimer) {
+      clearTimeout(this._compoundLookupTimer);
+      this._compoundLookupTimer = null;
+    }
     if (this._popoverFocusTimer) {
       clearTimeout(this._popoverFocusTimer);
       this._popoverFocusTimer = null;
