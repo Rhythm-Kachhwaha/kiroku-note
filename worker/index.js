@@ -844,7 +844,7 @@ app.post('/api/user/manga/:book_id/annotations', async (c) => {
   const bookId = c.req.param('book_id');
   const body = await c.req.json();
   const pageNumber = Number(body.page_number || body.pageNum || 1);
-  const dataJson = typeof body.strokes === 'object' ? JSON.stringify(body.strokes) : String(body.data_json || body.strokes || '[]');
+  const dataJson = Array.isArray(body.strokes) ? JSON.stringify(body.strokes) : String(body.data_json || body.strokes || '[]');
   const updatedAt = Number(body.updated_at || body.updatedAt || Math.floor(Date.now() / 1000));
 
   await initTursoSchema(c);
@@ -872,11 +872,18 @@ app.get('/api/user/manga/:book_id/annotations', async (c) => {
     ORDER BY page_number ASC
   `, [userId, bookId]);
   const rows = res?.rows || [];
-  const annotations = rows.map(r => ({
-    page_number: Number(r[0]?.value ?? r[0]),
-    strokes: JSON.parse(String((r[1]?.value ?? r[1]) || '[]')),
-    updated_at: Number((r[2]?.value ?? r[2]) || 0)
-  }));
+  const annotations = rows.map(r => {
+    let strokes = [];
+    try {
+      const parsed = JSON.parse(String((r[1]?.value ?? r[1]) || '[]'));
+      if (Array.isArray(parsed)) strokes = parsed;
+    } catch (_) {}
+    return {
+      page_number: Number(r[0]?.value ?? r[0]),
+      strokes,
+      updated_at: Number((r[2]?.value ?? r[2]) || 0)
+    };
+  });
   return c.json({ ok: true, book_id: bookId, annotations });
 });
 

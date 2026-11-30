@@ -509,10 +509,11 @@ export async function getAllStoredBooksMetadata() {
   }
 }
 
-export async function storePageAnnotations(bookId, pageNum, strokes = []) {
+export async function storePageAnnotations(bookId, pageNum, strokes = [], updatedAtMs = null) {
   try {
     const db = await openDB();
     const key = `${bookId}_p${pageNum}`;
+    const ts = Number(updatedAtMs);
     return new Promise((resolve, reject) => {
       const tx = db.transaction(STORE_ANNOTATIONS, 'readwrite');
       const store = tx.objectStore(STORE_ANNOTATIONS);
@@ -521,7 +522,7 @@ export async function storePageAnnotations(bookId, pageNum, strokes = []) {
         bookId,
         pageNum: Number(pageNum),
         strokes,
-        updatedAt: Date.now()
+        updatedAt: Number.isFinite(ts) && ts > 0 ? ts : Date.now()
       });
       tx.oncomplete = () => resolve(true);
       tx.onerror = () => reject(tx.error);
