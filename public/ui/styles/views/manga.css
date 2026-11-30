@@ -864,10 +864,12 @@ body.manga-fullscreen-active #view-container {
 
 .manga-canvas-wrapper.is-drawing-mode {
   cursor: crosshair;
+  touch-action: none;
 }
 
 .manga-canvas-wrapper.is-eraser-mode {
   cursor: cell;
+  touch-action: none;
 }
 
 .manga-canvas-wrapper.is-grabbing {
@@ -887,6 +889,7 @@ body.manga-fullscreen-active #view-container {
 .manga-canvas-wrapper.is-drawing-mode .manga-annotation-canvas,
 .manga-canvas-wrapper.is-eraser-mode .manga-annotation-canvas {
   pointer-events: auto;
+  touch-action: none;
 }
 
 .manga-canvas-wrapper.is-drawing-mode .manga-bubble-hitbox,

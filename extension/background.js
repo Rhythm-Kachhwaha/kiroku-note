@@ -1149,7 +1149,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             active_subtitle_cues: message.cues
           }).catch(() => {});
         } else if (message?.type === "CLEAR_SUBTITLES") {
-          await chrome.storage.local.remove(["active_subtitle_cues", "active_subtitle_filename"]).catch(() => {});
+          const keysToRemove = ["active_subtitle_cues", "active_subtitle_filename", "active_subtitle_episode_key"];
+          try {
+            const all = await chrome.storage.local.get(null);
+            for (const k of Object.keys(all || {})) {
+              if (k.startsWith("kiroku_sub_url_")) keysToRemove.push(k);
+            }
+          } catch (_) {}
+          await chrome.storage.local.remove(keysToRemove).catch(() => {});
         } else if (message?.type === "SET_SUBTITLE_SIZE" && message.size) {
           await chrome.storage.local.set({ active_sub_size: message.size }).catch(() => {});
         } else if (message?.type === "SET_SUBTITLE_OPACITY" && message.opacity !== undefined) {

@@ -4172,6 +4172,7 @@ export class MangaView {
           }
         }
       } catch (_) {}
+      let didUpdate = false;
       for (const item of list) {
         const pageNum = Number(item.page_number || 0);
         const strokes = Array.isArray(item.strokes)
@@ -4179,7 +4180,7 @@ export class MangaView {
           : (Array.isArray(item.data) ? item.data : []);
         const cloudUpdatedSec = Number(item.updated_at || 0);
         const localUpdatedSec = localUpdatedByPage.get(pageNum) || 0;
-        if (pageNum > 0 && strokes.length > 0) {
+        if (pageNum > 0) {
           const key = `${bookId}_p${pageNum}`;
           let existing = this.pageAnnotationsMap.get(key);
           if (!existing || existing.length === 0) {
@@ -4187,13 +4188,23 @@ export class MangaView {
               existing = await getPageAnnotations(bookId, pageNum);
             } catch (_) {}
           }
-          if (!existing || existing.length === 0 || (cloudUpdatedSec > 0 && cloudUpdatedSec > localUpdatedSec)) {
+          const shouldApply = (strokes.length > 0 && (!existing || existing.length === 0))
+            || (cloudUpdatedSec > 0 && cloudUpdatedSec > localUpdatedSec);
+          if (shouldApply) {
             this.pageAnnotationsMap.set(key, strokes);
-            try { await storePageAnnotations(bookId, pageNum, strokes); } catch (_) {}
+            didUpdate = true;
+            try {
+              await storePageAnnotations(
+                bookId,
+                pageNum,
+                strokes,
+                cloudUpdatedSec > 0 ? cloudUpdatedSec * 1000 : null
+              );
+            } catch (_) {}
           }
         }
       }
-      if (list.length > 0 && this.currentBook?.id === bookId) {
+      if (didUpdate && this.currentBook?.id === bookId) {
         await this.loadAndRenderPageAnnotations();
       }
       return list;
@@ -6600,10 +6611,13 @@ export class MangaView {
 
       enqueueSyncOutbox({
         id: `annot_${this.currentBook.id}_p${p}`,
-        type: 'delete_annotations',
+        type: 'annotations',
         bookId: this.currentBook.id,
         payload: {
-          pageNum: p
+          book_id: this.currentBook.id,
+          page_number: p,
+          data_json: '[]',
+          updated_at: Math.floor(Date.now() / 1000)
         }
       }).then(() => this.flushSyncOutbox()).catch(() => {});
     }

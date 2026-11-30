@@ -119,6 +119,13 @@ if (selectSubFurigana) {
 
 let _currentAnnotationAbortCtrl = null;
 
+function cancelSubtitleAnnotation() {
+  if (_currentAnnotationAbortCtrl) {
+    _currentAnnotationAbortCtrl.abort();
+    _currentAnnotationAbortCtrl = null;
+  }
+}
+
 async function annotateLoadedSubtitles(cues) {
   const cueList = Array.isArray(cues) ? cues : loadedSubtitleCues;
   if (!Array.isArray(cueList) || cueList.length === 0) return;

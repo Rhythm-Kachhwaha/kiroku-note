@@ -58,14 +58,33 @@ async function loadSubtitleOffsetPreference() {
   } catch (_) {}
 }
 
-async function broadcastToActiveVideo(message, targetFrame = null) {
-  const frameInfo = targetFrame || lastCaptureSource;
+async function getActiveTabEpisodeKey() {
   try {
     if (typeof chrome !== "undefined" && chrome.tabs?.query) {
       const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-      const targetTabId = frameInfo?.tabId || tab?.id;
+      const parser = typeof TitleParser !== "undefined" ? TitleParser : (globalThis.TitleParser || null);
+      if (tab?.url && parser?.parseEpisodeKey) {
+        return parser.parseEpisodeKey(tab.url, tab.title || "") || "";
+      }
+    }
+  } catch (_) {}
+  return "";
+}
+
+async function broadcastToActiveVideo(message, targetFrame = null) {
+  const isAllFramesMsg = message?.type === "LOAD_SUBTITLE_CUES"
+    || message?.type === "CLEAR_SUBTITLES"
+    || message?.type === "SET_SUBTITLE_OFFSET"
+    || message?.type === "SELECT_YOUTUBE_TRACK";
+  try {
+    if (typeof chrome !== "undefined" && chrome.tabs?.query) {
+      const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+      const targetTabId = targetFrame?.tabId || tab?.id || lastCaptureSource?.tabId;
       if (targetTabId) {
-        const sendOptions = typeof frameInfo?.frameId === "number" ? { frameId: frameInfo.frameId } : undefined;
+        const useFrameId = targetFrame
+          ? targetFrame.frameId
+          : (!isAllFramesMsg && lastCaptureSource?.tabId === targetTabId ? lastCaptureSource.frameId : undefined);
+        const sendOptions = typeof useFrameId === "number" ? { frameId: useFrameId } : undefined;
         if (sendOptions) {
           chrome.tabs.sendMessage(targetTabId, message, sendOptions).catch(() => {});
         } else {
@@ -110,9 +129,11 @@ async function handleSubtitleFileSelect(file) {
     setStatus(`Loaded ${cues.length} subtitle cues from "${filename}".`);
     try {
       if (typeof chrome !== "undefined" && chrome.storage?.local) {
-        chrome.storage.local.set({
+        const episodeKey = await getActiveTabEpisodeKey();
+        await chrome.storage.local.set({
           active_subtitle_cues: cues,
-          active_subtitle_filename: filename
+          active_subtitle_filename: filename,
+          active_subtitle_episode_key: episodeKey
         });
       }
     } catch (_) {}

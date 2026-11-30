@@ -290,9 +290,27 @@ if (typeof chrome !== "undefined" && chrome.storage?.onChanged) {
         annotateLoadedSubtitles(loadedSubtitleCues).catch(() => { });
       }
       if (changes.active_subtitle_filename?.newValue && subtitlesFileStatus) {
+        loadedSubtitlesFilename = changes.active_subtitle_filename.newValue;
         subtitlesFileStatus.textContent = changes.active_subtitle_filename.newValue;
         subtitlesFileStatus.classList.add("active");
         subtitlesFileStatus.title = `${changes.active_subtitle_filename.newValue} (${loadedSubtitleCues.length} cues)`;
+      } else if (changes.active_subtitle_filename && !changes.active_subtitle_filename.newValue && subtitlesFileStatus) {
+        loadedSubtitlesFilename = "";
+        subtitlesFileStatus.textContent = "No subtitles";
+        subtitlesFileStatus.classList.remove("active");
+        subtitlesFileStatus.title = "";
+      }
+    }
+    if (areaName === "local" && changes?.active_subtitle_filename && !changes?.active_subtitle_cues) {
+      if (changes.active_subtitle_filename.newValue && subtitlesFileStatus) {
+        loadedSubtitlesFilename = changes.active_subtitle_filename.newValue;
+        subtitlesFileStatus.textContent = changes.active_subtitle_filename.newValue;
+        subtitlesFileStatus.classList.add("active");
+      } else if (!changes.active_subtitle_filename.newValue && subtitlesFileStatus) {
+        loadedSubtitlesFilename = "";
+        subtitlesFileStatus.textContent = "No subtitles";
+        subtitlesFileStatus.classList.remove("active");
+        subtitlesFileStatus.title = "";
       }
     }
     if (areaName === "local" && changes?.active_sub_size?.newValue) {

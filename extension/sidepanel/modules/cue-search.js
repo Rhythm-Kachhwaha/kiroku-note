@@ -10,7 +10,17 @@ async function loadActiveSubtitleCuesFromStorage() {
   fetchKnownWords().catch(() => {});
   try {
     if (typeof chrome !== "undefined" && chrome.storage?.local) {
-      const result = await chrome.storage.local.get(["active_subtitle_cues", "active_subtitle_filename"]);
+      const result = await chrome.storage.local.get([
+        "active_subtitle_cues",
+        "active_subtitle_filename",
+        "active_subtitle_episode_key"
+      ]);
+      const savedEpKey = String(result?.active_subtitle_episode_key || "");
+      const currentEpKey = typeof getActiveTabEpisodeKey === "function" ? await getActiveTabEpisodeKey() : "";
+      const isSpecific = (k) => Boolean(k) && !k.startsWith("generic/");
+      if (isSpecific(savedEpKey) && isSpecific(currentEpKey) && savedEpKey !== currentEpKey) {
+        return;
+      }
       if (Array.isArray(result?.active_subtitle_cues)) {
         loadedSubtitleCues = result.active_subtitle_cues;
         if (loadedSubtitleCues.length > 0) {

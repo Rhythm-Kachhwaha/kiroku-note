@@ -442,8 +442,13 @@ if (clearSubtitlesBtn) {
 if (btnSearchSubtitles && jimakuSearchModal) {
   btnSearchSubtitles.addEventListener("click", () => {
     jimakuSearchModal.hidden = !jimakuSearchModal.hidden;
-    if (!jimakuSearchModal.hidden && jimakuSearchInput) {
-      jimakuSearchInput.focus();
+    if (!jimakuSearchModal.hidden) {
+      if (typeof jimakuProvider !== "undefined" && jimakuProvider && !jimakuProvider.getApiKey() && typeof loadJimakuApiKey === "function") {
+        loadJimakuApiKey().catch(() => {});
+      }
+      if (jimakuSearchInput) {
+        jimakuSearchInput.focus();
+      }
     }
   });
 }
@@ -521,6 +526,7 @@ if (subtitlesFileInput) {
   subtitlesFileInput.addEventListener("change", (e) => {
     const file = e.target.files?.[0];
     if (file) handleSubtitleFileSelect(file);
+    e.target.value = "";
   });
 }
 

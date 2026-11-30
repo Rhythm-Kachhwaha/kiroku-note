@@ -85,6 +85,19 @@ async function handleJimakuSearch() {
     showJimakuStatus("Please enter a title to search.", true);
     return;
   }
+  if (jimakuProvider && !jimakuProvider.getApiKey()) {
+    try {
+      const recoveredKey = await jimakuProvider.loadSavedApiKey();
+      if (recoveredKey) {
+        if (jimakuApiKeyInput) jimakuApiKeyInput.value = recoveredKey;
+        if (jimakuKeyStatus) {
+          jimakuKeyStatus.textContent = "✓ API key saved";
+          jimakuKeyStatus.style.color = "var(--accent-success)";
+        }
+      }
+    } catch (_) {}
+  }
+
   if (!jimakuProvider || !jimakuProvider.getApiKey()) {
     showJimakuStatus("Please enter and save your Jimaku API key first.", true);
     return;
@@ -199,6 +212,10 @@ async function selectJimakuEntry(entry) {
 
 async function loadJimakuFile(fileUrl, filename) {
   if (!jimakuProvider) return;
+  if (/\.(zip|7z|rar|tar|gz)$/i.test(filename || "")) {
+    showJimakuStatus(`"${filename}" is an archive. Please select an .srt, .ass, .ssa, or .vtt file.`, true);
+    return;
+  }
   showJimakuStatus(`Downloading "${filename}"…`);
 
   try {
@@ -234,9 +251,11 @@ async function loadJimakuFile(fileUrl, filename) {
 
     try {
       if (typeof chrome !== "undefined" && chrome.storage?.local) {
-        chrome.storage.local.set({
+        const episodeKey = typeof getActiveTabEpisodeKey === "function" ? await getActiveTabEpisodeKey() : "";
+        await chrome.storage.local.set({
           active_subtitle_cues: cues,
-          active_subtitle_filename: loadedSubtitlesFilename
+          active_subtitle_filename: loadedSubtitlesFilename,
+          active_subtitle_episode_key: episodeKey
         });
       }
     } catch (_) {}
@@ -246,6 +265,9 @@ async function loadJimakuFile(fileUrl, filename) {
       cues,
       filename: loadedSubtitlesFilename
     });
+    if (typeof refreshDetectedEpisodeDebug === "function") {
+      refreshDetectedEpisodeDebug();
+    }
     annotateLoadedSubtitles(cues).catch(() => {});
 
     if (jimakuSearchModal) jimakuSearchModal.hidden = true;
@@ -280,6 +302,9 @@ function resetOffset() {
 }
 
 async function clearSubtitles() {
+  if (typeof cancelSubtitleAnnotation === "function") {
+    cancelSubtitleAnnotation();
+  }
   if (subtitlesFileInput) subtitlesFileInput.value = "";
   loadedSubtitlesFilename = "";
   loadedSubtitleCues = [];
@@ -302,7 +327,14 @@ async function clearSubtitles() {
   resetOffset();
   try {
     if (typeof chrome !== "undefined" && chrome.storage?.local) {
-      chrome.storage.local.remove(["active_subtitle_cues", "active_subtitle_filename"]);
+      const keysToRemove = ["active_subtitle_cues", "active_subtitle_filename", "active_subtitle_episode_key"];
+      try {
+        const all = await chrome.storage.local.get(null);
+        for (const k of Object.keys(all || {})) {
+          if (k.startsWith("kiroku_sub_url_")) keysToRemove.push(k);
+        }
+      } catch (_) {}
+      await chrome.storage.local.remove(keysToRemove);
     }
   } catch (_) {}
   setStatus("Cleared loaded subtitles.");

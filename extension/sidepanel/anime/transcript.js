@@ -173,15 +173,18 @@
       if (Array.isArray(cue.tokens) && cue.tokens.length > 0) {
         count = cue.tokens.filter(t => {
           if (!t) return false;
+          const hasSurfaceProp = t.surface !== undefined || t.text !== undefined;
           const surface = String(t.surface || t.text || "").trim();
-          if (!surface) return false;
+          if (hasSurfaceProp && !surface) return false;
           const posVal = t.pos;
           const posHead = Array.isArray(posVal)
             ? String(posVal[0] || "")
             : String(posVal || "").split(/[-,]/)[0].trim();
           if (EXCLUDED_POS.has(posHead)) return false;
-          if (!/[\u3040-\u309f\u30a0-\u30ff\u4e00-\u9fff]/.test(surface)) return false;
-          if (surface.length <= 1 && !/[\u4e00-\u9fff]/.test(surface)) return false;
+          if (surface) {
+            if (!/[\u3040-\u309f\u30a0-\u30ff\u4e00-\u9fff]/.test(surface)) return false;
+            if (surface.length <= 1 && !/[\u4e00-\u9fff]/.test(surface)) return false;
+          }
           const status = t.status || "unstyled";
           if (status === "known" || status === "mined" || status === "mastered" || status === "should-know" || status === "should_know") {
             return false;

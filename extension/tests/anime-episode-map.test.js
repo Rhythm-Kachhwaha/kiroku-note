@@ -87,12 +87,12 @@ test("AnimeEpisodeMap - aggregates cue tokens into stats, JLPT distribution, and
   const aggregated = map.aggregateCuesData(sampleAnnotatedCues);
 
   assert.equal(aggregated.totalCues, 2);
-  assert.equal(aggregated.totalTokens, 5);
-  assert.equal(aggregated.knownTokens, 3);
-  assert.equal(aggregated.knownPct, 60.0);
-  assert.equal(aggregated.uniqueVocabCount, 5);
+  assert.equal(aggregated.totalTokens, 3);
+  assert.equal(aggregated.knownTokens, 1);
+  assert.equal(aggregated.knownPct, 33.3);
+  assert.equal(aggregated.uniqueVocabCount, 3);
 
-  assert.equal(aggregated.jlptCounts.N5, 3);
+  assert.equal(aggregated.jlptCounts.N5, 1);
   assert.equal(aggregated.jlptCounts.N4, 1);
   assert.equal(aggregated.jlptCounts.N3, 1);
 

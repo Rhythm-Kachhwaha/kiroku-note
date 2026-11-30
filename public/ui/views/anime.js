@@ -191,29 +191,35 @@ export class AnimeView {
     return curEps;
   }
 
+  getSeasonToken(input) {
+    const titles = (input && typeof input === 'object')
+      ? [input.series, input.title_english, input.title_native, input.series_title, input.title_romaji].filter(Boolean)
+      : [input].filter(Boolean);
+    for (const raw of titles) {
+      const t = String(raw);
+      const m = t.match(/\b(?:season\s*(\d+)|s(\d+)(?!e\d)|(\d+)(?:st|nd|rd|th)?\s*season|part\s*(\d+)|cour\s*(\d+)|ova|movie|special)\b|第?\s*(\d+)\s*期/i);
+      if (m) {
+        const rawTok = m[0].toLowerCase().replace(/\s+/g, '');
+        const numMatch = rawTok.match(/^(?:season(\d+)|s(\d+)|(\d+)(?:st|nd|rd|th)?season|第?(\d+)期)$/);
+        if (numMatch) {
+          const n = Number(numMatch[1] || numMatch[2] || numMatch[3] || numMatch[4]);
+          return n === 1 ? '' : `s${n}`;
+        }
+        return rawTok;
+      }
+      const bangMatch = t.match(/(!{2,})\s*$/);
+      if (bangMatch) {
+        return `s${bangMatch[1].length}`;
+      }
+    }
+    return '';
+  }
+
   deduplicateSeriesList(list = []) {
     if (!Array.isArray(list) || list.length === 0) return [];
     const norm = (s) => String(s || '').trim().toLowerCase().replace(/[\s\-_!?:;.,'"()[\]{}]+/g, '');
     const hasLatin = (str) => /[a-zA-Z]/.test(str || '');
     const isJp = (str) => /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff]/.test(str || '');
-
-    // Extract season/special token to distinguish seasons and specials
-    const getSeasonToken = (item) => {
-      const titles = [item.series, item.title_english, item.title_native, item.series_title, item.title_romaji].filter(Boolean);
-      for (const t of titles) {
-        const m = String(t).match(/\b(?:season\s*(\d+)|s(\d+)(?!e\d)|(\d+)(?:nd|rd|th)?\s*season|part\s*(\d+)|cour\s*(\d+)|ova|movie|special)\b/i);
-        if (m) {
-          const rawTok = m[0].toLowerCase().replace(/\s+/g, '');
-          const numMatch = rawTok.match(/^(?:season(\d+)|s(\d+)|(\d+)(?:nd|rd|th)?season)$/);
-          if (numMatch) {
-            const n = Number(numMatch[1] || numMatch[2] || numMatch[3]);
-            return n === 1 ? '' : `s${n}`;
-          }
-          return rawTok;
-        }
-      }
-      return '';
-    };
 
     const unified = [];
 
@@ -226,14 +232,14 @@ export class AnimeView {
       }
 
       const itemPoster = (item.poster_url || '').trim();
-      const itemSeason = getSeasonToken(item);
+      const itemSeason = this.getSeasonToken(item);
       const itemNames = [item.series, item.title_english, item.title_native, item.series_title, item.title_romaji]
         .filter(Boolean)
         .map(norm);
 
       let found = null;
       for (const cur of unified) {
-        const curSeason = getSeasonToken(cur);
+        const curSeason = this.getSeasonToken(cur);
         // Do not merge different seasons or specials together (including Season 1 vs Season 2+)
         if (itemSeason !== curSeason) {
           continue;
@@ -732,7 +738,9 @@ export class AnimeView {
     for (const sess of (this.recentSessions || [])) {
       const sName = (sess?.series || '').trim();
       if (!sName) continue;
-      const sTs = Number(sess?.last_watched_at || 0) || (sess?.ts ? Date.parse(sess.ts) || 0 : 0);
+      const sTs = Number(sess?.last_watched_at || sess?.updated_at || 0)
+        || (sess?.created_at ? Date.parse(sess.created_at) || 0 : 0)
+        || (sess?.ts ? Date.parse(sess.ts) || 0 : 0);
       const prev = sessionBySeries.get(sName);
       if (!prev || sTs > prev.ts) {
         sessionBySeries.set(sName, { ts: sTs, sess });
@@ -942,7 +950,9 @@ export class AnimeView {
       for (const sess of this.recentSessions) {
         if ((sess?.series || '').trim().toLowerCase() === targetSeriesName) {
           const cand = sess?.source_url || sess?.url || sess?.page_url || '';
-          const sTs = Number(sess?.last_watched_at || 0) || (sess?.ts ? Date.parse(sess.ts) || 0 : 0);
+          const sTs = Number(sess?.last_watched_at || sess?.updated_at || 0)
+        || (sess?.created_at ? Date.parse(sess.created_at) || 0 : 0)
+        || (sess?.ts ? Date.parse(sess.ts) || 0 : 0);
           if (isHttpUrl(cand) && sTs >= bestSessTs) {
             bestSessUrl = cand.trim();
             bestSessTs = sTs;
@@ -1235,6 +1245,17 @@ export class AnimeView {
         }
         if (this.selectedSeries && Array.isArray(this.selectedSeries.episodes)) {
           this.selectedSeries.episodes = this.selectedSeries.episodes.filter(ep => ep.hash !== hash);
+          const inList = Array.isArray(this.seriesList)
+            ? this.seriesList.find(s => s.series === this.selectedSeries.series)
+            : null;
+          if (inList && Array.isArray(inList.episodes)) {
+            inList.episodes = inList.episodes.filter(ep => ep.hash !== hash);
+          }
+          try {
+            if (typeof localStorage !== 'undefined' && Array.isArray(this.seriesList)) {
+              localStorage.setItem('kiroku_anime_series_cache', JSON.stringify(this.seriesList));
+            }
+          } catch (_) {}
         }
         try {
           await this.apiClient.request(`/api/link/episodes/${encodeURIComponent(hash)}`, { method: 'DELETE' });
@@ -3083,11 +3104,11 @@ export class AnimeView {
     const dumped = this.getDumpedGrammar();
     dumped.add(point);
     if (key) dumped.add(key);
-    if (this.episodeCache && typeof this.episodeCache.values === 'function') {
-      for (const epData of this.episodeCache.values()) {
+    if (this.episodeInspectorCache && typeof this.episodeInspectorCache.values === 'function') {
+      for (const epData of this.episodeInspectorCache.values()) {
         if (Array.isArray(epData?.grammar_points)) {
           epData.grammar_points = epData.grammar_points.filter(
-            (g) => g.point !== point && (g.pattern_key || g.point) !== (key || point)
+            (g) => g.point !== point && (g.grammar_id || g.pattern_key || g.point) !== (key || point)
           );
         }
       }
@@ -3302,7 +3323,7 @@ export class AnimeView {
         if (confirmed) {
           try {
             await this.apiClient.request(`/api/link/series/${encodeURIComponent(seriesName)}`, { method: 'DELETE' });
-            this._syncCloudMutation(`/api/link/series/${encodeURIComponent(seriesName)}`, 'DELETE');
+            await this._syncCloudMutation(`/api/link/series/${encodeURIComponent(seriesName)}`, { method: 'DELETE' });
             this.seriesList = this.seriesList.filter(s => s.series !== seriesName);
             try {
               if (typeof localStorage !== 'undefined') {
@@ -3320,6 +3341,16 @@ export class AnimeView {
 
   setupEvents() {
     if (!this.container) return;
+
+    if (typeof window !== 'undefined' && !this._cardsSyncedListenerBound) {
+      this._cardsSyncedListenerBound = true;
+      this._onCardsSynced = () => {
+        if (!this.isSyncing && typeof this.syncAnimeToCloud === 'function') {
+          this.syncAnimeToCloud({ silent: true }).catch(() => {});
+        }
+      };
+      window.addEventListener('kiroku:cards-synced', this._onCardsSynced);
+    }
 
     // Retry load button (shown in error or auth_error states)
     const btnRetry = this.container.querySelector('#btn-anime-retry-load');
@@ -3600,6 +3631,17 @@ export class AnimeView {
         }
         if (this.selectedSeries && Array.isArray(this.selectedSeries.episodes)) {
           this.selectedSeries.episodes = this.selectedSeries.episodes.filter(ep => ep.hash !== hash);
+          const inList = Array.isArray(this.seriesList)
+            ? this.seriesList.find(s => s.series === this.selectedSeries.series)
+            : null;
+          if (inList && Array.isArray(inList.episodes)) {
+            inList.episodes = inList.episodes.filter(ep => ep.hash !== hash);
+          }
+          try {
+            if (typeof localStorage !== 'undefined' && Array.isArray(this.seriesList)) {
+              localStorage.setItem('kiroku_anime_series_cache', JSON.stringify(this.seriesList));
+            }
+          } catch (_) {}
         }
         try {
           await this.apiClient.request(`/api/link/episodes/${encodeURIComponent(hash)}`, { method: 'DELETE' });
@@ -3803,6 +3845,11 @@ export class AnimeView {
 
   async syncAnimeToCloud(options = {}) {
     if (this.isSyncing) return;
+    if (typeof window !== 'undefined' && !window.desktopAPI?.isDesktop) {
+      // Cloud Web Mode already reads directly from the Worker; just refresh instead of echoing back.
+      await this.fetchWatchHistory().catch(() => {});
+      return;
+    }
     if (options.silent && typeof window !== 'undefined' && window.desktopAPI?.isDesktop) {
       const token = await this._getCloudAuthToken();
       if (!token) return;
@@ -3954,15 +4001,20 @@ export class AnimeView {
         const sTitle = cp.series_title || cp.series_id || 'Anime';
         const cpHash = (cp.cue_hash || '').trim();
 
-        const matched = localSeries.find(s => (
-          s.series === cp.series_id ||
-          s.title_english === cp.series_id ||
-          s.title_native === cp.series_id ||
-          s.series === cp.series_title ||
-          s.title_english === cp.series_title ||
-          s.title_native === cp.series_title ||
-          (s.poster_url && cp.poster_url && s.poster_url === cp.poster_url)
-        ));
+        const cpSeason = this.getSeasonToken(sTitle) || this.getSeasonToken(cp.series_id) || this.getSeasonToken(cp.title_english);
+        const matched = localSeries.find(s => {
+          const sSeason = this.getSeasonToken(s.series) || this.getSeasonToken(s.title_english);
+          if (sSeason !== cpSeason) return false;
+          return (
+            s.series === cp.series_id ||
+            s.title_english === cp.series_id ||
+            s.title_native === cp.series_id ||
+            s.series === cp.series_title ||
+            s.title_english === cp.series_title ||
+            s.title_native === cp.series_title ||
+            (s.poster_url && cp.poster_url && s.poster_url === cp.poster_url)
+          );
+        });
 
         let ep = cpHash ? localEpByHash.get(cpHash) : null;
         if (!ep && matched) {
@@ -3989,6 +4041,7 @@ export class AnimeView {
                 poster_url: cp.poster_url || '',
                 synopsis: cp.synopsis || '',
                 source_url: cp.source_url || '',
+                mined_card_count: Number(cp.mined_card_count || 0) || 0,
               })
             });
             hadCloudUpdates = true;
@@ -4106,6 +4159,7 @@ export class AnimeView {
                     media_type: localDetail.media_type || le.media_type || matchedLocalSeries?.media_type || 'anime',
                     poster_url: matchedLocalSeries?.poster_url || '',
                     synopsis: matchedLocalSeries?.synopsis || '',
+                    source_url: localDetail.source_url || le.source_url || '',
                     known_pct: Number(le.known_pct || 0) || 0,
                     cues: compactCues,
                     grammar_points: grammarPoints,

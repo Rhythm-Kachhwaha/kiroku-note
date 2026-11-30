@@ -1255,11 +1255,11 @@ if (fieldFontSelect) {
 if (fieldDeckSelect) {
   fieldDeckSelect.addEventListener("change", () => {
     const val = fieldDeckSelect.value;
+    loadDeckTemplateSettings(val);
     const settingTargetDeck = document.querySelector("#setting-target-deck");
     if (settingTargetDeck && settingTargetDeck.value !== val) {
       settingTargetDeck.value = val;
     }
-    loadDeckTemplateSettings(val);
     if (fieldDeckName) fieldDeckName.value = val;
     updateDestinationIndicator();
     try {
