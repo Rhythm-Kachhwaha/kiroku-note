@@ -16,8 +16,8 @@
   --nb-paper: #F0ECE3;
   --nb-cream: #C9C3B8;
   --nb-muted: #8e8a81;
-  --nb-border: #32302C;
-  --nb-border-strong: #46433D;
+  --nb-border: #201E1B;
+  --nb-border-strong: #2C2925;
   --nb-stroke: #000000;
   --nb-vermilion: #D94B38;
   --nb-vermilion-hover: #E55A47;
@@ -126,8 +126,7 @@ body {
   min-height: 26px !important;
   border-radius: 2px !important;
   border: 2px solid var(--nb-stroke) !important;
-  outline: 1px solid var(--nb-border) !important;
-  outline-offset: -3px !important;
+  outline: none !important;
   background: var(--nb-surface-2) !important;
   color: var(--nb-cream) !important;
   box-shadow: 3px 3px 0 var(--nb-stroke) !important;
@@ -193,7 +192,7 @@ body {
   background: var(--nb-vermilion) !important;
   color: var(--nb-paper) !important;
   border-color: var(--nb-stroke) !important;
-  outline-color: rgba(255, 255, 255, 0.14) !important;
+  outline: none !important;
   box-shadow: 3px 3px 0 var(--nb-stroke) !important;
   font-weight: 900 !important;
 }
@@ -214,7 +213,7 @@ body {
   background: var(--nb-vermilion) !important;
   color: var(--nb-paper) !important;
   border-color: var(--nb-stroke) !important;
-  outline-color: rgba(255, 255, 255, 0.14) !important;
+  outline: none !important;
   box-shadow: 3px 3px 0 var(--nb-stroke) !important;
 }
 
@@ -648,8 +647,7 @@ body {
 #btn-ask-from-text {
   background: var(--nb-surface-2) !important;
   color: var(--nb-paper) !important;
-  outline: 1px solid var(--nb-border) !important;
-  outline-offset: -3px !important;
+  outline: none !important;
 }
 
 .btn-act-anki:hover:not(:disabled),
@@ -1043,8 +1041,7 @@ select.deck-select-subtle:focus,
 .btn-refresh-cloud {
   border-radius: 2px !important;
   border: 2px solid var(--nb-stroke) !important;
-  outline: 1px solid var(--nb-border) !important;
-  outline-offset: -3px !important;
+  outline: none !important;
   background: var(--nb-surface-2) !important;
   color: var(--nb-cream) !important;
   font-family: var(--font-mono) !important;
@@ -1254,6 +1251,216 @@ select.deck-select-subtle:focus,
   color: var(--nb-paper) !important;
   transform: translate(-2px, -2px) !important;
   box-shadow: 5px 5px 0 var(--nb-stroke) !important;
+}
+
+/* --------------------------------------------------------------------------
+   9b. Video Tab — Neo-Brutalist Subtitle & Episode Control Slab
+   -------------------------------------------------------------------------- */
+#video-mining-view {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+#video-mining-view[hidden] {
+  display: none !important;
+}
+
+.video-mining-panel,
+#video-mining-section {
+  background: var(--nb-surface) !important;
+  border: 2px solid var(--nb-stroke) !important;
+  border-radius: 2px !important;
+  box-shadow: 5px 5px 0 var(--nb-stroke) !important;
+  padding: 12px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 10px !important;
+  margin: 0 !important;
+}
+
+.video-toolbar {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: 8px !important;
+}
+
+.video-action-buttons {
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  gap: 8px !important;
+  width: 100% !important;
+}
+
+#load-subtitles-btn,
+.btn-subtitles {
+  grid-column: 1 / -1 !important;
+  width: 100% !important;
+  height: 36px !important;
+  background: var(--nb-vermilion) !important;
+  color: var(--nb-paper) !important;
+  border: 2px solid var(--nb-stroke) !important;
+  border-radius: 2px !important;
+  box-shadow: 4px 4px 0 var(--nb-stroke) !important;
+  font-family: var(--font-mono) !important;
+  font-size: 11px !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.05em !important;
+  text-transform: uppercase !important;
+  padding: 0 12px !important;
+  cursor: pointer !important;
+  transition: transform 140ms ease, box-shadow 140ms ease, background-color 140ms ease !important;
+}
+
+#load-subtitles-btn:hover:not(:disabled),
+.btn-subtitles:hover:not(:disabled) {
+  background: var(--nb-vermilion-hover) !important;
+  transform: translate(-2px, -2px) !important;
+  box-shadow: 6px 6px 0 var(--nb-stroke) !important;
+}
+
+#load-subtitles-btn:active:not(:disabled),
+.btn-subtitles:active:not(:disabled) {
+  transform: translate(2px, 2px) !important;
+  box-shadow: 1px 1px 0 var(--nb-stroke) !important;
+}
+
+.btn-subtitles-folder,
+.btn-search-subtitles,
+.btn-clear-subtitles {
+  width: 100% !important;
+  height: 32px !important;
+  background: var(--nb-surface-2) !important;
+  color: var(--nb-paper) !important;
+  border: 2px solid var(--nb-stroke) !important;
+  border-radius: 2px !important;
+  box-shadow: 3px 3px 0 var(--nb-stroke) !important;
+  font-family: var(--font-mono) !important;
+  font-size: 10.5px !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.05em !important;
+  text-transform: uppercase !important;
+  padding: 0 8px !important;
+  cursor: pointer !important;
+  transition: transform 140ms ease, box-shadow 140ms ease, background-color 140ms ease, border-color 140ms ease !important;
+}
+
+.btn-subtitles-folder:hover:not(:disabled),
+.btn-search-subtitles:hover:not(:disabled),
+.btn-clear-subtitles:hover:not(:disabled) {
+  background: var(--nb-surface-3) !important;
+  border-color: var(--nb-vermilion) !important;
+  color: var(--nb-paper) !important;
+  transform: translate(-2px, -2px) !important;
+  box-shadow: 5px 5px 0 var(--nb-stroke) !important;
+}
+
+.btn-subtitles-folder:active:not(:disabled),
+.btn-search-subtitles:active:not(:disabled),
+.btn-clear-subtitles:active:not(:disabled) {
+  transform: translate(2px, 2px) !important;
+  box-shadow: 1px 1px 0 var(--nb-stroke) !important;
+}
+
+.subtitles-status-pill {
+  display: block !important;
+  width: 100% !important;
+  max-width: none !important;
+  box-sizing: border-box !important;
+  background: var(--nb-well) !important;
+  border: 2px solid var(--nb-stroke) !important;
+  border-radius: 2px !important;
+  padding: 6px 10px !important;
+  font-family: var(--font-mono) !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  color: var(--nb-muted) !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+.subtitles-status-pill.active {
+  color: var(--nb-jade) !important;
+  border-color: var(--nb-stroke) !important;
+  border-left: 4px solid var(--nb-jade) !important;
+  background: var(--nb-well) !important;
+}
+
+.subtitle-folder-bar {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  background: var(--nb-well) !important;
+  border: 2px solid var(--nb-stroke) !important;
+  border-radius: 2px !important;
+  padding: 6px 8px !important;
+  margin: 0 !important;
+}
+
+.subtitle-folder-bar[hidden] {
+  display: none !important;
+}
+
+.folder-name-label {
+  font-family: var(--font-mono) !important;
+  font-size: 10px !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.06em !important;
+  text-transform: uppercase !important;
+  color: var(--nb-vermilion) !important;
+  flex-shrink: 0 !important;
+}
+
+.folder-subtitles-select,
+.video-track-select {
+  flex: 1 1 auto !important;
+  width: 100% !important;
+  background: var(--nb-surface-2) !important;
+  border: 2px solid var(--nb-stroke) !important;
+  border-radius: 2px !important;
+  color: var(--nb-paper) !important;
+  font-family: var(--font-sans) !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  padding: 5px 8px !important;
+  min-height: 30px !important;
+  box-shadow: 2px 2px 0 var(--nb-stroke) !important;
+  outline: none !important;
+}
+
+.folder-subtitles-select:focus,
+.video-track-select:focus {
+  border-color: var(--nb-vermilion) !important;
+  outline: none !important;
+}
+
+.video-detected-episode-bar,
+#video-detected-episode-bar {
+  margin-top: 0 !important;
+  padding: 8px 10px !important;
+  background: var(--nb-well) !important;
+  border: 2px solid var(--nb-stroke) !important;
+  border-left: 4px solid var(--nb-vermilion) !important;
+  border-radius: 2px !important;
+  box-shadow: 3px 3px 0 var(--nb-stroke) !important;
+  font-family: var(--font-mono) !important;
+  font-size: 11px !important;
+  line-height: 1.5 !important;
+  color: var(--nb-cream) !important;
+}
+
+#video-detected-episode-bar strong {
+  color: var(--nb-muted) !important;
+  text-transform: uppercase !important;
+  font-size: 10px !important;
+  letter-spacing: 0.05em !important;
+}
+
+#video-detected-episode-bar code {
+  color: var(--nb-aqua) !important;
+  font-family: var(--font-mono) !important;
 }
 
 /* --------------------------------------------------------------------------

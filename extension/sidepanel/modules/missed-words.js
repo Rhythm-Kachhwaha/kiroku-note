@@ -69,13 +69,25 @@ function setKnownWords({ mined_words = [], marked_known = [] } = {}) {
 }
 
 async function fetchKnownWords() {
+  let res = null;
   try {
-    const res = await fetch(API_KNOWN_WORDS_URL);
-    if (res.ok) {
-      const data = await res.json();
-      setKnownWords(data);
-    }
+    res = await fetch(API_KNOWN_WORDS_URL, { signal: AbortSignal.timeout(2000) });
   } catch (_) {}
+  if ((!res || !res.ok) && typeof getStoredCloudToken === "function" && typeof CLOUD_WORKER_URL !== "undefined") {
+    try {
+      const token = await getStoredCloudToken();
+      if (token) {
+        res = await fetch(`${CLOUD_WORKER_URL}/api/known-words`, {
+          headers: { "Authorization": `Bearer ${token}` },
+          signal: AbortSignal.timeout(4000)
+        });
+      }
+    } catch (_) {}
+  }
+  if (res && res.ok) {
+    const data = await res.json().catch(() => null);
+    if (data) setKnownWords(data);
+  }
 }
 
 function saveMissedWordsToStorage() {
@@ -212,17 +224,32 @@ async function markWordAsKnown(word) {
   const targetWord = (word || "").trim();
   if (!targetWord) return;
 
+  let res = null;
   try {
-    const res = await fetch(API_KNOWN_WORDS_MARK_URL, {
+    res = await fetch(API_KNOWN_WORDS_MARK_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ word: targetWord }),
+      signal: AbortSignal.timeout(2000)
     });
-    if (!res.ok) {
-      console.warn(`Failed to mark word "${targetWord}" as known on backend.`);
+  } catch (_) {}
+  if ((!res || !res.ok) && typeof getStoredCloudToken === "function" && typeof CLOUD_WORKER_URL !== "undefined") {
+    try {
+      const token = await getStoredCloudToken();
+      if (token) {
+        res = await fetch(`${CLOUD_WORKER_URL}/api/known-words/mark`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${token}`
+          },
+          body: JSON.stringify({ word: targetWord }),
+          signal: AbortSignal.timeout(4000)
+        });
+      }
+    } catch (err) {
+      console.warn(`Error marking word "${targetWord}" as known in cloud:`, err);
     }
-  } catch (err) {
-    console.warn(`Error marking word "${targetWord}" as known:`, err);
   }
 
   markedKnownSet.add(targetWord);

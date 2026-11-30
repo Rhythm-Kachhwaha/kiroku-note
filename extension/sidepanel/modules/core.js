@@ -116,17 +116,17 @@ async function saveCardWithCloudFallback(payload) {
     }
   } catch (_) {}
 
-  // 2. Try Cloudflare Worker sync/push
+  // 2. Try Cloudflare Worker /api/cards/save (enforces duplicate check & returns card_id)
   const token = await getStoredCloudToken();
   if (token) {
     try {
-      const cloudResp = await fetch(`${CLOUD_WORKER_URL}/sync/push`, {
+      const cloudResp = await fetch(`${CLOUD_WORKER_URL}/api/cards/save`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           "Authorization": `Bearer ${token}`
         },
-        body: JSON.stringify({ ops: [payload] }),
+        body: JSON.stringify(payload),
         signal: AbortSignal.timeout(5000)
       });
       if (cloudResp.ok) {
@@ -238,18 +238,35 @@ function grammarCueKey(text) {
 async function analyzeGrammar(sentence, options = {}) {
   const text = String(sentence || "").trim();
   if (!text || !grammarSettings.enabled) return { points: [], matches: [], disabled: true };
-  const response = await fetch(API_GRAMMAR_ANALYZE_URL, {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      sentence: text,
-      show_basic_particles: grammarSettings.show_basic_particles,
-      designated_dictionary: grammarSettings.designated_dictionary || null,
-      source: options.source || "text",
-      learner_level: typeof currentJlptLevel !== "undefined" ? currentJlptLevel : null,
-      hide_known: Boolean(grammarSettings.hide_known),
-      show_below_level: grammarSettings.show_below_level
-    })
+  const reqBody = JSON.stringify({
+    sentence: text,
+    show_basic_particles: grammarSettings.show_basic_particles,
+    designated_dictionary: grammarSettings.designated_dictionary || null,
+    source: options.source || "text",
+    learner_level: typeof currentJlptLevel !== "undefined" ? currentJlptLevel : null,
+    hide_known: Boolean(grammarSettings.hide_known),
+    show_below_level: grammarSettings.show_below_level
   });
+  let response = null;
+  try {
+    response = await fetch(API_GRAMMAR_ANALYZE_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: reqBody,
+      signal: AbortSignal.timeout(3000)
+    });
+  } catch (_) {}
+  if (!response || !response.ok) {
+    const token = await getStoredCloudToken().catch(() => null);
+    const headers = { "Content-Type": "application/json" };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    response = await fetch(`${CLOUD_WORKER_URL}/api/grammar/analyze`, {
+      method: "POST",
+      headers,
+      body: reqBody,
+      signal: AbortSignal.timeout(8000)
+    });
+  }
   if (!response.ok) throw new Error(`Grammar analysis failed (${response.status})`);
   return response.json();
 }

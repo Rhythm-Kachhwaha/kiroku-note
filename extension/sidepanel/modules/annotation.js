@@ -139,13 +139,22 @@ async function annotateLoadedSubtitles(cues) {
     cuesById.set(key, c);
   }
 
-  const BATCH_SIZE = 100;
+  const BATCH_SIZE = 250;
+  const batches = [];
   for (let i = 0; i < cueList.length; i += BATCH_SIZE) {
-    if (signal && signal.aborted) break;
-    const batch = cueList.slice(i, i + BATCH_SIZE);
+    batches.push({ startIdx: i, items: cueList.slice(i, i + BATCH_SIZE) });
+  }
+
+  let localReachable = true;
+  const cloudUrl = typeof CLOUD_WORKER_URL !== "undefined" ? CLOUD_WORKER_URL : "https://kiroku-note.rhythmkach.workers.dev";
+  const token = typeof getStoredCloudToken === "function" ? await getStoredCloudToken().catch(() => null) : null;
+
+  const processBatch = async ({ startIdx, items }) => {
+    if (signal && signal.aborted) return;
     const payload = {
-      cues: batch.map((cue, offset) => {
-        const idx = i + offset;
+      ...(typeof currentJlptLevel !== "undefined" && currentJlptLevel ? { learner_level: currentJlptLevel } : {}),
+      cues: items.map((cue, offset) => {
+        const idx = startIdx + offset;
         return {
           id: cue.id !== undefined && cue.id !== null ? String(cue.id) : String(idx),
           text: cue.text || "",
@@ -161,18 +170,20 @@ async function annotateLoadedSubtitles(cues) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       };
-      if (signal) {
-        fetchOpts.signal = signal;
-      }
+      if (signal) fetchOpts.signal = signal;
+
       let res = null;
-      try {
-        res = await fetch(API_SUBTITLE_ANNOTATE_URL, fetchOpts);
-      } catch (_) {}
+      if (localReachable) {
+        try {
+          res = await fetch(API_SUBTITLE_ANNOTATE_URL, fetchOpts);
+        } catch (_) {
+          localReachable = false;
+        }
+        if (res && !res.ok) localReachable = false;
+      }
 
       if (!res || !res.ok) {
         try {
-          const cloudUrl = typeof CLOUD_WORKER_URL !== "undefined" ? CLOUD_WORKER_URL : "https://kiroku-note.rhythmkach.workers.dev";
-          const token = typeof getStoredCloudToken === "function" ? await getStoredCloudToken().catch(() => null) : null;
           const cloudOpts = {
             ...fetchOpts,
             headers: {
@@ -184,9 +195,9 @@ async function annotateLoadedSubtitles(cues) {
         } catch (_) {}
       }
 
-      if (!res || !res.ok) continue;
+      if (!res || !res.ok) return;
       const data = await res.json();
-      if (!Array.isArray(data?.cues)) continue;
+      if (!Array.isArray(data?.cues)) return;
 
       for (const resCue of data.cues) {
         if (!resCue) continue;
@@ -221,8 +232,24 @@ async function annotateLoadedSubtitles(cues) {
         }
       }
     } catch (err) {
-      if (err.name === "AbortError") break;
+      if (err.name === "AbortError") return;
     }
+  };
+
+  if (batches.length > 0) {
+    await processBatch(batches[0]);
+  }
+  const rest = batches.slice(1);
+  if (rest.length > 0 && !(signal && signal.aborted)) {
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < rest.length) {
+        if (signal && signal.aborted) break;
+        const b = rest[cursor++];
+        await processBatch(b);
+      }
+    };
+    await Promise.all([worker(), ...(rest.length > 1 ? [worker()] : [])]);
   }
 
   if (signal && signal.aborted) return;

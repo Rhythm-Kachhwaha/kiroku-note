@@ -68,7 +68,7 @@
     }
 
     async setFuriganaMode(mode) {
-      const valid = mode === "always" || mode === "hidden" ? mode : "hover";
+      const valid = ["always", "hidden", "advanced_only"].includes(mode) ? mode : "hover";
       return this.savePrefs({ furiganaMode: valid });
     }
 

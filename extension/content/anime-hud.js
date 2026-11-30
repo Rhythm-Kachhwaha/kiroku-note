@@ -1432,11 +1432,11 @@
       }
 
       getEl("hud-toggle-furigana")?.addEventListener("click", () => {
-        const modes = ["hover", "always", "hidden"];
+        const modes = ["hover", "always", "advanced_only", "hidden"];
         const current = this.displayPrefs.furiganaMode || "hover";
         const next = modes[(modes.indexOf(current) + 1) % modes.length];
         this.displayPrefs.furiganaMode = next;
-        const labels = { hover: "Furi: Hover", always: "Furi: On", hidden: "Furi: Off" };
+        const labels = { hover: "Furi: Hover", always: "Furi: On", advanced_only: "Furi: N3+", hidden: "Furi: Off" };
         const btn = getEl("hud-toggle-furigana");
         if (btn) btn.textContent = labels[next] || "Furi: Hover";
         const host = typeof getHudHostForVideo === "function" ? getHudHostForVideo(this.video) : null;
@@ -1996,6 +1996,7 @@
           episode_key: episodeKey || undefined,
           site: site,
           media_type: mediaType,
+          source_url: (typeof location !== "undefined" ? location.href : ""),
           cues: cues.slice(0, 5000)
         };
         const minedCount = this.coordinator?.sessionLogger?.wordsMined || 0;
@@ -2356,7 +2357,7 @@
       {
         const furiMode = this.displayPrefs.furiganaMode || (this.displayPrefs.furigana === false ? "hidden" : "hover");
         this.displayPrefs.furiganaMode = furiMode;
-        const labels = { hover: "Furi: Hover", always: "Furi: On", hidden: "Furi: Off" };
+        const labels = { hover: "Furi: Hover", always: "Furi: On", advanced_only: "Furi: N3+", hidden: "Furi: Off" };
         const el = getEl("hud-toggle-furigana");
         if (el) el.textContent = labels[furiMode] || "Furi: Hover";
         if (this.coordinator?.renderer?.setFuriganaMode) {

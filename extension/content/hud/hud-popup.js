@@ -1763,21 +1763,29 @@
         } catch (_) {}
         if (!capturedImage && typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
           const prevVis = this.popupEl ? this.popupEl.style.visibility : "";
-          const subOverlay = (typeof document.getElementById === "function" ? document.getElementById("kiroku-hud-host") : null) ||
-            (typeof document.querySelector === "function" ? document.querySelector(".video-subtitle-overlay") : null);
-          const prevSubVis = subOverlay ? subOverlay.style.visibility : "";
+          const overlaySelectors = ["#kiroku-hud-host", "#ankiminer-video-subtitle-box", "#kiroku-anime-hud", ".video-subtitle-overlay"];
+          const hiddenEls = [];
           try {
             if (this.popupEl) this.popupEl.style.visibility = "hidden";
-            if (subOverlay) subOverlay.style.visibility = "hidden";
-            if (typeof requestAnimationFrame === "function") {
-              await new Promise(r => requestAnimationFrame(r));
+            if (typeof document !== "undefined" && typeof document.querySelectorAll === "function") {
+              for (const sel of overlaySelectors) {
+                document.querySelectorAll(sel).forEach((el) => {
+                  hiddenEls.push({ el, prev: el.style.visibility });
+                  el.style.visibility = "hidden";
+                });
+              }
             }
-            const cap = await chrome.runtime.sendMessage({ type: "CAPTURE_VIDEO_FRAME", format: "jpeg", quality: 88 });
+            if (typeof requestAnimationFrame === "function") {
+              await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+            }
+            const cap = await chrome.runtime.sendMessage({ type: "CAPTURE_VIDEO_FRAME", format: "jpeg", quality: 82 });
             if (cap && cap.ok && cap.dataUrl) capturedImage = cap.dataUrl;
           } catch (_) {
           } finally {
             if (this.popupEl) this.popupEl.style.visibility = prevVis;
-            if (subOverlay) subOverlay.style.visibility = prevSubVis;
+            for (const item of hiddenEls) {
+              item.el.style.visibility = item.prev;
+            }
           }
         }
       }
@@ -1802,16 +1810,17 @@
 
         if (resp && resp.ok) {
           const isDup = Boolean(resp.data?.is_duplicate || resp.data?.status === "already_saved");
+          const isQueued = Boolean(resp.queued || resp.sync_destination === "queued");
           if (mineBtn) {
-            mineBtn.textContent = isDup ? "Already Saved" : "Saved";
+            mineBtn.textContent = isDup ? "Already Saved" : (isQueued ? "Queued Offline" : "Saved");
             mineBtn.classList.add("is-saved");
-            mineBtn.style.background = isDup ? "#d4954f" : "#4EBB7B";
+            mineBtn.style.background = isDup ? "#d4954f" : (isQueued ? "#8b857e" : "#4EBB7B");
             mineBtn.style.color = "#000000";
           }
           this.currentTargetToken.status = "mined";
           const badgeEl = this.popupEl?.querySelector?.(".hud-badge-jlpt");
           if (badgeEl) {
-            badgeEl.textContent = isDup ? "Already Saved" : "Saved";
+            badgeEl.textContent = isDup ? "Already Saved" : (isQueued ? "Queued Offline" : "Saved");
             badgeEl.classList.add("is-mined");
             badgeEl.style.display = "inline-flex";
           }

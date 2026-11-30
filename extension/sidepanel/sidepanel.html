@@ -146,7 +146,7 @@
         </select>
 
         <!-- Auto-Detected Episode Debug Readout -->
-        <div id="video-detected-episode-bar" class="video-detected-episode-bar" style="margin-top:8px;padding:6px 8px;border:1px solid rgba(255,255,255,0.12);border-radius:6px;font-size:11px;line-height:1.4;color:var(--text-secondary);">
+        <div id="video-detected-episode-bar" class="video-detected-episode-bar">
           <div><strong>Detected:</strong> <span id="video-detected-episode-text">No active video tab</span></div>
           <div><strong>Key:</strong> <code id="video-detected-episode-key">--</code></div>
         </div>
@@ -823,6 +823,16 @@
             </div>
           </div>
         </details>
+
+        <!-- Mining & Target Deck Settings -->
+        <div class="card-settings-group settings-group">
+          <span class="settings-group-title">Mining &amp; Target Deck</span>
+          <div class="settings-row">
+            <label for="setting-target-deck" class="settings-label">Default Anki Deck</label>
+            <select id="setting-target-deck" class="deck-select-subtle settings-select" aria-label="Default Anki Deck"></select>
+          </div>
+          <div class="settings-subtext">Used for HUD mining, Quick Add, and Card Editor across local &amp; cloud.</div>
+        </div>
 
         <!-- Card Template Settings (Front / Back Side) -->
         <div class="card-settings-group settings-group">

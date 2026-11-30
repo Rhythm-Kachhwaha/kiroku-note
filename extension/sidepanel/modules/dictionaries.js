@@ -684,8 +684,31 @@ function startAnkiStatusPolling() {
 async function loadDecks() {
   try {
     setIndicatorStatus(indicatorAnki, "checking", "Anki: Checking connection…");
-    const res = await fetch(API_ANKI_DECKS_URL);
-    const data = await res.json().catch(() => ({}));
+    let data = {};
+    let localReachable = false;
+    try {
+      const res = await fetch(API_ANKI_DECKS_URL, { signal: AbortSignal.timeout(2500) });
+      if (res.ok) {
+        data = await res.json().catch(() => ({}));
+        localReachable = true;
+      }
+    } catch (_) {}
+
+    if (!localReachable && typeof CLOUD_WORKER_URL !== "undefined") {
+      try {
+        const token = typeof getStoredCloudToken === "function" ? await getStoredCloudToken() : null;
+        if (token) {
+          const cRes = await fetch(`${CLOUD_WORKER_URL}/api/anki/decks`, {
+            headers: { "Authorization": `Bearer ${token}` },
+            signal: AbortSignal.timeout(3500)
+          });
+          if (cRes.ok) {
+            data = await cRes.json().catch(() => ({}));
+          }
+        }
+      } catch (_) {}
+    }
+
     const isNowConnected = Boolean(data.connected);
     const wasOffline = prevAnkiStatus === false;
     const isInitial = prevAnkiStatus === null;
@@ -703,7 +726,7 @@ async function loadDecks() {
         checkAndAutoSyncPendingCards().catch(() => {});
       }
     } else {
-      setIndicatorStatus(indicatorAnki, "unavailable", "Anki: Not connected");
+      setIndicatorStatus(indicatorAnki, "unavailable", localReachable ? "Anki: Not connected" : "Anki: Offline (Cloud)");
     }
 
     if (fieldDeckSelect) {
@@ -782,6 +805,17 @@ async function loadDecks() {
 
       fieldDeckSelect.value = targetDeck;
       if (fieldDeckName) fieldDeckName.value = fieldDeckSelect.value;
+      const settingTargetDeck = document.querySelector("#setting-target-deck");
+      if (settingTargetDeck) {
+        settingTargetDeck.replaceChildren();
+        decks.forEach(deck => {
+          const opt = document.createElement("option");
+          opt.value = deck;
+          opt.textContent = deck;
+          settingTargetDeck.append(opt);
+        });
+        settingTargetDeck.value = targetDeck;
+      }
       updateDestinationIndicator();
     }
   } catch (_) {
@@ -1221,6 +1255,10 @@ if (fieldFontSelect) {
 if (fieldDeckSelect) {
   fieldDeckSelect.addEventListener("change", () => {
     const val = fieldDeckSelect.value;
+    const settingTargetDeck = document.querySelector("#setting-target-deck");
+    if (settingTargetDeck && settingTargetDeck.value !== val) {
+      settingTargetDeck.value = val;
+    }
     loadDeckTemplateSettings(val);
     if (fieldDeckName) fieldDeckName.value = val;
     updateDestinationIndicator();
@@ -1249,6 +1287,23 @@ if (fieldDeckSelect) {
       }
     } catch (_) {}
     scheduleDuplicateCheck(true);
+  });
+}
+
+const settingTargetDeckEl = typeof document !== "undefined" ? document.querySelector("#setting-target-deck") : null;
+if (settingTargetDeckEl) {
+  settingTargetDeckEl.addEventListener("change", () => {
+    const val = settingTargetDeckEl.value;
+    if (fieldDeckSelect) {
+      if (!Array.from(fieldDeckSelect.options).some(o => o.value === val)) {
+        const opt = document.createElement("option");
+        opt.value = val;
+        opt.textContent = val;
+        fieldDeckSelect.append(opt);
+      }
+      fieldDeckSelect.value = val;
+      fieldDeckSelect.dispatchEvent(new Event("change"));
+    }
   });
 }
 

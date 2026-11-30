@@ -203,6 +203,16 @@
         .hud-furigana-always ruby rt {
           opacity: 1;
         }
+        .hud-furigana-advanced_only ruby rt {
+          opacity: 1;
+        }
+        .hud-furigana-advanced_only ruby.hud-furi-basic rt {
+          opacity: 0;
+          transition: opacity 0.15s ease;
+        }
+        .hud-furigana-advanced_only ruby.hud-furi-basic:hover rt {
+          opacity: 1;
+        }
         .hud-furigana-hidden ruby rt {
           display: none !important;
         }
@@ -712,15 +722,16 @@
     }
 
     setFuriganaMode(mode) {
-      const valid = ["always", "hidden"].includes(mode) ? mode : "hover";
+      const valid = ["always", "hidden", "advanced_only"].includes(mode) ? mode : "hover";
       this.furiganaMode = valid;
       if (this.contentContainer) {
         this.contentContainer.className = `hud-content-container hud-furigana-${valid}`;
         if (this.contentContainer.classList?.remove) {
-          this.contentContainer.classList.remove("hud-furigana-hover", "hud-furigana-always", "hud-furigana-hidden");
+          this.contentContainer.classList.remove("hud-furigana-hover", "hud-furigana-always", "hud-furigana-advanced_only", "hud-furigana-hidden");
           this.contentContainer.classList.add(`hud-furigana-${valid}`);
         }
       }
+      if (this.activeCue) this.renderPrimaryCue(this.activeCue);
     }
 
     setDualSubsConfig({ enabled, blur } = {}) {

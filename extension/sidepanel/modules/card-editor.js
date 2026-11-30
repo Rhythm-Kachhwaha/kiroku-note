@@ -2227,8 +2227,25 @@ async function refreshDuplicateState() {
       limit: "50",
       offset: "0",
     });
-    const res = await fetch(`${API_CARDS_URL}?${params.toString()}`);
-    if (!res.ok) return;
+    let res = null;
+    try {
+      const opts = typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+        ? { signal: AbortSignal.timeout(2000) }
+        : {};
+      res = await fetch(`${API_CARDS_URL}?${params.toString()}`, opts);
+    } catch (_) {}
+    if ((!res || !res.ok) && typeof getStoredCloudToken === "function" && typeof CLOUD_WORKER_URL !== "undefined") {
+      try {
+        const token = await getStoredCloudToken();
+        if (token) {
+          res = await fetch(`${CLOUD_WORKER_URL}/api/cards?${params.toString()}`, {
+            headers: { "Authorization": `Bearer ${token}` },
+            signal: AbortSignal.timeout(4000)
+          });
+        }
+      } catch (_) {}
+    }
+    if (!res || !res.ok) return;
     const data = await res.json().catch(() => ({}));
     if (reqId !== duplicateCheckRequestId) return;
 

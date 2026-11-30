@@ -1574,13 +1574,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         } catch (_) {}
         const token = await getStoredCloudToken();
         if (token) {
-          const cloudResp = await safeFetch(`${CLOUD_WORKER_URL}/sync/push`, {
+          const cloudResp = await safeFetch(`${CLOUD_WORKER_URL}/api/cards/save`, {
             method: "POST",
             headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-            body: JSON.stringify({ ops: [payload] })
+            body: JSON.stringify(payload)
           }, 5000).catch(() => null);
           if (cloudResp && cloudResp.ok) {
-            sendResponse({ ok: true, data: { status: "cloud_synced" } });
+            const cloudData = await cloudResp.json().catch(() => ({ status: "cloud_synced" }));
+            sendResponse({ ok: true, data: cloudData, card_id: cloudData.id || cloudData.card_id });
             return;
           }
         }
@@ -1600,9 +1601,21 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           sendResponse({ ok: false });
           return;
         }
-        const resp = await safeFetch(`http://127.0.0.1:21828/api/cards/${cardId}`, {
+        let resp = await safeFetch(`http://127.0.0.1:21828/api/cards/${cardId}`, {
           method: "DELETE"
-        }, 2500);
+        }, 2500).catch(() => null);
+        if (!resp || !resp.ok) {
+          const token = await getStoredCloudToken();
+          if (token) {
+            resp = await safeFetch(`${CLOUD_WORKER_URL}/sync/push`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+              body: JSON.stringify({
+                ops: [{ id: String(cardId), op_type: "card_delete", updated_at: new Date().toISOString() }]
+              })
+            }, 4000).catch(() => null);
+          }
+        }
         sendResponse({ ok: Boolean(resp?.ok), status: resp?.status });
       } catch (_) {
         sendResponse({ ok: false });
@@ -1802,22 +1815,22 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           }
         } catch (_) {}
 
-        // 2. Fallback to Cloudflare Worker
+        // 2. Fallback to Cloudflare Worker /api/cards/save (enforces duplicate check & returns card_id)
         const token = await getStoredCloudToken();
         if (token) {
           try {
-            const cloudResp = await fetch(`${CLOUD_WORKER_URL}/sync/push`, {
+            const cloudResp = await fetch(`${CLOUD_WORKER_URL}/api/cards/save`, {
               method: "POST",
               headers: {
                 "Content-Type": "application/json",
                 "Authorization": `Bearer ${token}`
               },
-              body: JSON.stringify({ ops: [payload] }),
+              body: JSON.stringify(payload),
               signal: AbortSignal.timeout(5000)
             });
             if (cloudResp.ok) {
               const cloudData = await cloudResp.json();
-              sendResponse({ ok: true, data: cloudData, card_id: cloudData.ids?.[0] || cloudData.id, sync_destination: "cloud" });
+              sendResponse({ ok: true, data: cloudData, card_id: cloudData.id || cloudData.card_id || cloudData.ids?.[0], sync_destination: "cloud" });
               return;
             }
             if (cloudResp.status === 409) {

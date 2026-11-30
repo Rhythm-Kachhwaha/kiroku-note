@@ -378,6 +378,21 @@ async function quickAddAndSync(candidate, candidateElement, btnEl) {
       }
     } catch (_) {}
   }
+  if (!targetDeck && typeof getStoredCloudToken === "function" && typeof CLOUD_WORKER_URL !== "undefined") {
+    try {
+      const token = await getStoredCloudToken();
+      if (token) {
+        const cRes = await fetch(`${CLOUD_WORKER_URL}/api/learner/settings`, {
+          headers: { "Authorization": `Bearer ${token}` },
+          signal: AbortSignal.timeout(3000)
+        });
+        if (cRes.ok) {
+          const cData = await cRes.json().catch(() => ({}));
+          targetDeck = String(cData?.preferences?.anki_deck || cData?.preferred_deck || "").trim();
+        }
+      }
+    } catch (_) {}
+  }
   if (!targetDeck) {
     try {
       if (typeof chrome !== "undefined" && chrome.storage?.local) {

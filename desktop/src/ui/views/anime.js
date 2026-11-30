@@ -3302,7 +3302,7 @@ export class AnimeView {
         if (confirmed) {
           try {
             await this.apiClient.request(`/api/link/series/${encodeURIComponent(seriesName)}`, { method: 'DELETE' });
-            this._syncCloudMutation(`/api/link/series/${encodeURIComponent(seriesName)}`, 'DELETE');
+            this._syncCloudMutation(`/api/link/series/${encodeURIComponent(seriesName)}`, { method: 'DELETE' });
             this.seriesList = this.seriesList.filter(s => s.series !== seriesName);
             try {
               if (typeof localStorage !== 'undefined') {
@@ -3320,6 +3320,16 @@ export class AnimeView {
 
   setupEvents() {
     if (!this.container) return;
+
+    if (typeof window !== 'undefined' && !this._cardsSyncedListenerBound) {
+      this._cardsSyncedListenerBound = true;
+      this._onCardsSynced = () => {
+        if (!this.isSyncing && typeof this.syncAnimeToCloud === 'function') {
+          this.syncAnimeToCloud({ silent: true }).catch(() => {});
+        }
+      };
+      window.addEventListener('kiroku:cards-synced', this._onCardsSynced);
+    }
 
     // Retry load button (shown in error or auth_error states)
     const btnRetry = this.container.querySelector('#btn-anime-retry-load');
@@ -3954,15 +3964,20 @@ export class AnimeView {
         const sTitle = cp.series_title || cp.series_id || 'Anime';
         const cpHash = (cp.cue_hash || '').trim();
 
-        const matched = localSeries.find(s => (
-          s.series === cp.series_id ||
-          s.title_english === cp.series_id ||
-          s.title_native === cp.series_id ||
-          s.series === cp.series_title ||
-          s.title_english === cp.series_title ||
-          s.title_native === cp.series_title ||
-          (s.poster_url && cp.poster_url && s.poster_url === cp.poster_url)
-        ));
+        const cpSeason = this.getSeasonToken(sTitle) || this.getSeasonToken(cp.series_id) || this.getSeasonToken(cp.title_english);
+        const matched = localSeries.find(s => {
+          const sSeason = this.getSeasonToken(s.series) || this.getSeasonToken(s.title_english);
+          if (sSeason !== cpSeason) return false;
+          return (
+            s.series === cp.series_id ||
+            s.title_english === cp.series_id ||
+            s.title_native === cp.series_id ||
+            s.series === cp.series_title ||
+            s.title_english === cp.series_title ||
+            s.title_native === cp.series_title ||
+            (s.poster_url && cp.poster_url && s.poster_url === cp.poster_url)
+          );
+        });
 
         let ep = cpHash ? localEpByHash.get(cpHash) : null;
         if (!ep && matched) {
@@ -4106,6 +4121,7 @@ export class AnimeView {
                     media_type: localDetail.media_type || le.media_type || matchedLocalSeries?.media_type || 'anime',
                     poster_url: matchedLocalSeries?.poster_url || '',
                     synopsis: matchedLocalSeries?.synopsis || '',
+                    source_url: localDetail.source_url || le.source_url || '',
                     known_pct: Number(le.known_pct || 0) || 0,
                     cues: compactCues,
                     grammar_points: grammarPoints,

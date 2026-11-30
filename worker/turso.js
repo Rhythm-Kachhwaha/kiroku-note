@@ -300,6 +300,14 @@ export async function initTursoSchema(c) {
       PRIMARY KEY (user_id, session_id)
     )`,
 
+    `CREATE TABLE IF NOT EXISTS user_secrets (
+      user_id TEXT NOT NULL,
+      secret_key TEXT NOT NULL,
+      secret_value TEXT NOT NULL DEFAULT '',
+      updated_at INTEGER DEFAULT 0,
+      PRIMARY KEY (user_id, secret_key)
+    )`,
+
     `CREATE TABLE IF NOT EXISTS user_manga_progress (
       user_id TEXT NOT NULL,
       manga_id TEXT NOT NULL,

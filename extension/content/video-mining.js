@@ -1707,15 +1707,24 @@
         const surfaceText = token.surface || token.text || "";
         const hasKanji = /[\u4E00-\u9FAF\u3400-\u4DBF]/.test(surfaceText);
         const showFuri = this.furiganaMode !== "hidden" && this.furiganaMode !== "none";
+        const tokenLvl = String(token.jlpt_level || "").toUpperCase();
+        const isKnownOrBasic = Boolean(
+          token.known === true ||
+          rawStatus === "known" ||
+          rawStatus === "mined" ||
+          tokenLvl === "N5" ||
+          tokenLvl === "N4"
+        );
+        const hoverOnly = this.furiganaMode === "hover" || (this.furiganaMode === "advanced_only" && isKnownOrBasic);
         if (showFuri && hasKanji && token.reading && token.reading !== surfaceText) {
           const ruby = document.createElement("ruby");
           ruby.textContent = surfaceText;
           const rt = document.createElement("rt");
           rt.textContent = token.reading;
           rt.style.fontSize = "0.52em";
-          rt.style.opacity = this.furiganaMode === "hover" ? "0" : "0.9";
+          rt.style.opacity = hoverOnly ? "0" : "0.9";
           rt.style.transition = "opacity 120ms ease";
-          if (this.furiganaMode === "hover") {
+          if (hoverOnly) {
             ruby.addEventListener("mouseenter", () => { rt.style.opacity = "0.95"; });
             ruby.addEventListener("mouseleave", () => { rt.style.opacity = "0"; });
           }

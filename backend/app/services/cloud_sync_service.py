@@ -369,8 +369,8 @@ class CloudSyncService:
                 hint=str(payload.get("hint") or "")[:500],
                 example_sentence=str(payload.get("example_sentence") or payload.get("sentence") or "")[:1000],
                 example_translation=str(payload.get("example_translation") or payload.get("sentence_meaning") or "")[:1000],
-                image=payload.get("image") or "",
-                audio=payload.get("audio") or "",
+                image=payload.get("image") or payload.get("image_data") or "",
+                audio=payload.get("audio") or payload.get("audio_data") or "",
                 tags=str(payload.get("tags") or "")[:500],
                 notes=str(payload.get("notes") or "")[:2000],
                 deck_name=str(deck_name)[:100],
@@ -815,15 +815,19 @@ class CloudSyncService:
                 cloud_updated = int((cloud_prefs or {}).get("updated_at") or 0)
                 cloud_level = normalize_jlpt_level((cloud_prefs or {}).get("learner_level")) if cloud_prefs else None
 
-                if cloud_prefs and cloud_level and (not local_level or cloud_updated > local_updated):
-                    stored["learner_jlpt_level"] = cloud_level
-                    stored["jlpt_level"] = cloud_level
-                    stored["learner_updated_at"] = cloud_updated
-                    if cloud_prefs.get("anki_deck"):
-                        local_prefs["anki_deck"] = cloud_prefs["anki_deck"]
+                cloud_deck = str((cloud_prefs or {}).get("anki_deck") or "").strip()
+
+                if cloud_prefs and ((cloud_level and (not local_level or cloud_updated > local_updated)) or (cloud_deck and (not local_deck or cloud_updated > local_updated))):
+                    if cloud_level and (not local_level or cloud_updated > local_updated):
+                        stored["learner_jlpt_level"] = cloud_level
+                        stored["jlpt_level"] = cloud_level
+                        synced_level = cloud_level
+                    if cloud_deck and (not local_deck or cloud_updated > local_updated):
+                        stored["anki_deck"] = cloud_deck
+                        local_prefs["anki_deck"] = cloud_deck
+                    stored["learner_updated_at"] = max(local_updated, cloud_updated)
                     stored["learner_preferences"] = {**local_prefs, **{k: v for k, v in cloud_prefs.items() if k != "updated_at"}}
                     save_stored_llm_config(stored)
-                    synced_level = cloud_level
                 elif local_level or local_deck:
                     await client.put(
                         f"{worker_url}/api/learner/settings",
