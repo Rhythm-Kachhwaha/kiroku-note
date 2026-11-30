@@ -832,9 +832,9 @@ export class StatsView {
       const q = this.searchQuery;
       cards = cards.filter((c) => {
         return (c.expression && c.expression.toLowerCase().includes(q)) ||
-               (c.reading && c.reading.toLowerCase().includes(q)) ||
-               (c.meaning && c.meaning.toLowerCase().includes(q)) ||
-               (c.deck_name && c.deck_name.toLowerCase().includes(q));
+          (c.reading && c.reading.toLowerCase().includes(q)) ||
+          (c.meaning && c.meaning.toLowerCase().includes(q)) ||
+          (c.deck_name && c.deck_name.toLowerCase().includes(q));
       });
     }
 

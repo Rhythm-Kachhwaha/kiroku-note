@@ -165,7 +165,6 @@ let cachedAnkiDeck = (typeof localStorage !== 'undefined' &&
    localStorage.getItem('vocab.selectedDeck'))) || null;
 
 export async function getUniversalAnkiDeck() {
-  if (isCloudWebMode()) return 'Default';
   if (cachedAnkiDeck && cachedAnkiDeck.trim()) return cachedAnkiDeck.trim();
 
   if (typeof localStorage !== 'undefined') {
@@ -204,7 +203,9 @@ export async function getUniversalAnkiDeck() {
     }
   }
 
-  return await refreshUniversalAnkiDeck();
+  const refreshed = await refreshUniversalAnkiDeck();
+  if (refreshed && refreshed.trim()) return refreshed.trim();
+  return isCloudWebMode() ? 'Default' : refreshed;
 }
 
 export async function refreshUniversalAnkiDeck() {
@@ -316,6 +317,7 @@ export async function refreshAnkiDecks() {
             localStorage.setItem('kiroku:cached-anki-decks', JSON.stringify(liveDecks));
           } catch (_) {}
         }
+        apiClient.updateLearnerSettings({ preferences: { anki_decks: liveDecks } }).catch(() => {});
 
         const currentDeck = await getUniversalAnkiDeck();
         if (liveDecks.length > 0 && (!currentDeck || !liveDecks.includes(currentDeck))) {

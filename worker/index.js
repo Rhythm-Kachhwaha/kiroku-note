@@ -2727,6 +2727,43 @@ async function _handleGetLearnerSettings(c, next) {
 app.get('/api/learner/settings', _handleGetLearnerSettings);
 app.get('/api/learner', _handleGetLearnerSettings);
 
+app.get('/api/anki/decks', async (c, next) => {
+  if (!c.env?.TURSO_DATABASE_URL) return next();
+  const auth = await authenticateRequest(c);
+  if (!auth.authenticated || !auth.user?.sub) {
+    return c.json({ ok: true, connected: false, decks: ['Default'] });
+  }
+  const userId = auth.user.sub;
+  await initTursoSchema(c);
+  const [prefRes, cardDecksRes] = await Promise.all([
+    queryTurso(c, `SELECT anki_deck, prefs_json FROM user_preferences WHERE user_id = ? LIMIT 1`, [userId]),
+    queryTurso(c, `SELECT DISTINCT deck_name FROM cards WHERE user_id = ? AND deck_name IS NOT NULL AND deck_name != '' LIMIT 100`, [userId]),
+  ]);
+  const deckSet = new Set();
+  const prefRow = prefRes?.rows?.[0];
+  if (prefRow) {
+    const primaryDeck = String(_cellVal(prefRow[0], '') || '').trim();
+    if (primaryDeck) deckSet.add(primaryDeck);
+    try {
+      const prefs = JSON.parse(String(_cellVal(prefRow[1], '{}') || '{}'));
+      if (Array.isArray(prefs?.anki_decks)) {
+        prefs.anki_decks.forEach((d) => {
+          const name = String(d || '').trim();
+          if (name) deckSet.add(name);
+        });
+      }
+      const prefDeck = String(prefs?.anki_deck || '').trim();
+      if (prefDeck) deckSet.add(prefDeck);
+    } catch (_) {}
+  }
+  (cardDecksRes?.rows || []).forEach((r) => {
+    const name = String(_cellVal(r[0], '') || '').trim();
+    if (name) deckSet.add(name);
+  });
+  if (deckSet.size === 0) deckSet.add('Default');
+  return c.json({ ok: true, connected: false, decks: Array.from(deckSet) });
+});
+
 async function _handleUpdateLearnerSettings(c, next) {
   if (!c.env?.TURSO_DATABASE_URL) return next();
   const auth = await authenticateRequest(c);
