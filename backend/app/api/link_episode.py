@@ -567,9 +567,9 @@ def delete_episode(
                         "DELETE FROM user_anime_progress WHERE user_id = ? AND (cue_hash = ? OR (cue_hash = '' AND series_id = ? AND episode_number = ?))",
                         [user_id, episode_hash, synth_match.group(1), int(synth_match.group(2))]
                     )
-                elif cue_meta.rows:
-                    c_series = str(cue_meta.rows[0][0] or "")
-                    c_ep = int(cue_meta.rows[0][1] or 0)
+                elif isinstance(cue_meta, list) and len(cue_meta) > 0:
+                    c_series = str(cue_meta[0].get("series") or "")
+                    c_ep = int(cue_meta[0].get("episode_number") or 0)
                     turso.execute(
                         "DELETE FROM user_anime_progress WHERE user_id = ? AND (cue_hash = ? OR (cue_hash = '' AND series_id = ? AND episode_number = ?))",
                         [user_id, episode_hash, c_series, c_ep]
@@ -692,9 +692,11 @@ def get_series_cards(
                         card = json.loads(payload_str)
                         c_url = (card.get("source_url") or "").lower()
                         c_src = (card.get("source_text") or "").lower()
-                        c_tags = (card.get("deck_name") or "").lower()
+                        c_series = (card.get("series") or card.get("series_title") or card.get("source_title") or "").lower()
+                        c_tags = (card.get("tags") or card.get("deck_name") or "").lower()
+                        c_notes = (card.get("notes") or "").lower()
                         clean_u = re.sub(r'[\s\-_!?:;.,\'"()[\]{}]+', '', c_url)
-                        if s_norm in c_url or s_norm in c_src or s_norm in c_tags or (s_slug and s_slug in clean_u):
+                        if s_norm in c_url or s_norm in c_src or s_norm in c_series or s_norm in c_tags or s_norm in c_notes or (s_slug and s_slug in clean_u):
                             matched.append({
                                 "id": card.get("id"),
                                 "expression": card.get("expression", ""),

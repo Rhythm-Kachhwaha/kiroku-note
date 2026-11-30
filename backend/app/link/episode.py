@@ -330,7 +330,7 @@ def delete_series_records(series_name: str, conn: Optional[sqlite3.Connection] =
     try:
         init_link_episode_db(conn)
         cur = conn.cursor()
-        cur.execute("SELECT hash FROM link_episode WHERE series = ? OR series LIKE ?", (series_name, f"{series_name}%"))
+        cur.execute("SELECT hash FROM link_episode WHERE LOWER(TRIM(series)) = LOWER(TRIM(?))", (series_name,))
         hashes = [r[0] for r in cur.fetchall()]
         deleted = 0
         for h in hashes:

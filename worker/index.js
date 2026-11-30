@@ -1163,11 +1163,18 @@ app.get('/api/link/series', async (c, next) => {
     const rawName = seriesTitle || seriesId || 'Anime';
     const _getSeasonToken = (name) => {
       const s = String(name || '');
-      const m = s.match(/(?:season\s*(\d+)|\bs(\d+)\b|(\d+)(?:st|nd|rd|th)\s*season|\bpart\s*(\d+)|第(\d+)期)/i);
-      if (m) return String(m[1] || m[2] || m[3] || m[4] || m[5] || '');
-      if (/\bII\b/.test(s)) return '2';
-      if (/\bIII\b/.test(s)) return '3';
-      if (/\bIV\b/.test(s)) return '4';
+      const m = s.match(/(?:season\s*(\d+)|\bs(\d+)\b|(\d+)(?:st|nd|rd|th)\s*season|\bpart\s*(\d+)|\bcour\s*(\d+)|第?\s*(\d+)\s*期|\b(ova|movie|special)\b)/i);
+      if (m) {
+        if (m[7]) return m[7].toLowerCase();
+        const n = Number(m[1] || m[2] || m[3] || m[4] || m[5] || m[6] || 0);
+        if (n === 1) return '';
+        if (n > 1) return `s${n}`;
+      }
+      const bangMatch = s.match(/(!{2,})\s*$/);
+      if (bangMatch) return `s${bangMatch[1].length}`;
+      if (/\bII\b/.test(s)) return 's2';
+      if (/\bIII\b/.test(s)) return 's3';
+      if (/\bIV\b/.test(s)) return 's4';
       return '';
     };
     const rowSeason = _getSeasonToken(rawName) || _getSeasonToken(seriesId) || _getSeasonToken(titleEnglish);
@@ -1251,10 +1258,27 @@ app.get('/api/link/series', async (c, next) => {
     }
   }
 
+  const _cueSeasonToken = (name) => {
+    const s = String(name || '');
+    const m = s.match(/(?:season\s*(\d+)|\bs(\d+)\b|(\d+)(?:st|nd|rd|th)\s*season|\bpart\s*(\d+)|\bcour\s*(\d+)|第?\s*(\d+)\s*期|\b(ova|movie|special)\b)/i);
+    if (m) {
+      if (m[7]) return m[7].toLowerCase();
+      const n = Number(m[1] || m[2] || m[3] || m[4] || m[5] || m[6] || 0);
+      if (n === 1) return '';
+      if (n > 1) return `s${n}`;
+    }
+    const bangMatch = s.match(/(!{2,})\s*$/);
+    if (bangMatch) return `s${bangMatch[1].length}`;
+    if (/\bII\b/.test(s)) return 's2';
+    if (/\bIII\b/.test(s)) return 's3';
+    if (/\bIV\b/.test(s)) return 's4';
+    return '';
+  };
   const slugToKey = new Map();
   for (const [k, g] of seriesMap.entries()) {
     const s = _normSeriesSlug(g?.series || k);
-    if (s) slugToKey.set(s, k);
+    const tok = _cueSeasonToken(g?.series || k);
+    if (s) slugToKey.set(`${s}::${tok}`, k);
   }
   try {
     const cuesRes = await queryTurso(c, `
@@ -1282,10 +1306,12 @@ app.get('/api/link/series', async (c, next) => {
         if (Array.isArray(parsedMined)) cMined = parsedMined.length;
       } catch (_) {}
       const cSlug = _normSeriesSlug(sName);
-      let targetKey = seriesMap.has(sName) ? sName : (cSlug ? slugToKey.get(cSlug) : null);
+      const cTok = _cueSeasonToken(sName);
+      const slugKey = cSlug ? `${cSlug}::${cTok}` : '';
+      let targetKey = seriesMap.has(sName) ? sName : (slugKey ? slugToKey.get(slugKey) : null);
       if (!targetKey) {
         targetKey = sName;
-        if (cSlug) slugToKey.set(cSlug, targetKey);
+        if (slugKey) slugToKey.set(slugKey, targetKey);
         seriesMap.set(targetKey, {
           series: sName,
           title_english: sName,
@@ -1332,6 +1358,12 @@ app.get('/api/link/series', async (c, next) => {
         if (ep.has_cues && !prev.has_cues) {
           prev.has_cues = true;
           if (ep.hash) prev.hash = ep.hash;
+        }
+        if (!prev.source_url && ep.source_url) prev.source_url = ep.source_url;
+        if (Number(ep.last_watched_at || 0) > Number(prev.last_watched_at || 0)) {
+          prev.last_watched_at = ep.last_watched_at;
+          if (ep.ts) prev.ts = ep.ts;
+          if (ep.source_url) prev.source_url = ep.source_url;
         }
         if (!prev.title || /^Episode \d+$/i.test(prev.title)) {
           if (ep.title) prev.title = ep.title;
@@ -1466,8 +1498,9 @@ app.delete('/api/link/series/:series_name', async (c, next) => {
   const userId = auth.user.sub;
   const seriesName = decodeURIComponent(c.req.param('series_name') || '');
   await initTursoSchema(c);
-  await queryTurso(c, `DELETE FROM user_anime_progress WHERE user_id = ? AND (series_id = ? OR series_title = ?)`, [userId, seriesName, seriesName]);
+  await queryTurso(c, `DELETE FROM user_anime_progress WHERE user_id = ? AND (series_id = ? OR series_title = ? OR title_english = ? OR title_native = ?)`, [userId, seriesName, seriesName, seriesName, seriesName]);
   await queryTurso(c, `DELETE FROM user_episode_cues WHERE user_id = ? AND series = ?`, [userId, seriesName]);
+  await queryTurso(c, `DELETE FROM user_sessions WHERE user_id = ? AND series = ?`, [userId, seriesName]);
   return c.json({ deleted: true, series: seriesName });
 });
 
@@ -1886,7 +1919,8 @@ app.get('/api/link/episodes/:cue_hash/inspect', async (c, next) => {
       }
 
       const isGap = !knownSet.has(lemma) && !knownSet.has(surface) && status !== 'known' && status !== 'mined' && (
-        status === 'gap' || status === 'should_know' || status === 'should-know' || status === 'unknown' || status === 'unstyled' || !status
+        status === 'gap' || status === 'should_know' || status === 'should-know' || status === 'unknown' ||
+        ((status === 'unstyled' || !status) && (tokLevel === 'Unranked' || tokPri < learnerPri))
       );
       if (isGap) {
         if (!gapWordsMap.has(lemma)) {
