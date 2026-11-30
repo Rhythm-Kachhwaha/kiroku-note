@@ -5,6 +5,7 @@ export type ToolType =
   | 'highlighter'
   | 'eraser'
   | 'text'
+  | 'sticky'
   | 'line'
   | 'rect'
   | 'circle'
@@ -37,6 +38,19 @@ export interface TextBoxItem {
   fontSize: number;
 }
 
+export type StickyNoteColor = 'amber' | 'vermilion' | 'aqua' | 'jade' | 'ink';
+
+export interface StickyNoteItem {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  text: string;
+  color: StickyNoteColor;
+  collapsed?: boolean;
+}
+
 export interface NotePage {
   key?: string;
   notebookId: string;
@@ -44,6 +58,7 @@ export interface NotePage {
   template: PaperTemplate;
   strokes: InkStroke[];
   textBoxes: TextBoxItem[];
+  stickyNotes?: StickyNoteItem[];
   updatedAt: number;
 }
 

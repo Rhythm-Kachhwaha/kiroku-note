@@ -1,5 +1,6 @@
 import {
   deleteNotebookLocal,
+  deleteNotebookPageLocal,
   enqueueNotesOutbox,
   getNotebookPage,
   getNotebookPdf,
@@ -25,11 +26,11 @@ export async function flushNotesOutbox(apiClient: any) {
   for (const item of items) {
     try {
       if (item.type === 'notebook_upsert') {
-        await apiClient.post('/api/user/notes/notebooks', item.payload);
+        await apiClient.request('/api/user/notes/notebooks', { method: 'POST', body: item.payload });
       } else if (item.type === 'notebook_delete') {
-        await apiClient.delete(`/api/user/notes/notebooks/${encodeURIComponent(item.notebookId)}`);
+        await apiClient.request(`/api/user/notes/notebooks/${encodeURIComponent(item.notebookId)}`, { method: 'DELETE' });
       } else if (item.type === 'page_upsert') {
-        await apiClient.post(`/api/user/notes/${encodeURIComponent(item.notebookId)}/pages`, item.payload);
+        await apiClient.request(`/api/user/notes/${encodeURIComponent(item.notebookId)}/pages`, { method: 'POST', body: item.payload });
       }
       await removeNotesOutbox(item.id);
     } catch (_) {
@@ -44,7 +45,7 @@ export async function syncNotebooksWithCloud(apiClient: any): Promise<Notebook[]
   if (!apiClient) return local;
 
   try {
-    const res = await apiClient.get('/api/user/notes/notebooks');
+    const res = await apiClient.request('/api/user/notes/notebooks');
     const cloudList: Notebook[] = Array.isArray(res?.notebooks) ? res.notebooks : [];
     const byId = new Map<string, Notebook>();
 
@@ -66,7 +67,9 @@ export async function persistNotebook(apiClient: any, notebook: Notebook, pdfBuf
   const saved = (await saveNotebook(notebook)) as Notebook;
   if (pdfBuffer) {
     await storeNotebookPdf(notebook.id, pdfBuffer);
-    uploadMangaChunks(notePdfCloudId(notebook.id), pdfBuffer).catch(() => {});
+    setTimeout(() => {
+      uploadMangaChunks(notePdfCloudId(notebook.id), pdfBuffer).catch(() => {});
+    }, 1500);
   }
   await enqueueNotesOutbox({
     id: `nb_${notebook.id}`,
@@ -86,6 +89,10 @@ export async function removeNotebook(apiClient: any, notebookId: string) {
     notebookId
   });
   flushNotesOutbox(apiClient).catch(() => {});
+}
+
+export async function removeNotebookPageLocal(notebookId: string, pageNum: number) {
+  return deleteNotebookPageLocal(notebookId, pageNum);
 }
 
 export async function persistPage(apiClient: any, page: NotePage) {
@@ -111,7 +118,7 @@ export async function loadNotebookPagesWithCloud(apiClient: any, notebookId: str
   if (!apiClient) return localPages;
 
   try {
-    const res = await apiClient.get(`/api/user/notes/${encodeURIComponent(notebookId)}/pages`);
+    const res = await apiClient.request(`/api/user/notes/${encodeURIComponent(notebookId)}/pages`);
     const cloudPages: NotePage[] = Array.isArray(res?.pages) ? res.pages : [];
     const byPage = new Map<number, NotePage>();
     for (const p of localPages) byPage.set(p.pageNum, p);

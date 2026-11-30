@@ -1,5 +1,5 @@
 import { getStroke } from 'perfect-freehand';
-import type { InkPoint, InkStroke, PaperTemplate, TextBoxItem } from './types';
+import type { InkPoint, InkStroke, PaperTemplate, StickyNoteColor, StickyNoteItem, TextBoxItem } from './types';
 
 export const PAGE_WIDTH = 1200;
 export const PAGE_HEIGHT = 1697; // A4 aspect ratio (~1 : 1.414)
@@ -13,14 +13,19 @@ const CSS_VAR_FALLBACKS: Record<string, string> = {
   'var(--ink-black)': '#141414'
 };
 
-export function resolveInkColor(color: string): string {
-  if (!color) return '#f4efe6';
+export function resolveInkColor(color: string, lightExport = false): string {
+  if (!color) return lightExport ? '#141414' : '#f4efe6';
+  let resolved = color;
   if (color.startsWith('var(') && typeof document !== 'undefined') {
     const varName = color.slice(4, -1).trim();
-    const resolved = getComputedStyle(document.documentElement).getPropertyValue(varName).trim();
-    if (resolved) return resolved;
+    const val = getComputedStyle(document.documentElement).getPropertyValue(varName).trim();
+    if (val) resolved = val;
   }
-  return CSS_VAR_FALLBACKS[color] || color;
+  resolved = CSS_VAR_FALLBACKS[resolved] || resolved;
+  if (lightExport && resolved.toLowerCase() === '#f4efe6') {
+    return '#141414';
+  }
+  return resolved;
 }
 
 function drawPolygonPath(ctx: CanvasRenderingContext2D, points: number[][]) {
@@ -102,7 +107,8 @@ export function renderPaperTemplate(
 export function renderStroke(
   ctx: CanvasRenderingContext2D,
   stroke: InkStroke,
-  isSelected = false
+  isSelected = false,
+  lightExport = false
 ) {
   if (!stroke.points || stroke.points.length === 0) return;
   ctx.save();
@@ -120,7 +126,7 @@ export function renderStroke(
     return;
   }
 
-  const color = resolveInkColor(stroke.color);
+  const color = resolveInkColor(stroke.color, lightExport);
   ctx.fillStyle = color;
   ctx.strokeStyle = color;
 
@@ -208,21 +214,23 @@ export function renderStroke(
 export function renderStrokesToCanvas(
   ctx: CanvasRenderingContext2D,
   strokes: InkStroke[],
-  selectedIds: Set<string> = new Set()
+  selectedIds: Set<string> = new Set(),
+  lightExport = false
 ) {
   for (const s of strokes) {
-    renderStroke(ctx, s, selectedIds.has(s.id));
+    renderStroke(ctx, s, selectedIds.has(s.id), lightExport);
   }
 }
 
 export function renderTextBoxesToCanvas(
   ctx: CanvasRenderingContext2D,
-  textBoxes: TextBoxItem[]
+  textBoxes: TextBoxItem[],
+  lightExport = false
 ) {
   for (const tb of textBoxes) {
     if (!tb.text) continue;
     ctx.save();
-    ctx.fillStyle = resolveInkColor(tb.color || '#141414');
+    ctx.fillStyle = resolveInkColor(tb.color || '#141414', lightExport);
     ctx.font = `${tb.fontSize || 24}px "Noto Serif", "Hiragino Sans", sans-serif`;
     ctx.textBaseline = 'top';
     const lines = tb.text.split('\n');
@@ -230,6 +238,44 @@ export function renderTextBoxesToCanvas(
     lines.forEach((line, idx) => {
       ctx.fillText(line, tb.x, tb.y + idx * lineHeight, tb.width || 400);
     });
+    ctx.restore();
+  }
+}
+
+const STICKY_EXPORT_COLORS: Record<StickyNoteColor, { bg: string; border: string; text: string }> = {
+  amber: { bg: '#fff3cd', border: '#e67e22', text: '#141414' },
+  vermilion: { bg: '#fde2dc', border: '#d64527', text: '#141414' },
+  aqua: { bg: '#d9effc', border: '#3498db', text: '#141414' },
+  jade: { bg: '#d7f4e3', border: '#27ae60', text: '#141414' },
+  ink: { bg: '#f4efe6', border: '#2e2c29', text: '#141414' }
+};
+
+export function renderStickyNotesToCanvas(
+  ctx: CanvasRenderingContext2D,
+  stickyNotes: StickyNoteItem[]
+) {
+  for (const sn of stickyNotes) {
+    if (sn.collapsed && !sn.text) continue;
+    const palette = STICKY_EXPORT_COLORS[sn.color] || STICKY_EXPORT_COLORS.amber;
+    const w = sn.width || 240;
+    const h = sn.collapsed ? 36 : (sn.height || 170);
+    ctx.save();
+    ctx.fillStyle = palette.bg;
+    ctx.strokeStyle = palette.border;
+    ctx.lineWidth = 2;
+    ctx.fillRect(sn.x, sn.y, w, h);
+    ctx.strokeRect(sn.x, sn.y, w, h);
+    ctx.fillStyle = palette.border;
+    ctx.fillRect(sn.x, sn.y, w, 12);
+    if (!sn.collapsed && sn.text) {
+      ctx.fillStyle = palette.text;
+      ctx.font = '20px "Noto Serif", "Hiragino Sans", sans-serif';
+      ctx.textBaseline = 'top';
+      const lines = sn.text.split('\n');
+      lines.forEach((line, idx) => {
+        ctx.fillText(line, sn.x + 12, sn.y + 20 + idx * 26, w - 24);
+      });
+    }
     ctx.restore();
   }
 }

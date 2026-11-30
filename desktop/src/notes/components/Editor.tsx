@@ -1,16 +1,25 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import {
-  PAGE_HEIGHT,
-  PAGE_WIDTH,
-  pointInPolygon,
-  renderPaperTemplate,
-  renderStroke,
-  renderStrokesToCanvas
-} from '../ink';
 import { exportNotebookToPdfBytes, triggerPdfDownload } from '../pdf_export';
-import { persistNotebook, persistPage } from '../sync';
-import type { InkPoint, InkStroke, NotePage, Notebook, PaperTemplate, TextBoxItem, ToolType } from '../types';
+import { PAGE_HEIGHT, PAGE_WIDTH } from '../ink';
+import { persistNotebook, persistPage, removeNotebookPageLocal } from '../sync';
+import type { InkStroke, NotePage, Notebook, PaperTemplate, ToolType } from '../types';
+import {
+  AnimatedToolIcon,
+  BackChevronIcon,
+  DownloadExportIcon,
+  OcrScanIcon,
+  PlusRotateIcon,
+  ReadOnlyEyeIcon,
+  RedoIcon,
+  ScratchpadIcon,
+  TrashLidIcon,
+  UndoIcon,
+  ViewLayoutIcon,
+  VocabSearchIcon
+} from './AnimatedIcons';
 import { LookupDrawer } from './LookupDrawer';
+import { PageCanvas } from './PageCanvas';
+import { ScratchpadDrawer } from './ScratchpadDrawer';
 
 interface EditorProps {
   notebook: Notebook;
@@ -21,29 +30,49 @@ interface EditorProps {
   onBack: () => void;
 }
 
-const COLORS = [
-  { id: 'var(--vermilion)', label: 'Vermilion' },
-  { id: 'var(--industrial-aqua)', label: 'Aqua' },
-  { id: 'var(--heat-marker)', label: 'Amber' },
-  { id: 'var(--jade)', label: 'Jade' },
-  { id: 'var(--warm-paper)', label: 'Paper' },
-  { id: 'var(--ink-black)', label: 'Ink' }
+const COLOR_SLOTS_KEY = 'kiroku.notes.color_slots';
+
+const DEFAULT_COLOR_SLOTS: string[] = [
+  '#d64527',
+  '#3498db',
+  '#e67e22',
+  '#27ae60',
+  '#f4efe6',
+  '#141414'
 ];
 
-const WIDTHS = [2, 4, 8, 14];
+function loadColorSlots(): string[] {
+  try {
+    const raw = localStorage.getItem(COLOR_SLOTS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length === 6 && parsed.every((c) => typeof c === 'string')) {
+        return parsed;
+      }
+    }
+  } catch (_) {}
+  return [...DEFAULT_COLOR_SLOTS];
+}
 
-const TOOLS: Array<{ id: ToolType; label: string }> = [
-  { id: 'pen', label: 'Pen' },
-  { id: 'highlighter', label: 'Highlight' },
-  { id: 'eraser', label: 'Eraser' },
-  { id: 'text', label: 'Text' },
+const WIDTHS = [
+  { size: 2, dot: 4, label: 'Fine' },
+  { size: 4, dot: 7, label: 'Medium' },
+  { size: 8, dot: 10, label: 'Bold' },
+  { size: 14, dot: 14, label: 'Heavy' }
+];
+
+const SHAPE_TOOLS: Array<{ id: 'line' | 'rect' | 'circle' | 'arrow'; label: string }> = [
   { id: 'line', label: 'Line' },
-  { id: 'rect', label: 'Rect' },
+  { id: 'rect', label: 'Rectangle' },
   { id: 'circle', label: 'Circle' },
-  { id: 'arrow', label: 'Arrow' },
-  { id: 'lasso', label: 'Lasso' },
-  { id: 'ocr', label: 'Box OCR' },
-  { id: 'pan', label: 'Pan' }
+  { id: 'arrow', label: 'Arrow' }
+];
+
+const TEMPLATE_CHOICES: Array<{ id: PaperTemplate; label: string }> = [
+  { id: 'lined', label: 'Lined' },
+  { id: 'grid', label: 'Grid' },
+  { id: 'dotted', label: 'Dotted' },
+  { id: 'blank', label: 'Blank' }
 ];
 
 export function Editor({
@@ -60,40 +89,53 @@ export function Editor({
     return m;
   });
   const [currentPageNum, setCurrentPageNum] = useState(1);
+  const [pageInput, setPageInput] = useState('1');
   const [tool, setTool] = useState<ToolType>('pen');
-  const [color, setColor] = useState<string>(notebook.hasPdf ? 'var(--vermilion)' : 'var(--warm-paper)');
+  const [lastShape, setLastShape] = useState<'line' | 'rect' | 'circle' | 'arrow'>('rect');
+  const [shapesOpen, setShapesOpen] = useState(false);
+  const [colorOpen, setColorOpen] = useState(false);
+  const [templateMenuOpen, setTemplateMenuOpen] = useState(false);
+  const [viewMenuOpen, setViewMenuOpen] = useState(false);
+  const [viewMode, setViewMode] = useState<'single' | 'double'>('single');
+  const [scrollDir, setScrollDir] = useState<'vertical' | 'horizontal'>('vertical');
+  const [readOnly, setReadOnly] = useState(false);
+  const [scratchOpen, setScratchOpen] = useState(false);
+  const [colorSlots, setColorSlots] = useState<string[]>(() => loadColorSlots());
+  const [color, setColor] = useState<string>(() => {
+    const slots = loadColorSlots();
+    return notebook.hasPdf ? slots[0] : slots[4];
+  });
   const [lineWidth, setLineWidth] = useState<number>(4);
   const [zoom, setZoom] = useState<number>(1);
   const [redoMap, setRedoMap] = useState<Map<number, InkStroke[]>>(new Map());
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerMode, setDrawerMode] = useState<'vocab' | 'ocr'>('vocab');
   const [ocrLoading, setOcrLoading] = useState(false);
   const [ocrText, setOcrText] = useState('');
   const [ocrTokens, setOcrTokens] = useState<any[]>([]);
   const [exporting, setExporting] = useState(false);
-  const [canvasDims, setCanvasDims] = useState<{ width: number; height: number }>({
-    width: PAGE_WIDTH,
-    height: PAGE_HEIGHT
-  });
+  const [pdfDoc, setPdfDoc] = useState<any>(null);
 
-  const bgCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const inkCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const pdfDocRef = useRef<any>(null);
+  const stageScrollRef = useRef<HTMLDivElement | null>(null);
+  const sheetRefs = useRef<Map<number, HTMLDivElement>>(new Map());
+  const observerRef = useRef<IntersectionObserver | null>(null);
   const pageDimsRef = useRef<Map<number, { width: number; height: number }>>(new Map());
-  const activeStrokeRef = useRef<InkStroke | null>(null);
-  const lassoPointsRef = useRef<InkPoint[]>([]);
-  const lassoMoveStartRef = useRef<InkPoint | null>(null);
-  const ocrRectRef = useRef<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
-  const isPointerDownRef = useRef(false);
 
-  const currentPage: NotePage = pagesMap.get(currentPageNum) || {
-    notebookId: notebook.id,
-    pageNum: currentPageNum,
-    template: notebook.template,
-    strokes: [],
-    textBoxes: [],
-    updatedAt: Date.now()
-  };
+  const totalPages = Math.max(1, notebook.pageCount || 1);
+  const pageNumbers = Array.from({ length: totalPages }, (_, idx) => idx + 1);
+
+  const getPageObj = (pageNum: number): NotePage =>
+    pagesMap.get(pageNum) || {
+      notebookId: notebook.id,
+      pageNum,
+      template: notebook.template,
+      strokes: [],
+      textBoxes: [],
+      updatedAt: Date.now()
+    };
+
+  const activePage = getPageObj(currentPageNum);
 
   useEffect(() => {
     const m = new Map<number, NotePage>();
@@ -103,9 +145,10 @@ export function Editor({
 
   useEffect(() => {
     let cancelled = false;
+    let loadedDoc: any = null;
     (async () => {
       if (!notebook.hasPdf || !pdfBuffer) {
-        pdfDocRef.current = null;
+        setPdfDoc(null);
         return;
       }
       const pdfjs = (window as any).pdfjsLib;
@@ -116,294 +159,127 @@ export function Editor({
           await doc.destroy();
           return;
         }
-        pdfDocRef.current = doc;
-        renderBackground(currentPageNum, currentPage.template);
+        loadedDoc = doc;
+        setPdfDoc(doc);
       } catch (_) {}
     })();
     return () => {
       cancelled = true;
-      if (pdfDocRef.current) {
-        pdfDocRef.current.destroy?.().catch(() => {});
-        pdfDocRef.current = null;
+      if (loadedDoc) {
+        loadedDoc.destroy?.().catch(() => {});
       }
+      setPdfDoc(null);
     };
   }, [notebook.id, pdfBuffer]);
 
-  const renderBackground = async (pageNum: number, template: PaperTemplate) => {
-    const bg = bgCanvasRef.current;
-    if (!bg) return;
-
-    if (notebook.hasPdf && pdfDocRef.current) {
-      try {
-        const page = await pdfDocRef.current.getPage(pageNum);
-        const vp = page.getViewport({ scale: 2.0 });
-        bg.width = Math.round(vp.width);
-        bg.height = Math.round(vp.height);
-        pageDimsRef.current.set(pageNum, { width: bg.width, height: bg.height });
-        setCanvasDims({ width: bg.width, height: bg.height });
-        const ctx = bg.getContext('2d');
-        if (ctx) {
-          ctx.clearRect(0, 0, bg.width, bg.height);
-          await page.render({ canvasContext: ctx, viewport: vp }).promise;
+  useEffect(() => {
+    const root = stageScrollRef.current;
+    if (!root || typeof IntersectionObserver === 'undefined') return;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        let bestPage = -1;
+        let bestRatio = 0;
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const num = Number((entry.target as HTMLElement).dataset.pageNum || 0);
+          if (num > 0 && entry.intersectionRatio >= bestRatio) {
+            bestRatio = entry.intersectionRatio;
+            bestPage = num;
+          }
         }
-        return;
-      } catch (_) {}
-    }
+        if (bestPage > 0) setCurrentPageNum(bestPage);
+      },
+      { root, threshold: [0.15, 0.45, 0.75] }
+    );
+    observerRef.current = obs;
 
-    bg.width = PAGE_WIDTH;
-    bg.height = PAGE_HEIGHT;
-    pageDimsRef.current.set(pageNum, { width: PAGE_WIDTH, height: PAGE_HEIGHT });
-    setCanvasDims({ width: PAGE_WIDTH, height: PAGE_HEIGHT });
-    const ctx = bg.getContext('2d');
-    if (ctx) {
-      renderPaperTemplate(ctx, template, PAGE_WIDTH, PAGE_HEIGHT, false);
+    for (const el of sheetRefs.current.values()) {
+      obs.observe(el);
     }
-  };
+    return () => {
+      obs.disconnect();
+      observerRef.current = null;
+    };
+  }, []);
 
-  const redrawInk = (pageObj: NotePage = currentPage, active: InkStroke | null = activeStrokeRef.current) => {
-    const ink = inkCanvasRef.current;
-    if (!ink) return;
-    if (ink.width !== canvasDims.width || ink.height !== canvasDims.height) {
-      ink.width = canvasDims.width;
-      ink.height = canvasDims.height;
-    }
-    const ctx = ink.getContext('2d');
-    if (!ctx) return;
-    ctx.clearRect(0, 0, ink.width, ink.height);
-    renderStrokesToCanvas(ctx, pageObj.strokes || [], selectedIds);
-    if (active) renderStroke(ctx, active, false);
-
-    if (lassoPointsRef.current.length > 1) {
-      ctx.save();
-      ctx.strokeStyle = '#3498db';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([6, 4]);
-      ctx.beginPath();
-      ctx.moveTo(lassoPointsRef.current[0].x, lassoPointsRef.current[0].y);
-      for (let i = 1; i < lassoPointsRef.current.length; i++) {
-        ctx.lineTo(lassoPointsRef.current[i].x, lassoPointsRef.current[i].y);
-      }
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    if (ocrRectRef.current) {
-      const r = ocrRectRef.current;
-      ctx.save();
-      ctx.strokeStyle = '#d64527';
-      ctx.fillStyle = 'rgba(214, 69, 39, 0.14)';
-      ctx.lineWidth = 2;
-      const x = Math.min(r.x1, r.x2);
-      const y = Math.min(r.y1, r.y2);
-      const w = Math.abs(r.x2 - r.x1);
-      const h = Math.abs(r.y2 - r.y1);
-      ctx.fillRect(x, y, w, h);
-      ctx.strokeRect(x, y, w, h);
-      ctx.restore();
-    }
+  const scrollToPage = (pageNum: number) => {
+    const clamped = Math.max(1, Math.min(totalPages, pageNum));
+    setCurrentPageNum(clamped);
+    setPageInput(String(clamped));
+    requestAnimationFrame(() => {
+      const el = sheetRefs.current.get(clamped);
+      el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
   };
 
   useEffect(() => {
-    renderBackground(currentPageNum, currentPage.template);
-  }, [currentPageNum, currentPage.template, notebook.id]);
+    setPageInput(String(currentPageNum));
+  }, [currentPageNum]);
 
-  useEffect(() => {
-    redrawInk(currentPage);
-  }, [currentPageNum, pagesMap, selectedIds, canvasDims]);
+  const commitPageJump = () => {
+    const parsed = parseInt(pageInput, 10);
+    if (!Number.isFinite(parsed)) {
+      setPageInput(String(currentPageNum));
+      return;
+    }
+    scrollToPage(parsed);
+  };
+
+  const registerSheetRef = (pageNum: number, el: HTMLDivElement | null) => {
+    const prev = sheetRefs.current.get(pageNum);
+    if (prev && prev !== el && observerRef.current) {
+      observerRef.current.unobserve(prev);
+    }
+    if (el) {
+      sheetRefs.current.set(pageNum, el);
+      observerRef.current?.observe(el);
+    } else {
+      sheetRefs.current.delete(pageNum);
+    }
+  };
+
+  const handleDraftPage = (page: NotePage) => {
+    setPagesMap((prev) => new Map(prev).set(page.pageNum, page));
+  };
 
   const commitPageUpdate = async (nextPage: NotePage) => {
     const stamped = { ...nextPage, updatedAt: Date.now() };
-    setPagesMap(prev => {
+    setPagesMap((prev) => new Map(prev).set(stamped.pageNum, stamped));
+    setRedoMap((prev) => {
+      if (!prev.has(stamped.pageNum)) return prev;
       const copy = new Map(prev);
-      copy.set(stamped.pageNum, stamped);
+      copy.delete(stamped.pageNum);
       return copy;
     });
     await persistPage(apiClient, stamped);
   };
 
-  const getCanvasPoint = (e: PointerEvent): InkPoint => {
-    const canvas = inkCanvasRef.current!;
-    const rect = canvas.getBoundingClientRect();
-    const scaleX = canvas.width / (rect.width || 1);
-    const scaleY = canvas.height / (rect.height || 1);
-    return {
-      x: (e.clientX - rect.left) * scaleX,
-      y: (e.clientY - rect.top) * scaleY,
-      pressure: e.pressure && e.pressure > 0 ? e.pressure : 0.5
-    };
-  };
-
-  const handlePointerDown = (e: PointerEvent) => {
-    if (tool === 'pan') return;
-    const pt = getCanvasPoint(e);
-
-    if (tool === 'text') {
-      const tb: TextBoxItem = {
-        id: `tb_${Date.now()}`,
-        x: Math.round(pt.x),
-        y: Math.round(pt.y),
-        width: 340,
-        text: '',
-        color: notebook.hasPdf ? '#141414' : color,
-        fontSize: 26
-      };
-      commitPageUpdate({
-        ...currentPage,
-        textBoxes: [...(currentPage.textBoxes || []), tb]
-      });
-      return;
-    }
-
-    isPointerDownRef.current = true;
-    (e.currentTarget as HTMLElement)?.setPointerCapture?.(e.pointerId);
-
-    if (tool === 'lasso') {
-      if (selectedIds.size > 0) {
-        lassoMoveStartRef.current = pt;
-      } else {
-        lassoPointsRef.current = [pt];
-      }
-      return;
-    }
-
-    if (tool === 'ocr') {
-      ocrRectRef.current = { x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y };
-      return;
-    }
-
-    activeStrokeRef.current = {
-      id: `st_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      tool,
-      color,
-      width: lineWidth,
-      points: [pt]
-    };
-    redrawInk(currentPage, activeStrokeRef.current);
-  };
-
-  const handlePointerMove = (e: PointerEvent) => {
-    if (!isPointerDownRef.current) return;
-    const coalesced = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [e];
-    const events = coalesced.length > 0 ? coalesced : [e];
-
-    if (tool === 'lasso') {
-      const pt = getCanvasPoint(events[events.length - 1]);
-      if (lassoMoveStartRef.current && selectedIds.size > 0) {
-        const dx = pt.x - lassoMoveStartRef.current.x;
-        const dy = pt.y - lassoMoveStartRef.current.y;
-        lassoMoveStartRef.current = pt;
-        const movedStrokes = (currentPage.strokes || []).map(s => {
-          if (!selectedIds.has(s.id)) return s;
-          return {
-            ...s,
-            points: s.points.map(p => ({ ...p, x: p.x + dx, y: p.y + dy }))
-          };
-        });
-        const nextPage = { ...currentPage, strokes: movedStrokes };
-        setPagesMap(prev => new Map(prev).set(currentPageNum, nextPage));
-        redrawInk(nextPage);
-      } else {
-        lassoPointsRef.current.push(pt);
-        redrawInk(currentPage);
-      }
-      return;
-    }
-
-    if (tool === 'ocr' && ocrRectRef.current) {
-      const pt = getCanvasPoint(events[events.length - 1]);
-      ocrRectRef.current.x2 = pt.x;
-      ocrRectRef.current.y2 = pt.y;
-      redrawInk(currentPage);
-      return;
-    }
-
-    if (!activeStrokeRef.current) return;
-    for (const ev of events) {
-      activeStrokeRef.current.points.push(getCanvasPoint(ev));
-    }
-    redrawInk(currentPage, activeStrokeRef.current);
-  };
-
-  const handlePointerUp = async () => {
-    if (!isPointerDownRef.current) return;
-    isPointerDownRef.current = false;
-
-    if (tool === 'lasso') {
-      if (lassoMoveStartRef.current) {
-        lassoMoveStartRef.current = null;
-        await commitPageUpdate(currentPage);
-      } else if (lassoPointsRef.current.length > 2) {
-        const poly = lassoPointsRef.current;
-        const hits = new Set<string>();
-        for (const s of currentPage.strokes || []) {
-          if (s.points.some(p => pointInPolygon(p, poly))) {
-            hits.add(s.id);
-          }
-        }
-        setSelectedIds(hits);
-        lassoPointsRef.current = [];
-        redrawInk(currentPage);
-      } else {
-        setSelectedIds(new Set());
-        lassoPointsRef.current = [];
-        redrawInk(currentPage);
-      }
-      return;
-    }
-
-    if (tool === 'ocr' && ocrRectRef.current) {
-      const r = ocrRectRef.current;
-      ocrRectRef.current = null;
-      redrawInk(currentPage);
-      await runBoxOcr(r);
-      return;
-    }
-
-    if (activeStrokeRef.current) {
-      const finished = activeStrokeRef.current;
-      activeStrokeRef.current = null;
-      setRedoMap(prev => {
-        const copy = new Map(prev);
-        copy.delete(currentPageNum);
-        return copy;
-      });
-      await commitPageUpdate({
-        ...currentPage,
-        strokes: [...(currentPage.strokes || []), finished]
-      });
-    }
-  };
-
-  const runBoxOcr = async (rect: { x1: number; y1: number; x2: number; y2: number }) => {
-    const x = Math.max(0, Math.round(Math.min(rect.x1, rect.x2)));
-    const y = Math.max(0, Math.round(Math.min(rect.y1, rect.y2)));
-    const w = Math.round(Math.abs(rect.x2 - rect.x1));
-    const h = Math.round(Math.abs(rect.y2 - rect.y1));
-    if (w < 12 || h < 12 || !bgCanvasRef.current || !inkCanvasRef.current) return;
-
-    const crop = document.createElement('canvas');
-    crop.width = w;
-    crop.height = h;
-    const ctx = crop.getContext('2d');
-    if (!ctx) return;
-    ctx.drawImage(bgCanvasRef.current, x, y, w, h, 0, 0, w, h);
-    ctx.drawImage(inkCanvasRef.current, x, y, w, h, 0, 0, w, h);
-    const dataUrl = crop.toDataURL('image/png');
-    crop.width = 0;
-    crop.height = 0;
-
+  const handleBoxOcr = async (dataUrl: string) => {
+    setDrawerMode('ocr');
     setDrawerOpen(true);
     setOcrLoading(true);
     setOcrText('');
     setOcrTokens([]);
 
     try {
-      const res = await apiClient?.post('/api/ocr', { image_base64: dataUrl });
+      const res = await apiClient?.request('/api/ocr/recognize', {
+        method: 'POST',
+        body: { image: dataUrl },
+        timeoutMs: 30000
+      });
       const text = String(res?.text || '').trim();
       setOcrText(text || 'No text detected in selected region.');
       if (text) {
-        const tokRes = await apiClient?.post('/api/tokenize', { text }).catch(() => null);
-        const tokens = Array.isArray(tokRes?.tokens) ? tokRes.tokens : [];
+        let tokens: any[] = [];
+        if (typeof apiClient?.tokenize === 'function') {
+          const tokRes = await apiClient.tokenize(text, 'C', { merge: true }).catch(() => null);
+          tokens = Array.isArray(tokRes?.tokens) ? tokRes.tokens : [];
+        }
+        if (tokens.length === 0 && typeof apiClient?.annotateText === 'function') {
+          const annRes = await apiClient.annotateText(text).catch(() => null);
+          const annTokens = annRes?.cues?.[0]?.tokens || annRes?.tokens || [];
+          tokens = Array.isArray(annTokens) ? annTokens : [];
+        }
         setOcrTokens(tokens);
       }
     } catch (err: any) {
@@ -414,39 +290,118 @@ export function Editor({
   };
 
   const handleUndo = async () => {
-    const strokes = currentPage.strokes || [];
+    const page = getPageObj(currentPageNum);
+    const strokes = page.strokes || [];
     if (strokes.length === 0) return;
     const popped = strokes[strokes.length - 1];
-    setRedoMap(prev => {
+    setRedoMap((prev) => {
       const copy = new Map(prev);
       copy.set(currentPageNum, [...(copy.get(currentPageNum) || []), popped]);
       return copy;
     });
-    await commitPageUpdate({ ...currentPage, strokes: strokes.slice(0, -1) });
+    const stamped = { ...page, strokes: strokes.slice(0, -1), updatedAt: Date.now() };
+    setPagesMap((prev) => new Map(prev).set(currentPageNum, stamped));
+    await persistPage(apiClient, stamped);
   };
 
   const handleRedo = async () => {
     const list = redoMap.get(currentPageNum) || [];
     if (list.length === 0) return;
+    const page = getPageObj(currentPageNum);
     const restored = list[list.length - 1];
-    setRedoMap(prev => {
+    setRedoMap((prev) => {
       const copy = new Map(prev);
       copy.set(currentPageNum, list.slice(0, -1));
       return copy;
     });
-    await commitPageUpdate({
-      ...currentPage,
-      strokes: [...(currentPage.strokes || []), restored]
-    });
+    const stamped = {
+      ...page,
+      strokes: [...(page.strokes || []), restored],
+      updatedAt: Date.now()
+    };
+    setPagesMap((prev) => new Map(prev).set(currentPageNum, stamped));
+    await persistPage(apiClient, stamped);
   };
 
   const handleAddPage = async () => {
     if (notebook.hasPdf) return;
-    const nextCount = (notebook.pageCount || 1) + 1;
+    const nextCount = totalPages + 1;
     const updatedNb: Notebook = { ...notebook, pageCount: nextCount, updatedAt: Date.now() };
     await persistNotebook(apiClient, updatedNb);
     onNotebookUpdated(updatedNb);
-    setCurrentPageNum(nextCount);
+    requestAnimationFrame(() => {
+      const el = sheetRefs.current.get(nextCount);
+      el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      setCurrentPageNum(nextCount);
+    });
+  };
+
+  const handleDeletePage = async (pageNum: number) => {
+    if (notebook.hasPdf || totalPages <= 1) return;
+    const nextMap = new Map<number, NotePage>();
+    const pagesToPersist: NotePage[] = [];
+
+    for (let p = 1; p <= totalPages; p++) {
+      if (p === pageNum) continue;
+      const targetNum = p > pageNum ? p - 1 : p;
+      const existing = getPageObj(p);
+      const shifted: NotePage = { ...existing, pageNum: targetNum, updatedAt: Date.now() };
+      nextMap.set(targetNum, shifted);
+      if (p > pageNum) pagesToPersist.push(shifted);
+    }
+
+    const nextCount = totalPages - 1;
+    const updatedNb: Notebook = { ...notebook, pageCount: nextCount, updatedAt: Date.now() };
+    setPagesMap(nextMap);
+    setCurrentPageNum((curr) => Math.min(curr, nextCount));
+    setRedoMap(new Map());
+
+    for (const pg of pagesToPersist) {
+      await persistPage(apiClient, pg);
+    }
+    await removeNotebookPageLocal(notebook.id, totalPages);
+    await persistNotebook(apiClient, updatedNb);
+    onNotebookUpdated(updatedNb);
+  };
+
+  const handleDeleteSelection = async () => {
+    if (selectedIds.size === 0) return;
+    const page = getPageObj(currentPageNum);
+    const remaining = (page.strokes || []).filter((s) => !selectedIds.has(s.id));
+    setSelectedIds(new Set());
+    await commitPageUpdate({ ...page, strokes: remaining });
+  };
+
+  useEffect(() => {
+    if (selectedIds.size === 0) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        handleDeleteSelection();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedIds, currentPageNum, pagesMap]);
+
+  const updateColorSlot = (idx: number, hex: string) => {
+    const next = colorSlots.map((c, i) => (i === idx ? hex : c));
+    setColorSlots(next);
+    setColor(hex);
+    try {
+      localStorage.setItem(COLOR_SLOTS_KEY, JSON.stringify(next));
+    } catch (_) {}
+  };
+
+  const resetColorSlots = () => {
+    const next = [...DEFAULT_COLOR_SLOTS];
+    setColorSlots(next);
+    setColor(notebook.hasPdf ? next[0] : next[4]);
+    try {
+      localStorage.setItem(COLOR_SLOTS_KEY, JSON.stringify(next));
+    } catch (_) {}
   };
 
   const handleExportPdf = async () => {
@@ -460,12 +415,17 @@ export function Editor({
     }
   };
 
+  const isShapeActive = tool === 'line' || tool === 'rect' || tool === 'circle' || tool === 'arrow';
+  const toolUsesColor = tool === 'pen' || tool === 'highlighter' || tool === 'text' || isShapeActive;
+  const activeTemplateLabel = TEMPLATE_CHOICES.find((c) => c.id === activePage.template)?.label || 'Lined';
+
   return (
     <div class="notes-editor-shell">
       <header class="notes-editor-topbar">
         <div class="notes-topbar-left">
           <button type="button" class="tactile-btn tactile-btn-ghost tactile-btn-sm" onClick={onBack}>
-            Library
+            <BackChevronIcon size={14} />
+            <span>Library</span>
           </button>
           <span class="notes-editor-title">{notebook.title}</span>
         </div>
@@ -473,188 +433,537 @@ export function Editor({
         <div class="notes-topbar-center">
           <button
             type="button"
-            class="tactile-btn tactile-btn-ghost tactile-btn-sm"
+            class="notes-nav-icon-btn"
+            title="Previous page"
+            aria-label="Previous page"
             disabled={currentPageNum <= 1}
-            onClick={() => setCurrentPageNum(p => Math.max(1, p - 1))}
+            onClick={() => scrollToPage(currentPageNum - 1)}
           >
-            Prev
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="15 18 9 12 15 6" />
+            </svg>
           </button>
-          <span class="notes-page-counter">
-            {currentPageNum} / {notebook.pageCount || 1}
-          </span>
+          <form
+            class="notes-page-jump-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              commitPageJump();
+              (document.activeElement as HTMLElement)?.blur?.();
+            }}
+          >
+            <input
+              type="text"
+              inputMode="numeric"
+              class="notes-page-jump-input"
+              aria-label="Jump to page number"
+              title="Type page number and press Enter"
+              value={pageInput}
+              onFocus={(e) => (e.target as HTMLInputElement).select()}
+              onInput={(e) => setPageInput((e.target as HTMLInputElement).value.replace(/[^\d]/g, ''))}
+              onBlur={commitPageJump}
+            />
+            <span class="notes-page-total">/ {totalPages}</span>
+          </form>
           <button
             type="button"
-            class="tactile-btn tactile-btn-ghost tactile-btn-sm"
-            disabled={currentPageNum >= (notebook.pageCount || 1)}
-            onClick={() => setCurrentPageNum(p => Math.min(notebook.pageCount || 1, p + 1))}
+            class="notes-nav-icon-btn"
+            title="Next page"
+            aria-label="Next page"
+            disabled={currentPageNum >= totalPages}
+            onClick={() => scrollToPage(currentPageNum + 1)}
           >
-            Next
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="9 18 15 12 9 6" />
+            </svg>
           </button>
-          {!notebook.hasPdf && (
-            <button type="button" class="tactile-btn tactile-btn-ghost tactile-btn-sm" onClick={handleAddPage}>
+          {!readOnly && !notebook.hasPdf && (
+            <button type="button" class="tactile-btn tactile-btn-ghost tactile-btn-sm" onClick={handleAddPage} title="Append new page">
               + Page
             </button>
           )}
         </div>
 
         <div class="notes-topbar-right">
-          {!notebook.hasPdf && (
-            <select
-              class="notes-template-select"
-              value={currentPage.template}
-              onChange={(e) => {
-                const tpl = (e.target as HTMLSelectElement).value as PaperTemplate;
-                commitPageUpdate({ ...currentPage, template: tpl });
+          {!readOnly && !notebook.hasPdf && (
+            <div class="notes-template-dropdown">
+              <button
+                type="button"
+                class={`tactile-btn tactile-btn-ghost tactile-btn-sm notes-template-trigger ${templateMenuOpen ? 'is-open' : ''}`}
+                aria-haspopup="listbox"
+                aria-expanded={templateMenuOpen}
+                onClick={() => {
+                  setViewMenuOpen(false);
+                  setTemplateMenuOpen((v) => !v);
+                }}
+              >
+                <span class={`notes-mini-dot notes-thumb-${activePage.template}`} aria-hidden="true" />
+                <span>{activeTemplateLabel}</span>
+                <svg class="notes-chevron-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
+              </button>
+
+              {templateMenuOpen && (
+                <div class="notes-template-menu" role="listbox" aria-label="Paper template">
+                  {TEMPLATE_CHOICES.map((opt) => {
+                    const isActive = activePage.template === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        role="option"
+                        aria-selected={isActive}
+                        class={`notes-template-menu-item ${isActive ? 'is-active' : ''}`}
+                        onClick={() => {
+                          setTemplateMenuOpen(false);
+                          commitPageUpdate({ ...activePage, template: opt.id });
+                        }}
+                      >
+                        <span class={`notes-mini-dot notes-thumb-${opt.id}`} aria-hidden="true" />
+                        <span class="notes-template-menu-label">{opt.label}</span>
+                        {isActive && (
+                          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polyline points="20 6 9 17 4 12" />
+                          </svg>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div class="notes-template-dropdown">
+            <button
+              type="button"
+              class={`tactile-btn tactile-btn-ghost tactile-btn-sm ${viewMenuOpen ? 'is-panel-open' : ''}`}
+              title="Page layout & scroll direction"
+              onClick={() => {
+                setTemplateMenuOpen(false);
+                setViewMenuOpen((v) => !v);
               }}
             >
-              <option value="lined">Lined</option>
-              <option value="grid">Grid</option>
-              <option value="dotted">Dotted</option>
-              <option value="blank">Blank</option>
-            </select>
-          )}
+              <ViewLayoutIcon size={14} />
+              <span>View</span>
+            </button>
+            {viewMenuOpen && (
+              <div class="notes-view-menu" role="menu">
+                <div class="notes-view-group-label">Pages</div>
+                <div class="notes-segmented-control notes-view-seg">
+                  <button
+                    type="button"
+                    class={`notes-seg-btn ${viewMode === 'single' ? 'is-active' : ''}`}
+                    onClick={() => setViewMode('single')}
+                  >
+                    Single
+                  </button>
+                  <button
+                    type="button"
+                    class={`notes-seg-btn ${viewMode === 'double' ? 'is-active' : ''}`}
+                    onClick={() => setViewMode('double')}
+                  >
+                    Double
+                  </button>
+                </div>
+                <div class="notes-view-group-label">Scroll</div>
+                <div class="notes-segmented-control notes-view-seg">
+                  <button
+                    type="button"
+                    class={`notes-seg-btn ${scrollDir === 'vertical' ? 'is-active' : ''}`}
+                    onClick={() => setScrollDir('vertical')}
+                  >
+                    Vertical
+                  </button>
+                  <button
+                    type="button"
+                    class={`notes-seg-btn ${scrollDir === 'horizontal' ? 'is-active' : ''}`}
+                    onClick={() => setScrollDir('horizontal')}
+                  >
+                    Horizontal
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
           <button
             type="button"
-            class={`tactile-btn tactile-btn-sm ${drawerOpen ? 'tactile-btn-primary' : 'tactile-btn-ghost'}`}
-            onClick={() => setDrawerOpen(v => !v)}
+            class={`tactile-btn tactile-btn-ghost tactile-btn-sm ${readOnly ? 'is-panel-open' : ''}`}
+            title={readOnly ? 'Exit Read-Only mode' : 'Read-Only mode (hide toolbar)'}
+            onClick={() => {
+              setReadOnly((v) => !v);
+              setViewMenuOpen(false);
+              setTemplateMenuOpen(false);
+            }}
           >
-            Vocab / OCR
+            <ReadOnlyEyeIcon size={14} locked={readOnly} />
+            <span>{readOnly ? 'Reading' : 'Read'}</span>
           </button>
+
+          <button
+            type="button"
+            class={`tactile-btn tactile-btn-ghost tactile-btn-sm ${scratchOpen ? 'is-panel-open' : ''}`}
+            title="Toggle Draft Scratchpad"
+            onClick={() => {
+              setScratchOpen((v) => !v);
+              setDrawerOpen(false);
+            }}
+          >
+            <ScratchpadIcon size={14} />
+            <span>Draft</span>
+          </button>
+
+          <button
+            type="button"
+            class={`tactile-btn tactile-btn-ghost tactile-btn-sm ${drawerOpen && drawerMode === 'vocab' ? 'is-panel-open' : ''}`}
+            onClick={() => {
+              if (drawerOpen && drawerMode === 'vocab') {
+                setDrawerOpen(false);
+              } else {
+                setScratchOpen(false);
+                setDrawerMode('vocab');
+                setDrawerOpen(true);
+              }
+            }}
+          >
+            <VocabSearchIcon size={14} />
+            <span>Vocab</span>
+          </button>
+
+          {!readOnly && (
+            <button
+              type="button"
+              class={`tactile-btn tactile-btn-ghost tactile-btn-sm ${tool === 'ocr' || (drawerOpen && drawerMode === 'ocr') ? 'is-panel-open' : ''}`}
+              onClick={() => {
+                setScratchOpen(false);
+                setTool('ocr');
+                setDrawerMode('ocr');
+                setDrawerOpen(true);
+              }}
+            >
+              <OcrScanIcon size={14} />
+              <span>OCR</span>
+            </button>
+          )}
+
           <button
             type="button"
             class="tactile-btn tactile-btn-primary tactile-btn-sm"
             disabled={exporting}
             onClick={handleExportPdf}
           >
-            {exporting ? 'Exporting...' : 'Export PDF'}
+            <DownloadExportIcon size={14} />
+            <span>{exporting ? 'Exporting...' : 'Export PDF'}</span>
           </button>
         </div>
       </header>
 
-      <div class="notes-floating-toolbar" role="toolbar" aria-label="Annotation tools">
-        <div class="notes-tool-group">
-          {TOOLS.map(t => (
-            <button
-              key={t.id}
-              type="button"
-              class={`notes-tool-btn ${tool === t.id ? 'is-active' : ''}`}
-              onClick={() => {
-                setTool(t.id);
-                if (t.id !== 'lasso') setSelectedIds(new Set());
-              }}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-
-        <div class="notes-tool-divider" />
-
-        <div class="notes-color-group">
-          {COLORS.map(c => (
-            <button
-              key={c.id}
-              type="button"
-              class={`notes-color-dot ${color === c.id ? 'is-active' : ''}`}
-              style={{ background: c.id }}
-              title={c.label}
-              onClick={() => setColor(c.id)}
-            />
-          ))}
-        </div>
-
-        <div class="notes-tool-divider" />
-
-        <div class="notes-width-group">
-          {WIDTHS.map(w => (
-            <button
-              key={w}
-              type="button"
-              class={`notes-width-btn ${lineWidth === w ? 'is-active' : ''}`}
-              onClick={() => setLineWidth(w)}
-            >
-              {w}
-            </button>
-          ))}
-        </div>
-
-        <div class="notes-tool-divider" />
-
-        <div class="notes-action-group">
-          <button type="button" class="notes-tool-btn" onClick={handleUndo}>Undo</button>
-          <button type="button" class="notes-tool-btn" onClick={handleRedo}>Redo</button>
-          <button type="button" class="notes-tool-btn" onClick={() => setZoom(z => Math.max(0.5, +(z - 0.15).toFixed(2)))}>-</button>
-          <span class="notes-zoom-label">{Math.round(zoom * 100)}%</span>
-          <button type="button" class="notes-tool-btn" onClick={() => setZoom(z => Math.min(2.5, +(z + 0.15).toFixed(2)))}>+</button>
-        </div>
-      </div>
-
       <div class="notes-workspace">
-        <div class="notes-stage-scroll">
-          <div
-            class={`notes-page-frame tool-${tool}`}
-            style={{
-              width: `${Math.round(canvasDims.width * 0.65 * zoom)}px`,
-              aspectRatio: `${canvasDims.width} / ${canvasDims.height}`
-            }}
-          >
-            <canvas ref={bgCanvasRef} class="notes-bg-canvas" />
-            <canvas
-              ref={inkCanvasRef}
-              class="notes-ink-canvas"
-              onPointerDown={handlePointerDown as any}
-              onPointerMove={handlePointerMove as any}
-              onPointerUp={handlePointerUp}
-              onPointerCancel={handlePointerUp}
-            />
-            <div class="notes-text-layer">
-              {(currentPage.textBoxes || []).map(tb => (
-                <div
-                  key={tb.id}
-                  class="notes-textbox-wrap"
-                  style={{
-                    left: `${(tb.x / canvasDims.width) * 100}%`,
-                    top: `${(tb.y / canvasDims.height) * 100}%`,
-                    width: `${(tb.width / canvasDims.width) * 100}%`
-                  }}
-                >
-                  <textarea
-                    class="notes-textbox-input"
-                    style={{ color: tb.color }}
-                    placeholder="Type note..."
-                    value={tb.text}
-                    onInput={(e) => {
-                      const val = (e.target as HTMLTextAreaElement).value;
-                      const nextBoxes = (currentPage.textBoxes || []).map(item =>
-                        item.id === tb.id ? { ...item, text: val } : item
-                      );
-                      setPagesMap(prev => new Map(prev).set(currentPageNum, { ...currentPage, textBoxes: nextBoxes }));
-                    }}
-                    onBlur={() => commitPageUpdate(currentPage)}
-                  />
+        {!readOnly && (
+          <div class="notes-floating-dock-wrap">
+            <div class="notes-floating-toolbar" role="toolbar" aria-label="Annotation tools">
+              <div class="notes-tool-group">
+                {(['pen', 'highlighter', 'eraser', 'text', 'sticky'] as ToolType[]).map((t) => (
                   <button
+                    key={t}
                     type="button"
-                    class="notes-textbox-del"
-                    title="Remove text box"
+                    title={t === 'sticky' ? 'Sticky Note' : t.charAt(0).toUpperCase() + t.slice(1)}
+                    aria-label={t === 'sticky' ? 'Sticky Note' : t}
+                    class={`notes-tool-btn ${tool === t ? 'is-active' : ''}`}
                     onClick={() => {
-                      const nextBoxes = (currentPage.textBoxes || []).filter(item => item.id !== tb.id);
-                      commitPageUpdate({ ...currentPage, textBoxes: nextBoxes });
+                      setTool(t);
+                      setShapesOpen(false);
+                      setColorOpen(false);
+                      setSelectedIds(new Set());
                     }}
                   >
-                    x
+                    <AnimatedToolIcon id={t} />
                   </button>
-                </div>
+                ))}
+
+              <div class="notes-popover-anchor">
+                <button
+                  type="button"
+                  title="Shapes"
+                  aria-label="Shapes"
+                  class={`notes-tool-btn ${isShapeActive ? 'is-active' : ''}`}
+                  onClick={() => {
+                    if (!isShapeActive) {
+                      setTool(lastShape);
+                      setSelectedIds(new Set());
+                    }
+                    setColorOpen(false);
+                    setShapesOpen((v) => !v);
+                  }}
+                >
+                  <AnimatedToolIcon id={isShapeActive ? tool : lastShape} />
+                </button>
+                {shapesOpen && (
+                  <div class="notes-tactile-popover" role="menu">
+                    {SHAPE_TOOLS.map((st) => (
+                      <button
+                        key={st.id}
+                        type="button"
+                        title={st.label}
+                        aria-label={st.label}
+                        class={`notes-tool-btn ${tool === st.id ? 'is-active' : ''}`}
+                        onClick={() => {
+                          setTool(st.id);
+                          setLastShape(st.id);
+                          setShapesOpen(false);
+                          setSelectedIds(new Set());
+                        }}
+                      >
+                        <AnimatedToolIcon id={st.id} />
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {(['lasso', 'ocr', 'pan'] as ToolType[]).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  title={t === 'ocr' ? 'Box OCR' : t.charAt(0).toUpperCase() + t.slice(1)}
+                  aria-label={t === 'ocr' ? 'Box OCR' : t}
+                  class={`notes-tool-btn ${tool === t ? 'is-active' : ''}`}
+                  onClick={() => {
+                    setTool(t);
+                    setShapesOpen(false);
+                    setColorOpen(false);
+                    if (t !== 'lasso') setSelectedIds(new Set());
+                  }}
+                >
+                  <AnimatedToolIcon id={t} />
+                </button>
               ))}
             </div>
+
+            {toolUsesColor && (
+              <>
+                <div class="notes-tool-divider" />
+                <div class="notes-popover-anchor">
+                  <button
+                    type="button"
+                    class={`notes-color-trigger ${colorOpen ? 'is-open' : ''}`}
+                    title="Ink Color"
+                    aria-label="Ink Color"
+                    onClick={() => {
+                      setShapesOpen(false);
+                      setColorOpen((v) => !v);
+                    }}
+                  >
+                    <span class="notes-color-swatch" style={{ background: color }} />
+                  </button>
+                  {colorOpen && (
+                    <div class="notes-tactile-popover notes-color-popover" role="menu" aria-label="Choose or customize color slots">
+                      <div class="notes-color-slots-row">
+                        {colorSlots.map((slotHex, idx) => (
+                          <div key={idx} class="notes-color-slot-col">
+                            <button
+                              type="button"
+                              class={`notes-color-dot ${color === slotHex ? 'is-active' : ''}`}
+                              style={{ background: slotHex }}
+                              title={`Slot ${idx + 1}: ${slotHex}`}
+                              aria-label={`Select color slot ${idx + 1}`}
+                              onClick={() => {
+                                setColor(slotHex);
+                                setColorOpen(false);
+                              }}
+                            />
+                            <label
+                              class="notes-color-edit-chip"
+                              title={`Replace slot ${idx + 1} color`}
+                              aria-label={`Pick custom color for slot ${idx + 1}`}
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M12 20h9" />
+                                <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                              </svg>
+                              <input
+                                type="color"
+                                class="notes-color-native-input"
+                                value={slotHex}
+                                onInput={(e) => updateColorSlot(idx, (e.target as HTMLInputElement).value)}
+                              />
+                            </label>
+                          </div>
+                        ))}
+                      </div>
+                      <div class="notes-color-popover-foot">
+                        <span class="notes-color-hint">Tap dot to use, pen to replace</span>
+                        <button type="button" class="notes-color-reset-btn" onClick={resetColorSlots}>
+                          Reset
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+
+            <div class="notes-tool-divider" />
+
+            <div class="notes-width-group">
+              {WIDTHS.map((w) => (
+                <button
+                  key={w.size}
+                  type="button"
+                  title={`${w.label} (${w.size}px)`}
+                  aria-label={`${w.label} stroke`}
+                  class={`notes-width-btn ${lineWidth === w.size ? 'is-active' : ''}`}
+                  onClick={() => setLineWidth(w.size)}
+                >
+                  <span
+                    class="notes-width-dot"
+                    style={{ width: `${w.dot}px`, height: `${w.dot}px` }}
+                  />
+                </button>
+              ))}
+            </div>
+
+            <div class="notes-tool-divider" />
+
+            <div class="notes-action-group">
+              {selectedIds.size > 0 && (
+                <button
+                  type="button"
+                  class="notes-tool-btn is-active"
+                  title="Delete selected strokes (Del)"
+                  aria-label="Delete selected strokes"
+                  onClick={handleDeleteSelection}
+                >
+                  <TrashLidIcon size={15} />
+                </button>
+              )}
+              <button type="button" class="notes-tool-btn" title="Undo" aria-label="Undo" onClick={handleUndo}>
+                <UndoIcon size={15} />
+              </button>
+              <button type="button" class="notes-tool-btn" title="Redo" aria-label="Redo" onClick={handleRedo}>
+                <RedoIcon size={15} />
+              </button>
+              <button
+                type="button"
+                class="notes-tool-btn"
+                title="Zoom out"
+                aria-label="Zoom out"
+                onClick={() => setZoom((z) => Math.max(0.5, +(z - 0.15).toFixed(2)))}
+              >
+                -
+              </button>
+              <button
+                type="button"
+                class="notes-zoom-label"
+                title="Reset zoom to 100%"
+                onClick={() => setZoom(1)}
+              >
+                {Math.round(zoom * 100)}%
+              </button>
+              <button
+                type="button"
+                class="notes-tool-btn"
+                title="Zoom in"
+                aria-label="Zoom in"
+                onClick={() => setZoom((z) => Math.min(2.5, +(z + 0.15).toFixed(2)))}
+              >
+                +
+              </button>
+            </div>
+          </div>
+          </div>
+        )}
+
+        <div
+          ref={stageScrollRef}
+          class={`notes-stage-scroll ${scrollDir === 'horizontal' ? 'is-horizontal' : ''} ${readOnly ? 'is-readonly' : ''}`}
+          onClick={() => {
+            if (shapesOpen) setShapesOpen(false);
+            if (colorOpen) setColorOpen(false);
+            if (templateMenuOpen) setTemplateMenuOpen(false);
+            if (viewMenuOpen) setViewMenuOpen(false);
+          }}
+        >
+          <div class={`notes-pages-feed ${viewMode === 'double' ? 'is-double' : ''} ${scrollDir === 'horizontal' ? 'is-horizontal' : ''}`}>
+            {pageNumbers.map((num) => {
+              const inWindow = totalPages <= 12 || Math.abs(num - currentPageNum) <= 5;
+              const scaleFactor = viewMode === 'double' ? 0.44 : 0.65;
+              if (!inWindow) {
+                const knownDims = pageDimsRef.current.get(num) || { width: PAGE_WIDTH, height: PAGE_HEIGHT };
+                return (
+                  <div
+                    key={`${notebook.id}_${num}_ph`}
+                    ref={(el) => registerSheetRef(num, el)}
+                    class="notes-page-sheet notes-page-placeholder"
+                    data-page-num={num}
+                  >
+                    <div
+                      class="notes-page-frame notes-page-placeholder-frame"
+                      style={{
+                        width: `${Math.round(knownDims.width * scaleFactor * zoom)}px`,
+                        aspectRatio: `${knownDims.width} / ${knownDims.height}`
+                      }}
+                    >
+                      <span class="notes-placeholder-label">Page {num}</span>
+                    </div>
+                    <div class="notes-page-footer">
+                      <span>Page {num} of {totalPages}</span>
+                    </div>
+                  </div>
+                );
+              }
+              return (
+                <PageCanvas
+                  key={`${notebook.id}_${num}`}
+                  pageNum={num}
+                  totalPages={totalPages}
+                  pageData={getPageObj(num)}
+                  hasPdf={Boolean(notebook.hasPdf)}
+                  pdfDoc={pdfDoc}
+                  tool={tool}
+                  color={color}
+                  lineWidth={lineWidth}
+                  zoom={zoom}
+                  scaleFactor={scaleFactor}
+                  readOnly={readOnly}
+                  selectedIds={selectedIds}
+                  onSelectIds={setSelectedIds}
+                  onActivatePage={setCurrentPageNum}
+                  onCommitPage={commitPageUpdate}
+                  onDraftPage={handleDraftPage}
+                  onBoxOcr={handleBoxOcr}
+                  onDimsKnown={(pNum, dims) => pageDimsRef.current.set(pNum, dims)}
+                  onDeletePage={handleDeletePage}
+                  registerSheetRef={registerSheetRef}
+                />
+              );
+            })}
+
+            {!readOnly && !notebook.hasPdf && (
+              <button type="button" class="notes-add-page-card" onClick={handleAddPage}>
+                <PlusRotateIcon size={18} />
+                <span>Add Page {totalPages + 1}</span>
+              </button>
+            )}
           </div>
         </div>
 
+        <ScratchpadDrawer
+          isOpen={scratchOpen}
+          onClose={() => setScratchOpen(false)}
+        />
+
         <LookupDrawer
           isOpen={drawerOpen}
+          mode={drawerMode}
           apiClient={apiClient}
           ocrText={ocrText}
           ocrLoading={ocrLoading}
           ocrTokens={ocrTokens}
+          onStartBoxOcr={() => setTool('ocr')}
+          onModeChange={setDrawerMode}
           onClose={() => setDrawerOpen(false)}
         />
       </div>

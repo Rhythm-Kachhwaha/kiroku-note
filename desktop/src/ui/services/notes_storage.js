@@ -142,6 +142,7 @@ export async function saveNotebookPage(notebookId, pageNum, data = {}) {
       template: data.template || 'lined',
       strokes: Array.isArray(data.strokes) ? data.strokes : [],
       textBoxes: Array.isArray(data.textBoxes) ? data.textBoxes : [],
+      stickyNotes: Array.isArray(data.stickyNotes) ? data.stickyNotes : [],
       updatedAt: data.updatedAt || Date.now()
     };
     return new Promise((resolve) => {
@@ -152,6 +153,21 @@ export async function saveNotebookPage(notebookId, pageNum, data = {}) {
     });
   } catch (_) {
     return null;
+  }
+}
+
+export async function deleteNotebookPageLocal(notebookId, pageNum) {
+  try {
+    const db = await openDB();
+    const key = `${notebookId}_p${pageNum}`;
+    return new Promise((resolve) => {
+      const tx = db.transaction(STORE_PAGES, 'readwrite');
+      tx.objectStore(STORE_PAGES).delete(key);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+    });
+  } catch (_) {
+    return false;
   }
 }
 

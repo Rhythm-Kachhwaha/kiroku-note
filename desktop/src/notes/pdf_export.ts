@@ -3,6 +3,7 @@ import {
   PAGE_HEIGHT,
   PAGE_WIDTH,
   renderPaperTemplate,
+  renderStickyNotesToCanvas,
   renderStrokesToCanvas,
   renderTextBoxesToCanvas
 } from './ink';
@@ -46,9 +47,10 @@ export async function exportNotebookToPdfBytes(
     const notePage = pageMap.get(pageNum);
     const hasStrokes = Boolean(notePage?.strokes?.length);
     const hasText = Boolean(notePage?.textBoxes?.length);
+    const hasSticky = Boolean(notePage?.stickyNotes?.length);
     const isTemplate = !notebook.hasPdf;
 
-    if (!isTemplate && !hasStrokes && !hasText) continue;
+    if (!isTemplate && !hasStrokes && !hasText && !hasSticky) continue;
 
     const pdfPage = pdfPages[i];
     const { width: pdfW, height: pdfH } = pdfPage.getSize();
@@ -67,10 +69,13 @@ export async function exportNotebookToPdfBytes(
       renderPaperTemplate(ctx, notePage?.template || notebook.template, canvas.width, canvas.height, true);
     }
     if (notePage?.strokes?.length) {
-      renderStrokesToCanvas(ctx, notePage.strokes);
+      renderStrokesToCanvas(ctx, notePage.strokes, new Set(), isTemplate);
     }
     if (notePage?.textBoxes?.length) {
-      renderTextBoxesToCanvas(ctx, notePage.textBoxes);
+      renderTextBoxesToCanvas(ctx, notePage.textBoxes, isTemplate);
+    }
+    if (notePage?.stickyNotes?.length) {
+      renderStickyNotesToCanvas(ctx, notePage.stickyNotes);
     }
 
     const pngBytes = dataUrlToUint8Array(canvas.toDataURL('image/png'));
