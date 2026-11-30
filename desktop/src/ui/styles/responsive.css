@@ -1652,5 +1652,86 @@
   .stats-bento-grid {
     grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)) !important;
   }
+
+  /* iPad Anime Detail & Episode Analytics Containment (769px - 1024px) */
+  .anime-detail-body {
+    flex-direction: column !important;
+  }
+
+  .anime-detail-left-col {
+    width: 100% !important;
+    max-width: 100% !important;
+    display: flex !important;
+    flex-direction: row !important;
+    gap: 1.25rem !important;
+    align-items: flex-start !important;
+  }
+
+  .anime-detail-left-col .anime-detail-poster {
+    width: 180px !important;
+    flex-shrink: 0 !important;
+  }
+
+  .anime-detail-right-col,
+  .anime-subtab-content,
+  .anime-inline-inspector,
+  .anime-inspector-panel,
+  .inspector-section,
+  .inspector-word-card {
+    min-width: 0 !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
+  }
+
+  .anime-subtab-nav {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    scrollbar-width: none !important;
+    max-width: 100% !important;
+  }
+
+  .anime-subtab-nav::-webkit-scrollbar {
+    display: none !important;
+  }
+
+  .anime-subtab {
+    flex-shrink: 0 !important;
+    white-space: nowrap !important;
+  }
+
+  .inspector-actions-row,
+  .inspector-section-header,
+  .inspector-diff-badges,
+  .inspector-level-legend,
+  .words-tab-group,
+  .inspector-words-header-right {
+    flex-wrap: wrap !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  .word-card-meaning,
+  .word-card-sentence,
+  .inspector-grammar-context {
+    max-width: 100% !important;
+    white-space: normal !important;
+    overflow-wrap: anywhere !important;
+    word-break: break-word !important;
+  }
+
+  /* iPad Kanji List Row Ergonomics */
+  .kanji-list-row {
+    grid-template-columns: auto 1fr !important;
+    gap: 1rem !important;
+  }
+
+  .kanji-list-compounds {
+    grid-column: 1 / -1 !important;
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 0.5rem !important;
+  }
 }
 

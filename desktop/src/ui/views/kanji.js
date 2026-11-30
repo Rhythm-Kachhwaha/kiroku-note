@@ -1974,8 +1974,8 @@ export class KanjiView {
       let left = rect.left - popoverWidth + 30;
       if (left < 10) left = 10;
       let top = rect.bottom + 8;
-      if (top + 220 > window.innerHeight) {
-        top = Math.max(12, rect.top - 230);
+      if (top + 240 > window.innerHeight - 90) {
+        top = Math.max(16, rect.top - 240);
       }
       popover.style.left = `${left}px`;
       popover.style.top = `${top}px`;

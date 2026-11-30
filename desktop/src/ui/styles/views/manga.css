@@ -2526,6 +2526,26 @@ body.manga-fullscreen-active #view-container {
   .manga-reader-bottombar {
     bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
   }
+
+  .manga-annotation-toolbar .manga-color-swatch {
+    width: 22px;
+    height: 22px;
+  }
+
+  .manga-annotation-toolbar .manga-color-picker-label {
+    width: 24px;
+    height: 24px;
+  }
+
+  .manga-annotation-toolbar .manga-size-btn {
+    width: 28px;
+    height: 28px;
+  }
+
+  .manga-annotation-toolbar .manga-icon-only-btn {
+    width: 32px;
+    height: 32px;
+  }
 }
 
 @media (min-width: 769px) and (max-width: 1024px) and (orientation: portrait) {
