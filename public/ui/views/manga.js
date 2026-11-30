@@ -2103,42 +2103,49 @@ export class MangaView {
                 <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M15.14 3c-.51 0-1.02.2-1.41.59L2.59 14.73c-.78.78-.78 2.05 0 2.83L5.03 20H2v2h8.97l8.44-8.44c.78-.78.78-2.05 0-2.83l-2.86-2.86c-.39-.39-.9-.59-1.41-.59zm-1.41 3.41l2.86 2.86-2.03 2.03-2.86-2.86 2.03-2.03z"/></svg>
                 <span>Eraser</span>
               </button>
+              <button type="button" class="tactile-btn tactile-btn-ghost tactile-btn-sm manga-annot-settings-toggle" id="btn-annot-settings-toggle" title="Brush Color & Size">
+                <span class="manga-annot-color-dot" id="manga-annot-color-dot" style="background: ${this.annotationColor};"></span>
+                <span class="manga-annot-size-label" id="manga-annot-size-label">${this.annotationLineWidth}px</span>
+              </button>
             </div>
 
             <div class="manga-topbar-divider"></div>
 
-            <!-- Color Swatches & Custom Color Picker -->
-            <div class="manga-annot-group manga-annot-colors" id="manga-draw-palette">
-              <button type="button" class="manga-color-swatch ${this.annotationColor === 'var(--vermilion)' ? 'is-active' : ''}" data-color="var(--vermilion)" style="background: var(--vermilion);" title="Vermilion Red"></button>
-              <button type="button" class="manga-color-swatch ${this.annotationColor === 'var(--industrial-aqua)' ? 'is-active' : ''}" data-color="var(--industrial-aqua)" style="background: var(--industrial-aqua);" title="Cyan Blue"></button>
-              <button type="button" class="manga-color-swatch ${this.annotationColor === 'var(--heat-marker)' ? 'is-active' : ''}" data-color="var(--heat-marker)" style="background: var(--heat-marker);" title="Amber Orange"></button>
-              <button type="button" class="manga-color-swatch ${this.annotationColor === 'var(--jade)' ? 'is-active' : ''}" data-color="var(--jade)" style="background: var(--jade);" title="Jade Green"></button>
-              <button type="button" class="manga-color-swatch ${this.annotationColor === 'var(--warm-paper)' ? 'is-active' : ''}" data-color="var(--warm-paper)" style="background: var(--warm-paper);" title="Cream White"></button>
-              <button type="button" class="manga-color-swatch ${this.annotationColor === 'var(--ink-black)' ? 'is-active' : ''}" data-color="var(--ink-black)" style="background: var(--ink-black);" title="Ink Black"></button>
+            <!-- Collapsible on mobile, inline on desktop: Color Swatches & Stroke Sizes -->
+            <div class="manga-annot-settings-tray" id="manga-annot-settings-tray">
+              <!-- Color Swatches & Custom Color Picker -->
+              <div class="manga-annot-group manga-annot-colors" id="manga-draw-palette">
+                <button type="button" class="manga-color-swatch ${this.annotationColor === 'var(--vermilion)' ? 'is-active' : ''}" data-color="var(--vermilion)" style="background: var(--vermilion);" title="Vermilion Red"></button>
+                <button type="button" class="manga-color-swatch ${this.annotationColor === 'var(--industrial-aqua)' ? 'is-active' : ''}" data-color="var(--industrial-aqua)" style="background: var(--industrial-aqua);" title="Cyan Blue"></button>
+                <button type="button" class="manga-color-swatch ${this.annotationColor === 'var(--heat-marker)' ? 'is-active' : ''}" data-color="var(--heat-marker)" style="background: var(--heat-marker);" title="Amber Orange"></button>
+                <button type="button" class="manga-color-swatch ${this.annotationColor === 'var(--jade)' ? 'is-active' : ''}" data-color="var(--jade)" style="background: var(--jade);" title="Jade Green"></button>
+                <button type="button" class="manga-color-swatch ${this.annotationColor === 'var(--warm-paper)' ? 'is-active' : ''}" data-color="var(--warm-paper)" style="background: var(--warm-paper);" title="Cream White"></button>
+                <button type="button" class="manga-color-swatch ${this.annotationColor === 'var(--ink-black)' ? 'is-active' : ''}" data-color="var(--ink-black)" style="background: var(--ink-black);" title="Ink Black"></button>
 
-              <!-- Custom Color Picker -->
-              <label class="manga-color-picker-label" title="Custom Color Picker">
-                <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M12 3c-4.97 0-9 4.03-9 9 0 2.12.74 4.07 1.97 5.61L4.35 19.4c-.39.39-.39 1.02 0 1.41.39.39 1.02.39 1.41 0l1.9-1.9C9.23 19.64 10.57 20 12 20c4.97 0 9-4.03 9-9s-4.03-9-9-9zm0 2c3.87 0 7 3.13 7 7s-3.13 7-7 7c-1.15 0-2.23-.28-3.18-.77l3.47-3.47c.39-.39.39-1.02 0-1.41-.39-.39-1.02-.39-1.41 0l-3.47 3.47C6.91 16.87 6.5 15.5 6.5 14c0-3.87 3.13-7 7-7z"/></svg>
-                <input type="color" id="manga-color-picker-input" class="manga-hidden-color-input" />
-              </label>
-            </div>
+                <!-- Custom Color Picker -->
+                <label class="manga-color-picker-label" title="Custom Color Picker">
+                  <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M12 3c-4.97 0-9 4.03-9 9 0 2.12.74 4.07 1.97 5.61L4.35 19.4c-.39.39-.39 1.02 0 1.41.39.39 1.02.39 1.41 0l1.9-1.9C9.23 19.64 10.57 20 12 20c4.97 0 9-4.03 9-9s-4.03-9-9-9zm0 2c3.87 0 7 3.13 7 7s-3.13 7-7 7c-1.15 0-2.23-.28-3.18-.77l3.47-3.47c.39-.39.39-1.02 0-1.41-.39-.39-1.02-.39-1.41 0l-3.47 3.47C6.91 16.87 6.5 15.5 6.5 14c0-3.87 3.13-7 7-7z"/></svg>
+                  <input type="color" id="manga-color-picker-input" class="manga-hidden-color-input" />
+                </label>
+              </div>
 
-            <div class="manga-topbar-divider"></div>
+              <div class="manga-topbar-divider"></div>
 
-            <!-- Pencil Stroke Width Size Picker -->
-            <div class="manga-annot-group manga-annot-sizes" id="manga-size-picker">
-              <button type="button" class="manga-size-btn ${this.annotationLineWidth === 2 ? 'is-active' : ''}" data-size="2" title="Fine Stroke (2px)">
-                <span class="manga-size-dot manga-size-dot-sm"></span>
-              </button>
-              <button type="button" class="manga-size-btn ${this.annotationLineWidth === 4 ? 'is-active' : ''}" data-size="4" title="Medium Stroke (4px)">
-                <span class="manga-size-dot manga-size-dot-md"></span>
-              </button>
-              <button type="button" class="manga-size-btn ${this.annotationLineWidth === 8 ? 'is-active' : ''}" data-size="8" title="Bold Stroke (8px)">
-                <span class="manga-size-dot manga-size-dot-lg"></span>
-              </button>
-              <button type="button" class="manga-size-btn ${this.annotationLineWidth === 14 ? 'is-active' : ''}" data-size="14" title="Marker / Highlighter (14px)">
-                <span class="manga-size-dot manga-size-dot-xl"></span>
-              </button>
+              <!-- Pencil Stroke Width Size Picker -->
+              <div class="manga-annot-group manga-annot-sizes" id="manga-size-picker">
+                <button type="button" class="manga-size-btn ${this.annotationLineWidth === 2 ? 'is-active' : ''}" data-size="2" title="Fine Stroke (2px)">
+                  <span class="manga-size-dot manga-size-dot-sm"></span>
+                </button>
+                <button type="button" class="manga-size-btn ${this.annotationLineWidth === 4 ? 'is-active' : ''}" data-size="4" title="Medium Stroke (4px)">
+                  <span class="manga-size-dot manga-size-dot-md"></span>
+                </button>
+                <button type="button" class="manga-size-btn ${this.annotationLineWidth === 8 ? 'is-active' : ''}" data-size="8" title="Bold Stroke (8px)">
+                  <span class="manga-size-dot manga-size-dot-lg"></span>
+                </button>
+                <button type="button" class="manga-size-btn ${this.annotationLineWidth === 14 ? 'is-active' : ''}" data-size="14" title="Marker / Highlighter (14px)">
+                  <span class="manga-size-dot manga-size-dot-xl"></span>
+                </button>
+              </div>
             </div>
 
             <div class="manga-topbar-divider"></div>
@@ -2553,6 +2560,13 @@ export class MangaView {
     btnClearNotesMenu?.addEventListener('click', () => { this.clearCurrentPageAnnotations(); closeAnnotateMenu(); });
 
     // Color Swatches, Color Picker & Size Controls
+    const btnAnnotSettingsToggle = this.container.querySelector('#btn-annot-settings-toggle');
+    btnAnnotSettingsToggle?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const tb = this.container?.querySelector('#manga-annotation-toolbar');
+      tb?.classList.toggle('is-settings-open');
+    });
+
     const colorSwatches = this.container.querySelectorAll('.manga-color-swatch');
     colorSwatches?.forEach(btn => {
       btn.addEventListener('click', () => {
@@ -2560,6 +2574,8 @@ export class MangaView {
         if (color) {
           this.annotationColor = color;
           colorSwatches.forEach(b => b.classList.toggle('is-active', b === btn));
+          const dot = this.container?.querySelector('#manga-annot-color-dot');
+          if (dot) dot.style.background = color;
           const pickerInput = this.container?.querySelector('#manga-color-picker-input');
           if (pickerInput) {
             pickerInput.value = resolveCanvasColor(color);
@@ -2571,6 +2587,7 @@ export class MangaView {
           if (this.activeTool !== 'draw' && this.activeTool !== 'eraser') {
             this.setActiveTool('draw');
           }
+          this.container?.querySelector('#manga-annotation-toolbar')?.classList.remove('is-settings-open');
         }
       });
     });
@@ -2581,6 +2598,8 @@ export class MangaView {
       if (customHex) {
         this.annotationColor = customHex;
         colorSwatches.forEach(b => b.classList.remove('is-active'));
+        const dot = this.container?.querySelector('#manga-annot-color-dot');
+        if (dot) dot.style.background = customHex;
         const pickerLabel = this.container?.querySelector('.manga-color-picker-label');
         if (pickerLabel) {
           pickerLabel.style.borderColor = customHex;
@@ -2597,6 +2616,9 @@ export class MangaView {
         const size = parseInt(btn.getAttribute('data-size'), 10) || 4;
         this.annotationLineWidth = size;
         sizeBtns.forEach(b => b.classList.toggle('is-active', b === btn));
+        const sizeLabel = this.container?.querySelector('#manga-annot-size-label');
+        if (sizeLabel) sizeLabel.textContent = `${size}px`;
+        this.container?.querySelector('#manga-annotation-toolbar')?.classList.remove('is-settings-open');
       });
     });
 
@@ -4127,6 +4149,9 @@ export class MangaView {
     const annotToolbar = this.container?.querySelector('#manga-annotation-toolbar');
     if (annotToolbar) {
       annotToolbar.style.display = (tool === 'draw' || tool === 'eraser') ? 'inline-flex' : 'none';
+      if (tool !== 'draw') {
+        annotToolbar.classList.remove('is-settings-open');
+      }
     }
 
     this.updateCursorState();
@@ -4732,6 +4757,51 @@ export class MangaView {
     return merged;
   }
 
+  _mergeExplanatoryCopula(tokens) {
+    if (!Array.isArray(tokens) || tokens.length < 2) return tokens;
+    const stripProlonged = (s) => (s || '').replace(/[ー〜～―‐–—]+$/g, '');
+    const out = [];
+    for (let i = 0; i < tokens.length; i++) {
+      const t0 = tokens[i];
+      const t1 = tokens[i + 1];
+      const t2 = tokens[i + 2];
+      const s0 = (t0?.surface || t0?.text || '').trim();
+      const s1 = (t1?.surface || t1?.text || '').trim();
+      const s2 = (t2?.surface || t2?.text || '').trim();
+      const p0 = (t0?.pos || '').split(',')[0].trim();
+      const p1 = (t1?.pos || '').split(',')[0].trim();
+      const p2 = (t2?.pos || '').split(',')[0].trim();
+      if (s0 === 'な' && p0 === '助動詞' && s1 === 'ん' && p1 === '助詞' && p2 === '助動詞') {
+        const base2 = stripProlonged(s2);
+        if (base2 === 'だ' || base2 === 'です' || base2 === 'だろ' || base2 === 'だろう') {
+          out.push({
+            surface: s0 + s1 + s2,
+            lemma: base2 === 'です' ? 'なんです' : 'なんだ',
+            reading: (t0.reading || s0) + (t1.reading || s1) + (t2.reading || s2),
+            pos: '助動詞'
+          });
+          i += 2;
+          continue;
+        }
+      }
+      if (s0 === 'ん' && p0 === '助詞' && p1 === '助動詞') {
+        const base1 = stripProlonged(s1);
+        if (base1 === 'だ' || base1 === 'です' || base1 === 'だろ' || base1 === 'だろう') {
+          out.push({
+            surface: s0 + s1,
+            lemma: base1 === 'です' ? 'んです' : 'んだ',
+            reading: (t0.reading || s0) + (t1.reading || s1),
+            pos: '助動詞'
+          });
+          i += 1;
+          continue;
+        }
+      }
+      out.push(t0);
+    }
+    return out;
+  }
+
   async processRecognizedSentence(sentence, anchor, ocrSeq = this._ocrSeq) {
     if (!sentence) return;
     const normalizedSentence = this._normalizeJapaneseOcrSpacing(sentence);
@@ -4785,6 +4855,7 @@ export class MangaView {
       if (!backendMerged) {
         tokens = this._mergeMangaTokens(tokens);
       }
+      tokens = this._mergeExplanatoryCopula(tokens);
       if (tokens.length > 0 && this._tokenizeCache) {
         this._setBoundedCache(this._tokenizeCache, normalizedSentence, tokens, 150);
       }

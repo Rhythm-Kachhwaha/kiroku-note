@@ -32,7 +32,7 @@
 
 /* Touch ergonomics & minimum tap targets */
 @media (pointer: coarse), (max-width: 768px) {
-  button:not(.top-chrome button):not(.chrome-action-btn):not(.top-chrome-auth-btn):not(.top-chrome-learner-badge):not(.kanji-search-submit-btn),
+  button:not(.top-chrome button):not(.chrome-action-btn):not(.top-chrome-auth-btn):not(.top-chrome-learner-badge):not(.kanji-search-submit-btn):not(.ime-pill):not(.manga-annotation-toolbar button),
   .btn,
   .tactile-button,
   .tactile-pill,
@@ -231,8 +231,8 @@
     display: flex !important;
     align-items: center !important;
     gap: 0.35rem !important;
-    flex: 1 1 100% !important;
-    width: 100% !important;
+    flex: 0 1 auto !important;
+    width: fit-content !important;
     max-width: 100% !important;
     box-sizing: border-box !important;
     overflow-x: auto !important;
@@ -634,13 +634,33 @@
   }
 
   .vocab-search-bar-row {
-    gap: 0.4rem !important;
-    flex-wrap: wrap !important;
+    gap: 0.35rem !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
   }
 
   .vocab-input-wrap {
-    flex: 1 1 100% !important;
+    order: 1 !important;
+    flex: 1 1 auto !important;
+    width: auto !important;
     min-width: 0 !important;
+  }
+
+  .ime-mode-pills {
+    order: 2 !important;
+    flex-shrink: 0 !important;
+    display: flex !important;
+    align-items: center !important;
+    gap: 3px !important;
+  }
+
+  .ime-pill {
+    width: 34px !important;
+    height: 36px !important;
+    min-width: 34px !important;
+    min-height: 36px !important;
+    padding: 0 !important;
+    font-size: 0.8rem !important;
   }
 
   .vocab-search-input {
@@ -1078,13 +1098,13 @@
   }
 
   .vocab-search-bar-row {
-    flex-wrap: wrap !important;
+    flex-wrap: nowrap !important;
   }
 
   .vocab-search-bar-row input,
   .vocab-search-bar-row .tactile-input {
     min-width: 0 !important;
-    flex: 1 1 180px !important;
+    flex: 1 1 auto !important;
   }
 
   .headword-hero-card,
