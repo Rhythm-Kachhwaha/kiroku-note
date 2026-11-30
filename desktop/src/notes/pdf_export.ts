@@ -1,0 +1,110 @@
+import { PDFDocument } from 'pdf-lib';
+import {
+  PAGE_HEIGHT,
+  PAGE_WIDTH,
+  renderPaperTemplate,
+  renderStrokesToCanvas,
+  renderTextBoxesToCanvas
+} from './ink';
+import type { NotePage, Notebook } from './types';
+
+function dataUrlToUint8Array(dataUrl: string): Uint8Array {
+  const base64 = dataUrl.split(',')[1] || '';
+  const bin = atob(base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return bytes;
+}
+
+export async function exportNotebookToPdfBytes(
+  notebook: Notebook,
+  pages: NotePage[],
+  originalPdfBuffer: ArrayBuffer | null,
+  pageDimensions?: Map<number, { width: number; height: number }>
+): Promise<Uint8Array> {
+  const pageMap = new Map<number, NotePage>();
+  for (const p of pages) {
+    pageMap.set(p.pageNum, p);
+  }
+
+  let pdfDoc: PDFDocument;
+  if (notebook.hasPdf && originalPdfBuffer) {
+    pdfDoc = await PDFDocument.load(originalPdfBuffer);
+  } else {
+    pdfDoc = await PDFDocument.create();
+    const total = Math.max(1, notebook.pageCount || pages.length || 1);
+    for (let i = 1; i <= total; i++) {
+      pdfDoc.addPage([PAGE_WIDTH * 0.5, PAGE_HEIGHT * 0.5]);
+    }
+  }
+
+  const pdfPages = pdfDoc.getPages();
+  for (let i = 0; i < pdfPages.length; i++) {
+    const pageNum = i + 1;
+    const notePage = pageMap.get(pageNum);
+    const hasStrokes = Boolean(notePage?.strokes?.length);
+    const hasText = Boolean(notePage?.textBoxes?.length);
+    const isTemplate = !notebook.hasPdf;
+
+    if (!isTemplate && !hasStrokes && !hasText) continue;
+
+    const pdfPage = pdfPages[i];
+    const { width: pdfW, height: pdfH } = pdfPage.getSize();
+    const dims = pageDimensions?.get(pageNum) || {
+      width: notebook.hasPdf ? pdfW * 2 : PAGE_WIDTH,
+      height: notebook.hasPdf ? pdfH * 2 : PAGE_HEIGHT
+    };
+
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(dims.width));
+    canvas.height = Math.max(1, Math.round(dims.height));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) continue;
+
+    if (isTemplate) {
+      renderPaperTemplate(ctx, notePage?.template || notebook.template, canvas.width, canvas.height, true);
+    }
+    if (notePage?.strokes?.length) {
+      renderStrokesToCanvas(ctx, notePage.strokes);
+    }
+    if (notePage?.textBoxes?.length) {
+      renderTextBoxesToCanvas(ctx, notePage.textBoxes);
+    }
+
+    const pngBytes = dataUrlToUint8Array(canvas.toDataURL('image/png'));
+    canvas.width = 0;
+    canvas.height = 0;
+
+    const pngImage = await pdfDoc.embedPng(pngBytes);
+    pdfPage.drawImage(pngImage, {
+      x: 0,
+      y: 0,
+      width: pdfW,
+      height: pdfH
+    });
+  }
+
+  return pdfDoc.save();
+}
+
+export function triggerPdfDownload(bytes: Uint8Array, filename: string) {
+  const safeName = filename.endsWith('.pdf') ? filename : `${filename}.pdf`;
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const blob = new Blob([copy.buffer], { type: 'application/pdf' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = safeName;
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => {
+    try {
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (_) {}
+  }, 1500);
+}

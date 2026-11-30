@@ -5,7 +5,7 @@
 
 let schemaInitialized = false;
 const initializedDatabases = new Set();
-const SCHEMA_VERSION = 'v5_user_sessions';
+const SCHEMA_VERSION = 'v6_notes_mode';
 
 export function formatTursoArgs(args = []) {
   return args.map(a => {
@@ -414,6 +414,29 @@ export async function initTursoSchema(c) {
       created_at INTEGER NOT NULL,
       result_json TEXT DEFAULT NULL,
       PRIMARY KEY (user_id, event_id)
+    )`,
+
+    `CREATE TABLE IF NOT EXISTS user_notes_notebooks (
+      user_id TEXT NOT NULL,
+      notebook_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      template TEXT NOT NULL DEFAULT 'lined',
+      page_count INTEGER NOT NULL DEFAULT 1,
+      has_pdf INTEGER NOT NULL DEFAULT 0,
+      pdf_filename TEXT DEFAULT '',
+      pdf_size INTEGER DEFAULT 0,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (user_id, notebook_id)
+    )`,
+
+    `CREATE TABLE IF NOT EXISTS user_notes_pages (
+      user_id TEXT NOT NULL,
+      notebook_id TEXT NOT NULL,
+      page_number INTEGER NOT NULL,
+      template TEXT NOT NULL DEFAULT 'lined',
+      data_json TEXT NOT NULL DEFAULT '{}',
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (user_id, notebook_id, page_number)
     )`
   ];
 

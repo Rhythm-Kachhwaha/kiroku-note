@@ -26,7 +26,11 @@ const KEY_STATIC_ASSET_FILES = [
   path.join(DESKTOP_SRC, 'ui', 'views', 'anime.js'),
   path.join(DESKTOP_SRC, 'ui', 'styles', 'views', 'anime.css'),
   path.join(DESKTOP_SRC, 'ui', 'services', 'link_store.js'),
-  path.join(DESKTOP_SRC, 'ui', 'services', 'link_mine.js')
+  path.join(DESKTOP_SRC, 'ui', 'services', 'link_mine.js'),
+  path.join(DESKTOP_SRC, 'ui', 'views', 'notes.js'),
+  path.join(DESKTOP_SRC, 'ui', 'views', 'notes_bundle.js'),
+  path.join(DESKTOP_SRC, 'ui', 'styles', 'views', 'notes.css'),
+  path.join(DESKTOP_SRC, 'ui', 'services', 'notes_storage.js')
 ];
 
 function copyDirRecursive(src, dest) {

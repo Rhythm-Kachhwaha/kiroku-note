@@ -901,6 +901,145 @@ app.delete('/api/user/manga/:book_id/annotations/:page_number', async (c) => {
   return c.json({ ok: true, book_id: bookId, page_number: pageNumber });
 });
 
+app.get('/api/user/notes/notebooks', async (c) => {
+  const auth = await authenticateRequest(c);
+  if (!auth.authenticated || !auth.user?.sub) return c.json({ error: 'Unauthorized' }, 401);
+  const userId = auth.user.sub;
+  await initTursoSchema(c);
+  const res = await queryTurso(c, `
+    SELECT notebook_id, title, template, page_count, has_pdf, pdf_filename, pdf_size, updated_at
+    FROM user_notes_notebooks
+    WHERE user_id = ?
+    ORDER BY updated_at DESC
+  `, [userId]);
+  const rows = res?.rows || [];
+  const notebooks = rows.map(r => ({
+    id: String(r[0]?.value ?? r[0]),
+    title: String(r[1]?.value ?? r[1] ?? 'Untitled Note'),
+    template: String(r[2]?.value ?? r[2] ?? 'lined'),
+    pageCount: Number(r[3]?.value ?? r[3] ?? 1),
+    hasPdf: Boolean(Number(r[4]?.value ?? r[4] ?? 0)),
+    pdfFilename: String(r[5]?.value ?? r[5] ?? ''),
+    pdfSize: Number(r[6]?.value ?? r[6] ?? 0),
+    updatedAt: Number(r[7]?.value ?? r[7] ?? 0) * 1000
+  }));
+  return c.json({ ok: true, notebooks });
+});
+
+app.post('/api/user/notes/notebooks', async (c) => {
+  const auth = await authenticateRequest(c);
+  if (!auth.authenticated || !auth.user?.sub) return c.json({ error: 'Unauthorized' }, 401);
+  const userId = auth.user.sub;
+  const body = await c.req.json().catch(() => ({}));
+  const notebookId = String(body?.id || body?.notebook_id || '').trim();
+  if (!notebookId) return c.json({ error: 'notebook_id required' }, 400);
+  const updatedAtSec = Math.floor(Number(body?.updated_at || body?.updatedAt || Date.now()) / (Number(body?.updated_at || 0) > 1e12 || Number(body?.updatedAt || 0) > 1e12 ? 1000 : 1));
+  await initTursoSchema(c);
+  await queryTurso(c, `
+    INSERT INTO user_notes_notebooks (
+      user_id, notebook_id, title, template, page_count, has_pdf, pdf_filename, pdf_size, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT (user_id, notebook_id) DO UPDATE SET
+      title = excluded.title,
+      template = excluded.template,
+      page_count = excluded.page_count,
+      has_pdf = excluded.has_pdf,
+      pdf_filename = excluded.pdf_filename,
+      pdf_size = excluded.pdf_size,
+      updated_at = excluded.updated_at
+    WHERE excluded.updated_at >= user_notes_notebooks.updated_at OR user_notes_notebooks.updated_at IS NULL
+  `, [
+    userId,
+    notebookId,
+    String(body?.title || 'Untitled Note'),
+    String(body?.template || 'lined'),
+    Math.max(1, Number(body?.pageCount || body?.page_count || 1)),
+    body?.hasPdf || body?.has_pdf ? 1 : 0,
+    String(body?.pdfFilename || body?.pdf_filename || ''),
+    Number(body?.pdfSize || body?.pdf_size || 0) || 0,
+    updatedAtSec
+  ]);
+  return c.json({ ok: true, id: notebookId, updated_at: updatedAtSec });
+});
+
+app.delete('/api/user/notes/notebooks/:notebook_id', async (c) => {
+  const auth = await authenticateRequest(c);
+  if (!auth.authenticated || !auth.user?.sub) return c.json({ error: 'Unauthorized' }, 401);
+  const userId = auth.user.sub;
+  const notebookId = c.req.param('notebook_id');
+  await initTursoSchema(c);
+  await executeTursoTransaction(c, [
+    { sql: `DELETE FROM user_notes_notebooks WHERE user_id = ? AND notebook_id = ?`, args: [userId, notebookId] },
+    { sql: `DELETE FROM user_notes_pages WHERE user_id = ? AND notebook_id = ?`, args: [userId, notebookId] },
+    { sql: `DELETE FROM user_manga_chunks WHERE user_id = ? AND book_id = ?`, args: [userId, `note_${notebookId}`] },
+    { sql: `DELETE FROM user_manga_upload_manifests WHERE user_id = ? AND book_id = ?`, args: [userId, `note_${notebookId}`] }
+  ]);
+  return c.json({ ok: true, id: notebookId });
+});
+
+app.get('/api/user/notes/:notebook_id/pages', async (c) => {
+  const auth = await authenticateRequest(c);
+  if (!auth.authenticated || !auth.user?.sub) return c.json({ error: 'Unauthorized' }, 401);
+  const userId = auth.user.sub;
+  const notebookId = c.req.param('notebook_id');
+  await initTursoSchema(c);
+  const res = await queryTurso(c, `
+    SELECT page_number, template, data_json, updated_at
+    FROM user_notes_pages
+    WHERE user_id = ? AND notebook_id = ?
+    ORDER BY page_number ASC
+  `, [userId, notebookId]);
+  const rows = res?.rows || [];
+  const pages = rows.map(r => {
+    let data = { strokes: [], textBoxes: [] };
+    try {
+      const parsed = JSON.parse(String((r[2]?.value ?? r[2]) || '{}'));
+      if (parsed && typeof parsed === 'object') {
+        data = {
+          strokes: Array.isArray(parsed.strokes) ? parsed.strokes : [],
+          textBoxes: Array.isArray(parsed.textBoxes) ? parsed.textBoxes : []
+        };
+      }
+    } catch (_) {}
+    return {
+      pageNum: Number(r[0]?.value ?? r[0]),
+      template: String(r[1]?.value ?? r[1] ?? 'lined'),
+      strokes: data.strokes,
+      textBoxes: data.textBoxes,
+      updatedAt: Number(r[3]?.value ?? r[3] ?? 0) * 1000
+    };
+  });
+  return c.json({ ok: true, notebook_id: notebookId, pages });
+});
+
+app.post('/api/user/notes/:notebook_id/pages', async (c) => {
+  const auth = await authenticateRequest(c);
+  if (!auth.authenticated || !auth.user?.sub) return c.json({ error: 'Unauthorized' }, 401);
+  const userId = auth.user.sub;
+  const notebookId = c.req.param('notebook_id');
+  const body = await c.req.json().catch(() => ({}));
+  const pageNumber = Math.max(1, Number(body?.pageNum || body?.page_number || 1));
+  const template = String(body?.template || 'lined');
+  const dataJson = typeof body?.data_json === 'string'
+    ? body.data_json
+    : JSON.stringify({
+        strokes: Array.isArray(body?.strokes) ? body.strokes : [],
+        textBoxes: Array.isArray(body?.textBoxes) ? body.textBoxes : []
+      });
+  const updatedAtSec = Math.floor(Number(body?.updated_at || body?.updatedAt || Date.now()) / (Number(body?.updated_at || 0) > 1e12 || Number(body?.updatedAt || 0) > 1e12 ? 1000 : 1));
+  await initTursoSchema(c);
+  await queryTurso(c, `
+    INSERT INTO user_notes_pages (user_id, notebook_id, page_number, template, data_json, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT (user_id, notebook_id, page_number) DO UPDATE SET
+      template = excluded.template,
+      data_json = excluded.data_json,
+      updated_at = excluded.updated_at
+    WHERE excluded.updated_at >= user_notes_pages.updated_at OR user_notes_pages.updated_at IS NULL
+  `, [userId, notebookId, pageNumber, template, dataJson, updatedAtSec]);
+  return c.json({ ok: true, notebook_id: notebookId, page_number: pageNumber, updated_at: updatedAtSec });
+});
+
 app.delete('/api/user/manga/:book_id/chunks', async (c) => {
   const auth = await authenticateRequest(c);
   if (!auth.authenticated || !auth.user?.sub) return c.json({ error: 'Unauthorized' }, 401);

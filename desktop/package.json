@@ -9,6 +9,7 @@
   "scripts": {
     "start": "node bin/launch.js",
     "dev": "node bin/launch.js",
+    "build:notes": "esbuild src/notes/index.tsx --bundle --format=esm --jsx=automatic --jsx-import-source=preact --minify --outfile=src/ui/views/notes_bundle.js",
     "test": "node --test --test-concurrency=1 tests/*.test.js tests/smoke_test.js",
     "verify": "node --test --test-concurrency=1 tests/*.test.js tests/smoke_test.js",
     "build": "powershell -ExecutionPolicy Bypass -File ../release/build-desktop.ps1"
@@ -16,9 +17,14 @@
   "devDependencies": {
     "@fontsource/epilogue": "^5.3.0",
     "@fontsource/noto-serif": "^5.3.0",
-    "electron": "^34.0.0"
+    "electron": "^34.0.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
   },
   "dependencies": {
-    "@rive-app/canvas": "^2.49.0"
+    "@rive-app/canvas": "^2.49.0",
+    "pdf-lib": "^1.17.1",
+    "perfect-freehand": "^1.2.3",
+    "preact": "^11.2.0"
   }
 }
