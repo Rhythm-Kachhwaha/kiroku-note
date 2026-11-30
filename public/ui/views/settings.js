@@ -11,6 +11,7 @@ import { renderAssetSlot } from '../assets_map.js';
 import { getUniversalJlptLevel, setUniversalJlptLevel, getUniversalAnkiDeck, setUniversalAnkiDeck } from '../utils/learner.js';
 import { escapeHtml } from '../utils/sanitizer.js';
 import { AuthModal } from '../components/auth_modal.js';
+import { isCloudWebMode } from '../utils/platform.js';
 
 export class SettingsView {
   constructor(router) {
@@ -510,6 +511,19 @@ export class SettingsView {
         </div>
       </div>
     `;
+
+    if (isCloudWebMode()) {
+      const cloudHiddenIds = [
+        'settings-section-anki',
+        'tab-btn-anki-dict',
+        'settings-hotkeys-card',
+        'settings-section-system',
+      ];
+      cloudHiddenIds.forEach((id) => {
+        const el = this.container?.querySelector(`#${id}`);
+        if (el) el.style.display = 'none';
+      });
+    }
   }
 
   showError(message) {

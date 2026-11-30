@@ -6,7 +6,7 @@
 
 import { apiClient } from '../services/api_client.js';
 import { renderAssetSlot } from '../assets_map.js';
-import { getUniversalJlptLevel, getUniversalAnkiDeck, setUniversalAnkiDeck } from '../utils/learner.js';
+import { getUniversalJlptLevel, getCachedJlptLevel, getUniversalAnkiDeck, setUniversalAnkiDeck } from '../utils/learner.js';
 
 export class KanjiView {
   constructor(router) {
@@ -21,9 +21,8 @@ export class KanjiView {
     this.currentStrokeIndex = 0;
     this.strokePaths = [];
     this.strokeNumbers = [];
-    const storedLevel = (typeof localStorage !== 'undefined' &&
-      (localStorage.getItem('learner_jlpt_level') || localStorage.getItem('learner.jlptLevel'))) || null;
-    this.activeLevel = storedLevel || 'N3';
+    const storedLevel = getCachedJlptLevel();
+    this.activeLevel = storedLevel || '';
     this.isBrowseOpen = false;
     this.browseLimit = '36';
     this.browseLoadedLevel = null;
@@ -32,7 +31,7 @@ export class KanjiView {
     // List View & Study List state
     this.viewMode = 'grid'; // 'grid' | 'list'
     this.isCoverMode = false;
-    this.listLevel = storedLevel || 'N3';
+    this.listLevel = storedLevel || '';
     this.listItems = [];
     this.listTotalCount = 0;
     this.listOffset = 0;

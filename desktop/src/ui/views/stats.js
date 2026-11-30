@@ -6,7 +6,7 @@
 
 import { apiClient } from '../services/api_client.js';
 import { escapeHtml } from '../utils/sanitizer.js';
-import { getUniversalJlptLevel } from '../utils/learner.js';
+import { getUniversalJlptLevel, getCachedJlptLevel } from '../utils/learner.js';
 
 export class StatsView {
   constructor(router) {
@@ -26,7 +26,7 @@ export class StatsView {
     this.cardStats = null;
     this.wordStats = null;
     this.grammarStats = null;
-    this.learnerLevel = 'N4';
+    this.learnerLevel = getCachedJlptLevel() || '';
     this._levelListener = null;
     this._lastStatsLoadAt = 0;
   }
@@ -832,9 +832,9 @@ export class StatsView {
       const q = this.searchQuery;
       cards = cards.filter((c) => {
         return (c.expression && c.expression.toLowerCase().includes(q)) ||
-               (c.reading && c.reading.toLowerCase().includes(q)) ||
-               (c.meaning && c.meaning.toLowerCase().includes(q)) ||
-               (c.deck_name && c.deck_name.toLowerCase().includes(q));
+          (c.reading && c.reading.toLowerCase().includes(q)) ||
+          (c.meaning && c.meaning.toLowerCase().includes(q)) ||
+          (c.deck_name && c.deck_name.toLowerCase().includes(q));
       });
     }
 

@@ -21,7 +21,7 @@ import {
 } from './study_bursts.js';
 import { escapeHtml, renderStudyText, sanitizePromptMarkup } from '../utils/sanitizer.js';
 import { renderAssetSlot } from '../assets_map.js';
-import { getUniversalJlptLevel } from '../utils/learner.js';
+import { getUniversalJlptLevel, getCachedJlptLevel } from '../utils/learner.js';
 import {
   clearStoredSession,
   decideSessionRecovery,
@@ -134,7 +134,7 @@ export class StudyView {
     this.practiceItems = [];
     this.currentQuestionIndex = 0;
     this.hasAnswered = false;
-    this.activeLevel = 'N4';
+    this.activeLevel = getCachedJlptLevel() || '';
     this.selectedCount = 10;
     this.selectedSessionType = 'practice';
     this.selectedCategory = 'all';

@@ -6,7 +6,7 @@
 
 import { apiClient } from '../services/api_client.js';
 import { escapeHtml } from '../utils/sanitizer.js';
-import { getUniversalJlptLevel } from '../utils/learner.js';
+import { getUniversalJlptLevel, getCachedJlptLevel } from '../utils/learner.js';
 
 export class StatsView {
   constructor(router) {
@@ -26,7 +26,7 @@ export class StatsView {
     this.cardStats = null;
     this.wordStats = null;
     this.grammarStats = null;
-    this.learnerLevel = 'N4';
+    this.learnerLevel = getCachedJlptLevel() || '';
     this._levelListener = null;
     this._lastStatsLoadAt = 0;
   }

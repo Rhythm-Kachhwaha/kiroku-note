@@ -841,6 +841,10 @@ export class MangaView {
       cancelAnimationFrame(this._panRafId);
       this._panRafId = null;
     }
+    if (this._canvasResizeObserver) {
+      this._canvasResizeObserver.disconnect();
+      this._canvasResizeObserver = null;
+    }
     this._cleanupReaderResources();
     this._detachGlobalListeners();
     if (this.boundMouseBackHandler) {
@@ -2326,6 +2330,10 @@ export class MangaView {
     this.clearBubbleOverlays();
     this.resetZoom();
     this.bookmarkDrawerOpen = false;
+    if (this._canvasResizeObserver) {
+      this._canvasResizeObserver.disconnect();
+      this._canvasResizeObserver = null;
+    }
     this._cleanupReaderResources();
     if (this._docAnnotateCloseHandler && typeof document !== 'undefined') {
       document.removeEventListener('click', this._docAnnotateCloseHandler);
@@ -3158,7 +3166,11 @@ export class MangaView {
 
     try {
       this.updateLoadingStatus('Initializing pages...', 'Parsing volume contents');
-      this._cleanupReaderResources();
+      if (this._canvasResizeObserver) {
+      this._canvasResizeObserver.disconnect();
+      this._canvasResizeObserver = null;
+    }
+    this._cleanupReaderResources();
       // Sniff magic bytes to guarantee cbz vs pdf detection
       if (buffer && buffer.byteLength >= 4) {
         const header = new Uint8Array(buffer, 0, 4);
@@ -3672,14 +3684,18 @@ export class MangaView {
     this.applyZoom();
 
     // Resolve prebaked OCR or cached bubbles for current spread (handles both single & 2-page spreads)
-    this.detectedBubbles = this.resolveBubblesForCurrentPage(canvas);
-
-    if (this.detectedBubbles && this.detectedBubbles.length > 0) {
-      const cacheKey = `${this.currentBook?.id}_p${this.currentPage}_${this.spreadMode}`;
-      this._setBoundedCache(this.bubbleCache, cacheKey, this.detectedBubbles, 40);
-      this.renderBubbleOverlays();
-    } else {
+    const displayMode = this.currentBook?.bubbleDisplay || 'show';
+    if (displayMode === 'hidden') {
       this.clearBubbleOverlays();
+    } else {
+      this.detectedBubbles = this.resolveBubblesForCurrentPage(canvas);
+      if (this.detectedBubbles && this.detectedBubbles.length > 0) {
+        const cacheKey = `${this.currentBook?.id}_p${this.currentPage}_${this.spreadMode}`;
+        this._setBoundedCache(this.bubbleCache, cacheKey, this.detectedBubbles, 40);
+        this.renderBubbleOverlays();
+      } else {
+        this.clearBubbleOverlays();
+      }
     }
 
     // Sync and render in-viewer annotations (CSS width/height: 100% keeps it aligned at all zooms)
@@ -5492,12 +5508,12 @@ export class MangaView {
     const isDouble = this.spreadMode === 'double' && this.currentPage < this.pageCount;
     const spreadCacheKey = `${bookId}_p${this.currentPage}_${this.spreadMode}`;
 
-    // 1. If dynamic detection exists for this exact spread mode, prefer it
-    if (this.bubbleCache.has(spreadCacheKey)) {
-      return this.bubbleCache.get(spreadCacheKey) || [];
+    // 1. If dynamic detection exists for this exact spread mode, prefer it (only if non-empty)
+    if (this.bubbleCache.has(spreadCacheKey) && (this.bubbleCache.get(spreadCacheKey) || []).length > 0) {
+      return this.bubbleCache.get(spreadCacheKey);
     }
-    if (this.prefetchOcrCache.has(spreadCacheKey)) {
-      return this.prefetchOcrCache.get(spreadCacheKey) || [];
+    if (this.prefetchOcrCache.has(spreadCacheKey) && (this.prefetchOcrCache.get(spreadCacheKey) || []).length > 0) {
+      return this.prefetchOcrCache.get(spreadCacheKey);
     }
 
     // 2. Single page mode (or last remaining page of a volume)
@@ -5581,13 +5597,28 @@ export class MangaView {
     return mappedBubbles;
   }
 
-  renderBubbleOverlays() {
+  renderBubbleOverlays(retryCount = 0) {
     const overlayLayer = this.container?.querySelector('#manga-bubble-overlay-layer');
     const canvas = this.container?.querySelector('#manga-canvas');
     if (!overlayLayer || !canvas) return;
+    if ((this.currentBook?.bubbleDisplay || 'show') === 'hidden') return;
+
+    const rect = canvas.getBoundingClientRect();
+    if ((rect.width < 10 || rect.height < 10) && retryCount < 6) {
+      requestAnimationFrame(() => this.renderBubbleOverlays(retryCount + 1));
+      return;
+    }
+
+    if (!this._canvasResizeObserver && typeof ResizeObserver !== 'undefined') {
+      this._canvasResizeObserver = new ResizeObserver(() => {
+        if (this.activeMode === 'reader' && this.detectedBubbles?.length > 0 && (this.currentBook?.bubbleDisplay || 'show') !== 'hidden') {
+          this.renderBubbleOverlays(0);
+        }
+      });
+      this._canvasResizeObserver.observe(canvas);
+    }
 
     overlayLayer.innerHTML = '';
-    const rect = canvas.getBoundingClientRect();
     const offsetX = canvas.offsetLeft || 0;
     const offsetY = canvas.offsetTop || 0;
     const fragment = document.createDocumentFragment();
@@ -5700,14 +5731,25 @@ export class MangaView {
     this.popoverVisible = true;
     popover.style.display = 'flex';
 
-    const popWidth = Math.min(350, window.innerWidth - 24);
-    const popHeight = 300;
+    if (this._popoverUserMoved && popover.style.left && popover.style.top) {
+      return;
+    }
+
+    const popWidth = Math.min(350, window.innerWidth - 16);
+    const popHeight = Math.min(300, Math.round(window.innerHeight * 0.45));
     popover.style.width = `${popWidth}px`;
-    let posX = Math.max(12, Math.min(window.innerWidth - popWidth - 12, anchor ? anchor.x : 50));
-    let posY = Math.max(50, Math.min(window.innerHeight - popHeight - 60, anchor ? anchor.y : 100));
+    const isMobile = window.innerWidth <= 768;
+    let posX = isMobile
+      ? Math.max(8, Math.round((window.innerWidth - popWidth) / 2))
+      : Math.max(12, Math.min(window.innerWidth - popWidth - 12, anchor ? anchor.x : 50));
+    let posY = isMobile
+      ? Math.max(56, window.innerHeight - popHeight - 92)
+      : Math.max(50, Math.min(window.innerHeight - popHeight - 60, anchor ? anchor.y : 100));
 
     popover.style.left = `${posX}px`;
     popover.style.top = `${posY}px`;
+    popover.style.right = 'auto';
+    popover.style.bottom = 'auto';
   }
 
   closePopover() {
@@ -5721,6 +5763,7 @@ export class MangaView {
     const header = this.container?.querySelector('#manga-popover-header');
     if (!popover || !header) return;
 
+    header.style.touchAction = 'none';
     let isDragging = false;
     let startX = 0;
     let startY = 0;
@@ -5730,46 +5773,52 @@ export class MangaView {
     const onPointerDown = (e) => {
       if (e.target.closest('button')) return;
       isDragging = true;
+      this._popoverUserMoved = true;
       header.style.cursor = 'grabbing';
       startX = e.clientX;
       startY = e.clientY;
-      initialLeft = popover.offsetLeft;
-      initialTop = popover.offsetTop;
+      const rect = popover.getBoundingClientRect();
+      initialLeft = rect.left;
+      initialTop = rect.top;
+      popover.style.right = 'auto';
+      popover.style.bottom = 'auto';
+      try {
+        header.setPointerCapture?.(e.pointerId);
+      } catch (_) {}
 
       const onPointerMove = (ev) => {
         if (!isDragging) return;
         const dx = ev.clientX - startX;
         const dy = ev.clientY - startY;
 
-        const maxLeft = Math.max(10, window.innerWidth - popover.offsetWidth - 10);
-        const maxTop = Math.max(10, window.innerHeight - popover.offsetHeight - 10);
+        const maxLeft = Math.max(8, window.innerWidth - popover.offsetWidth - 8);
+        const maxTop = Math.max(48, window.innerHeight - popover.offsetHeight - 8);
 
-        const newLeft = Math.max(10, Math.min(maxLeft, initialLeft + dx));
-        const newTop = Math.max(10, Math.min(maxTop, initialTop + dy));
+        const newLeft = Math.max(8, Math.min(maxLeft, initialLeft + dx));
+        const newTop = Math.max(48, Math.min(maxTop, initialTop + dy));
 
         popover.style.left = `${newLeft}px`;
         popover.style.top = `${newTop}px`;
+        if (ev.cancelable) ev.preventDefault();
       };
 
-      const onPointerUp = () => {
+      const onPointerUp = (ev) => {
         isDragging = false;
         header.style.cursor = 'grab';
+        try {
+          header.releasePointerCapture?.(ev?.pointerId);
+        } catch (_) {}
         window.removeEventListener('pointermove', onPointerMove);
         window.removeEventListener('pointerup', onPointerUp);
         window.removeEventListener('pointercancel', onPointerUp);
-        window.removeEventListener('mousemove', onPointerMove);
-        window.removeEventListener('mouseup', onPointerUp);
       };
 
-      window.addEventListener('pointermove', onPointerMove);
+      window.addEventListener('pointermove', onPointerMove, { passive: false });
       window.addEventListener('pointerup', onPointerUp);
       window.addEventListener('pointercancel', onPointerUp);
-      window.addEventListener('mousemove', onPointerMove);
-      window.addEventListener('mouseup', onPointerUp);
       if (e.cancelable) e.preventDefault();
     };
 
-    header.addEventListener('mousedown', onPointerDown);
     header.addEventListener('pointerdown', onPointerDown);
   }
 

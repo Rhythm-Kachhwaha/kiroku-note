@@ -2709,7 +2709,8 @@ async function _handleGetLearnerSettings(c, next) {
     try { prefs = JSON.parse(String(_cellVal(r[2], '{}') || '{}')); } catch (_) {}
   }
   const ankiDeck = r ? String(_cellVal(r[0], '') || '') : (prefs.anki_deck || '');
-  const learnerLevel = r ? String(_cellVal(r[1], 'N4') || 'N4') : (prefs.learner_level || 'N4');
+  const rawLevel = r ? String(_cellVal(r[1], '') || '') : (prefs.learner_level || '');
+  const learnerLevel = /^N[1-5]$/i.test(rawLevel.trim()) ? rawLevel.trim().toUpperCase() : '';
   const updatedAt = r ? Number(_cellVal(r[3], 0) || 0) : 0;
   return c.json({
     ok: true,
@@ -2743,7 +2744,9 @@ async function _handleUpdateLearnerSettings(c, next) {
   }
   mergedPrefs = { ...mergedPrefs, ...prefs };
   const ankiDeck = String(prefs?.anki_deck ?? (prevRow ? _cellVal(prevRow[0], '') : '') ?? '').trim();
-  const learnerLevel = String(prefs?.learner_level ?? (prevRow ? _cellVal(prevRow[1], 'N4') : 'N4') ?? 'N4').trim();
+  const rawPrevLevel = prevRow ? String(_cellVal(prevRow[1], '') || '') : '';
+  const rawNextLevel = prefs?.learner_level !== undefined ? String(prefs.learner_level || '') : rawPrevLevel;
+  const learnerLevel = /^N[1-5]$/i.test(rawNextLevel.trim()) ? rawNextLevel.trim().toUpperCase() : '';
 
   await queryTurso(c, `
     INSERT INTO user_preferences (user_id, anki_deck, learner_level, prefs_json, updated_at)

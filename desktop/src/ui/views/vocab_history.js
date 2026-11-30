@@ -7,7 +7,8 @@
 
 import { apiClient } from '../services/api_client.js';
 import { escapeHtml } from '../utils/sanitizer.js';
-import { getUniversalJlptLevel, getUniversalAnkiDeck } from '../utils/learner.js';
+import { getUniversalJlptLevel, getCachedJlptLevel, getUniversalAnkiDeck } from '../utils/learner.js';
+import { isCloudWebMode } from '../utils/platform.js';
 
 export class VocabHistoryView {
   constructor(router) {
@@ -27,7 +28,7 @@ export class VocabHistoryView {
     this.totalCards = 0;
     this.isLoading = false;
     this.lastError = null;
-    this.learnerLevel = 'N4';
+    this.learnerLevel = getCachedJlptLevel() || '';
     this.gaps = [];
     this.miningWords = new Set();
     this._levelListener = null;
@@ -144,6 +145,7 @@ export class VocabHistoryView {
   }
 
   render() {
+    const isCloud = isCloudWebMode();
     this.container.innerHTML = `
       <div class="history-view-wrapper">
         <div class="history-view-container">
@@ -151,16 +153,17 @@ export class VocabHistoryView {
           <div class="history-header-section">
             <div class="history-title-row">
               <div class="history-title-group">
-                <h1 class="history-page-title">Mined cards and Anki sync</h1>
-                <p class="history-page-sub">Local cards stored in SQLite with background AnkiConnect synchronization.</p>
+                <h1 class="history-page-title">${isCloud ? 'Mined cards' : 'Mined cards and Anki sync'}</h1>
+                <p class="history-page-sub">${isCloud ? 'Saved vocabulary cards synced with Kiroku Cloud.' : 'Mined cards with background AnkiConnect synchronization.'}</p>
               </div>
               <div class="history-header-actions">
+                ${isCloud ? '' : `
                 <button class="tactile-btn tactile-btn-primary" id="btn-sync-all-pending">
                   <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
                     <path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0 0 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 0 0 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/>
                   </svg>
                   <span>Sync pending to Anki</span>
-                </button>
+                </button>`}
                 <button class="tactile-btn" id="btn-export-csv" title="Export cards collection">
                   <span>Export</span>
                 </button>
@@ -188,12 +191,13 @@ export class VocabHistoryView {
               </div>
             </div>
 
-            <!-- 5 Telemetry Metric Pods -->
+            <!-- Telemetry Metric Pods -->
             <div class="metrics-grid">
               <div class="metric-pod tactile-card">
                 <span class="metric-label">Total mined</span>
                 <span class="metric-value" id="metric-total">0</span>
               </div>
+              ${isCloud ? '' : `
               <div class="metric-pod tactile-card">
                 <span class="metric-label text-green">Synced to Anki</span>
                 <span class="metric-value text-green" id="metric-synced">0</span>
@@ -205,7 +209,7 @@ export class VocabHistoryView {
               <div class="metric-pod tactile-card">
                 <span class="metric-label text-red">Failed sync</span>
                 <span class="metric-value text-red" id="metric-failed">0</span>
-              </div>
+              </div>`}
               <div class="metric-pod tactile-card">
                 <span class="metric-label text-gold">Today's mined</span>
                 <span class="metric-value text-gold" id="metric-today">0</span>
@@ -247,13 +251,14 @@ export class VocabHistoryView {
                 <button type="button" class="filter-pill filter-source-pill" data-source="vocab_gap">Gaps</button>
               </div>
 
+              ${isCloud ? '' : `
               <div class="toolbar-filter-group toolbar-status-filter" data-filter-type="status" role="radiogroup" aria-label="Status Filter" style="display: flex; gap: 0.25rem; align-items: center;">
                 <span class="text-xs text-muted font-mono">Status:</span>
                 <button type="button" class="filter-pill filter-status-pill is-active" data-filter="all">All</button>
                 <button type="button" class="filter-pill filter-status-pill" data-filter="synced">Synced</button>
                 <button type="button" class="filter-pill filter-status-pill" data-filter="pending">Pending</button>
                 <button type="button" class="filter-pill filter-status-pill" data-filter="failed">Failed</button>
-              </div>
+              </div>`}
             </div>
           </div>
 
@@ -264,12 +269,13 @@ export class VocabHistoryView {
               <span class="text-sm text-secondary">cards selected</span>
             </div>
             <div class="bulk-actions-group" style="display: flex; align-items: center; gap: 0.5rem;">
+              ${isCloud ? '' : `
               <button class="tactile-btn tactile-btn-sm tactile-btn-primary" id="btn-bulk-sync">
                 <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
                   <path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74C4.46 8.97 4 10.43 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/>
                 </svg>
                 <span>Sync Selected</span>
-              </button>
+              </button>`}
               <button class="tactile-btn tactile-btn-sm text-red" id="btn-bulk-delete">
                 <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
                   <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/>
@@ -302,13 +308,13 @@ export class VocabHistoryView {
                   <th class="col-reading">Reading</th>
                   <th class="col-meaning">Meaning</th>
                   <th class="col-deck">Deck</th>
-                  <th class="col-status">Sync Status</th>
+                  ${isCloud ? '' : '<th class="col-status">Sync Status</th>'}
                   <th class="col-actions"></th>
                 </tr>
               </thead>
               <tbody id="cards-tbody">
                 <tr>
-                  <td colspan="7" class="text-center py-6 text-muted">Loading cards collection...</td>
+                  <td colspan="${isCloud ? 6 : 7}" class="text-center py-6 text-muted">Loading cards collection...</td>
                 </tr>
               </tbody>
             </table>
@@ -812,10 +818,11 @@ export class VocabHistoryView {
     const tbody = document.getElementById('cards-tbody');
     if (!tbody) return;
 
+    const isCloud = isCloudWebMode();
     const checkAll = document.getElementById('check-select-all');
     if (this.cards.length === 0) {
       if (checkAll) checkAll.checked = false;
-      tbody.innerHTML = `<tr><td colspan="7" class="text-center py-6 text-muted">No cards found matching your criteria.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="${isCloud ? 6 : 7}" class="text-center py-6 text-muted">No cards found matching your criteria.</td></tr>`;
       this.updateBulkBar();
       return;
     }
@@ -833,9 +840,7 @@ export class VocabHistoryView {
           <td class="col-reading text-secondary">${escapeHtml(card.reading || '')}</td>
           <td class="col-meaning text-truncate">${escapeHtml(card.meaning || '')}</td>
           <td class="col-deck font-mono text-sm">${escapeHtml(card.deck_name || card.deck || 'Default')}</td>
-          <td class="col-status">
-            <span class="table-status-pill ${escapeHtml(statusClass)}">${escapeHtml(statusLabel)}</span>
-          </td>
+          ${isCloud ? '' : `<td class="col-status"><span class="table-status-pill ${escapeHtml(statusClass)}">${escapeHtml(statusLabel)}</span></td>`}
           <td class="col-actions">
             <button class="tactile-btn tactile-btn-sm btn-inspect-card" data-id="${escapeHtml(card.id || '')}">Inspect</button>
           </td>
@@ -920,14 +925,15 @@ export class VocabHistoryView {
         </div>
       ` : ''}
 
+      ${isCloudWebMode() ? '' : `
       <div class="inspector-field">
         <label>Anki note ID</label>
         <p class="font-mono text-gold">${escapeHtml(String(card.anki_note_id || 'Not synced yet'))}</p>
-      </div>
+      </div>`}
 
       <div class="inspector-actions">
         <button class="tactile-btn tactile-btn-primary" id="btn-drawer-save-card">Save Changes</button>
-        <button class="tactile-btn" id="btn-drawer-sync">Sync to Anki</button>
+        ${isCloudWebMode() ? '' : '<button class="tactile-btn" id="btn-drawer-sync">Sync to Anki</button>'}
         <button class="tactile-btn text-red" id="btn-drawer-delete">Delete card</button>
       </div>
     `;

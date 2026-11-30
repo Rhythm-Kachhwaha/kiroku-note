@@ -5,26 +5,44 @@
  */
 
 import { apiClient } from '../services/api_client.js';
+import { isCloudWebMode } from './platform.js';
+
+const VALID_JLPT_LEVELS = ['N5', 'N4', 'N3', 'N2', 'N1'];
+
+function normalizeJlptLevel(lvl) {
+  if (!lvl) return null;
+  const upper = String(lvl).trim().toUpperCase();
+  return VALID_JLPT_LEVELS.includes(upper) ? upper : null;
+}
 
 // 0. Synchronous fast cache initialization from local storage
-let cachedLevel = (typeof localStorage !== 'undefined' &&
-  (localStorage.getItem('learner_jlpt_level') || localStorage.getItem('learner.jlptLevel'))) || null;
+let cachedLevel = normalizeJlptLevel(
+  typeof localStorage !== 'undefined' &&
+  (localStorage.getItem('learner_jlpt_level') || localStorage.getItem('learner.jlptLevel'))
+);
+
+export function getCachedJlptLevel() {
+  if (cachedLevel) return cachedLevel;
+  if (typeof localStorage !== 'undefined') {
+    try {
+      const local = normalizeJlptLevel(
+        localStorage.getItem('learner_jlpt_level') || localStorage.getItem('learner.jlptLevel')
+      );
+      if (local) {
+        cachedLevel = local;
+        return local;
+      }
+    } catch (_) {}
+  }
+  return null;
+}
 
 export async function getUniversalJlptLevel() {
   if (cachedLevel) return cachedLevel;
 
   // 1. Try fast synchronous localStorage
-  if (typeof localStorage !== 'undefined') {
-    try {
-      const local = localStorage.getItem('learner_jlpt_level') || localStorage.getItem('learner.jlptLevel');
-      if (local) {
-        cachedLevel = local;
-        return local;
-      }
-    } catch (err) {
-      console.debug('[Learner] Fast localStorage read error:', err);
-    }
-  }
+  const local = getCachedJlptLevel();
+  if (local) return local;
 
   // 2. Try chrome storage local (extension / shim)
   if (typeof window !== 'undefined' && window.chrome?.storage?.local) {
@@ -32,7 +50,7 @@ export async function getUniversalJlptLevel() {
       const stored = await new Promise((resolve) => {
         window.chrome.storage.local.get(['learner.jlptLevel', 'learner_jlpt_level'], resolve);
       });
-      const lvl = stored?.['learner.jlptLevel'] || stored?.['learner_jlpt_level'];
+      const lvl = normalizeJlptLevel(stored?.['learner.jlptLevel'] || stored?.['learner_jlpt_level']);
       if (lvl) {
         cachedLevel = lvl;
         if (typeof localStorage !== 'undefined') {
@@ -48,7 +66,7 @@ export async function getUniversalJlptLevel() {
   // 3. Try backend
   try {
     const res = await apiClient.getLearnerSettings();
-    const backendLevel = res?.preferences?.learner_level || res?.learner_level;
+    const backendLevel = normalizeJlptLevel(res?.preferences?.learner_level || res?.learner_level);
     if (backendLevel) {
       cachedLevel = backendLevel;
       if (typeof localStorage !== 'undefined') {
@@ -66,14 +84,13 @@ export async function getUniversalJlptLevel() {
     console.debug('[Learner] Backend level fallback:', err);
   }
 
-  cachedLevel = cachedLevel || 'N3';
   return cachedLevel;
 }
 
 export async function refreshUniversalJlptLevel() {
   try {
     const res = await apiClient.getLearnerSettings();
-    const backendLevel = res?.preferences?.learner_level || res?.learner_level;
+    const backendLevel = normalizeJlptLevel(res?.preferences?.learner_level || res?.learner_level);
     if (backendLevel) {
       cachedLevel = backendLevel;
       if (typeof localStorage !== 'undefined') {
@@ -93,11 +110,12 @@ export async function refreshUniversalJlptLevel() {
   } catch (err) {
     console.debug('[Learner] Refresh level error:', err);
   }
-  return cachedLevel || 'N3';
+  return cachedLevel;
 }
 
 export async function setUniversalJlptLevel(level) {
-  const normalized = (level || cachedLevel || 'N3').toUpperCase();
+  const normalized = normalizeJlptLevel(level) || cachedLevel;
+  if (!normalized) return null;
   cachedLevel = normalized;
 
   // 1. Fast synchronous localStorage
@@ -147,6 +165,7 @@ let cachedAnkiDeck = (typeof localStorage !== 'undefined' &&
    localStorage.getItem('vocab.selectedDeck'))) || null;
 
 export async function getUniversalAnkiDeck() {
+  if (isCloudWebMode()) return 'Default';
   if (cachedAnkiDeck && cachedAnkiDeck.trim()) return cachedAnkiDeck.trim();
 
   if (typeof localStorage !== 'undefined') {

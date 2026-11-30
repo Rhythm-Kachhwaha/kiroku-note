@@ -9,7 +9,7 @@
 
 import { studyClient } from '../services/study_client.js';
 import { escapeHtml, renderStudyText, sanitizePromptMarkup } from '../utils/sanitizer.js';
-import { getUniversalJlptLevel } from '../utils/learner.js';
+import { getUniversalJlptLevel, getCachedJlptLevel } from '../utils/learner.js';
 import { clearStoredSession, readStoredSession, writeStoredSession } from '../utils/session_recovery.js';
 
 function extractPassageContent(item) {
@@ -30,7 +30,7 @@ export class TestView {
     this.activeListenerCount = 0;
     this.container = null;
     this.sessionId = null;
-    this.activeLevel = 'N4';
+    this.activeLevel = getCachedJlptLevel() || '';
     this.selectedScope = 'full'; // 'full' | 'knowledge' | 'reading' | 'listening'
     this.selectedFormatFilter = 'all'; // 'all' | 'F1' | 'F2' | 'F3_F4' | 'F5_F6'
     this.sections = [];

@@ -11,7 +11,8 @@
 
 import { apiClient } from '../../services/api_client.js';
 import { escapeHtml } from '../../utils/sanitizer.js';
-import { getUniversalJlptLevel, getUniversalAnkiDeck } from '../../utils/learner.js';
+import { getUniversalJlptLevel, getCachedJlptLevel, getUniversalAnkiDeck } from '../../utils/learner.js';
+import { isCloudWebMode } from '../../utils/platform.js';
 import { mountCounter } from '../../vendor/counter_bundle.js';
 
 const INVENTORY_SUBVIEW_KEY = 'kiroku:vocab-inventory-subview';
@@ -76,7 +77,7 @@ export class VocabInventoryComponent {
     this.pageSize = 25;
     this.isLoading = false;
     this.lastError = null;
-    this.learnerLevel = 'N4';
+    this.learnerLevel = getCachedJlptLevel() || '';
     this._searchTimer = null;
     this._levelListener = null;
     this._authListener = null;
@@ -3217,14 +3218,14 @@ export class VocabInventoryComponent {
               Known (Dismiss)
             </button>
             <button type="button" class="brutalist-card__button brutalist-card__button--mine" id="btn-shelf-review-anki" ${sess.busy ? 'disabled' : ''}>
-              Add to Anki (Learning)
+              ${isCloudWebMode() ? 'Save Card (Learning)' : 'Add to Anki (Learning)'}
             </button>
             <button type="button" class="brutalist-card__button" id="btn-shelf-review-skip" ${sess.busy ? 'disabled' : ''}>
               Skip
             </button>
           </div>
           <div class="brutalist-card__shortcuts">
-            <span>[1 / K] Known</span> • <span>[2 / L] Add to Anki</span> • <span>[→] Skip</span> • <span>[Esc] Close</span>
+            <span>[1 / K] Known</span> • <span>[2 / L] ${isCloudWebMode() ? 'Save Card' : 'Add to Anki'}</span> • <span>[→] Skip</span> • <span>[Esc] Close</span>
           </div>
         ` : `
           <div class="brutalist-card__actions">

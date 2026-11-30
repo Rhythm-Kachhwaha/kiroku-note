@@ -4,7 +4,7 @@
  * section indicator, live telemetry chips, and Windows window controls.
  */
 
-import { getUniversalJlptLevel, refreshUniversalJlptLevel, refreshAnkiDecks } from '../utils/learner.js';
+import { getUniversalJlptLevel, getCachedJlptLevel, refreshUniversalJlptLevel, refreshAnkiDecks } from '../utils/learner.js';
 import { AuthModal } from '../components/auth_modal.js';
 import { SyncCoordinator } from '../services/sync_coordinator.js';
 
@@ -212,8 +212,8 @@ export class TopChrome {
   handleLevelChanged(e) {
     const level = e?.detail?.level;
     const badge = document.getElementById('btn-top-chrome-level');
-    if (badge && level) {
-      badge.textContent = `JLPT ${level}`;
+    if (badge) {
+      badge.textContent = level ? `JLPT ${level}` : 'JLPT';
     }
   }
 
@@ -221,8 +221,8 @@ export class TopChrome {
     try {
       const level = await getUniversalJlptLevel();
       const badge = document.getElementById('btn-top-chrome-level');
-      if (badge && level) {
-        badge.textContent = `JLPT ${level}`;
+      if (badge) {
+        badge.textContent = level ? `JLPT ${level}` : 'JLPT';
       }
     } catch (err) {
       console.debug('[TopChrome] Update badge error:', err);
@@ -278,7 +278,7 @@ export class TopChrome {
 
           <!-- Universal JLPT Study Level Badge -->
           <button type="button" class="top-chrome-learner-badge" id="btn-top-chrome-level" title="Universal JLPT Level — Click to change in Settings" aria-label="Target JLPT Level">
-            JLPT
+            ${getCachedJlptLevel() ? `JLPT ${getCachedJlptLevel()}` : 'JLPT'}
           </button>
 
           <!-- History Action Button -->

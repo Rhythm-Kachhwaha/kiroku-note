@@ -10,7 +10,7 @@
 import { apiClient } from '../services/api_client.js';
 import { escapeHtml } from '../utils/sanitizer.js';
 import * as wanakana from '../lib/wanakana.js';
-import { getUniversalJlptLevel, getUniversalAnkiDeck, setUniversalAnkiDeck } from '../utils/learner.js';
+import { getUniversalJlptLevel, getCachedJlptLevel, getUniversalAnkiDeck, setUniversalAnkiDeck } from '../utils/learner.js';
 import { VocabInventoryComponent } from './vocab/vocab_inventory.js';
 import './vocab_watch.js';
 
@@ -25,7 +25,7 @@ export class VocabMainView {
     this.activeListenerCount = 0;
     this.container = null;
     this.currentTerm = null;
-    this.learnerLevel = 'N4';
+    this.learnerLevel = getCachedJlptLevel() || '';
     this.searchDebounceTimer = null;
     this.imeMode = 'hiragana';
     this.activeSegment = 'capture'; // 'hiragana' | 'katakana' | 'english'

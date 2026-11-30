@@ -8,7 +8,7 @@
 
 import { apiClient } from '../services/api_client.js';
 import { renderAssetSlot } from '../assets_map.js';
-import { getUniversalJlptLevel } from '../utils/learner.js';
+import { getUniversalJlptLevel, getCachedJlptLevel } from '../utils/learner.js';
 import { escapeHtml, sanitizePromptMarkup } from '../utils/sanitizer.js';
 
 export class GrammarView {
@@ -22,7 +22,7 @@ export class GrammarView {
     this.activeDetailTab = 'all';
     this.tokensDiagnosticOpen = readSessionFlag(TOKENS_DIAGNOSTIC_KEY);
     this.onlySeenInCards = false;
-    this.currentSyllabusLevel = 'N4';
+    this.currentSyllabusLevel = getCachedJlptLevel() || '';
     this.currentSyllabusSearch = '';
     this.activeSegment = 'roadmap';
     this.activeRoadmapMode = 'flow';

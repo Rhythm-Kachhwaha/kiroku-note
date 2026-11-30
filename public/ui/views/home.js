@@ -12,7 +12,8 @@ import { HOME_GLYPHS } from '../assets/home_glyphs.js';
 import { ReviewPlayer } from './review_player.js';
 import { SyncLoaderOverlay } from '../components/sync_loader.js';
 import { ReviewSettingsModal } from '../components/review_settings_modal.js';
-import { getUniversalAnkiDeck, getUniversalJlptLevel } from '../utils/learner.js';
+import { getUniversalAnkiDeck, getUniversalJlptLevel, getCachedJlptLevel } from '../utils/learner.js';
+import { isCloudWebMode } from '../utils/platform.js';
 import { getAllStoredBooksMetadata, getBookCover } from '../services/manga_storage.js';
 
 /**
@@ -303,7 +304,7 @@ const MENU_ITEMS = [
     id: 'history',
     tab: 'vocab-history',
     title: 'Mined Card Archives',
-    descriptor: 'Saved cards, Anki sync history, and export ledger',
+    descriptor: isCloudWebMode() ? 'Saved cards and export ledger' : 'Saved cards, Anki sync history, and export ledger',
     icon: `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="21 8 21 21 3 21 3 8"></polyline><rect x="1" y="3" width="22" height="5"></rect><line x1="10" y1="12" x2="14" y2="12"></line></svg>`
   }
 ];
@@ -336,7 +337,7 @@ export class HomeView {
     this.dueReviewsCount = null;
     this.dailyStreak = null;
     this._hasRunAutoSync = false;
-    this.currentLearnerLevel = 'N4';
+    this.currentLearnerLevel = getCachedJlptLevel() || null;
     this.speechClickCycle = 0;
     this.lastGrammarPoint = null;
   }
@@ -513,20 +514,15 @@ export class HomeView {
   }
 
   getActiveJlptLevel() {
-    let lvl = this.currentLearnerLevel || null;
-    if (typeof localStorage !== 'undefined') {
-      try {
-        lvl = localStorage.getItem('learner_jlpt_level') || localStorage.getItem('learner.jlptLevel') || lvl;
-      } catch (_) {}
-    }
-    const normalized = String(lvl || 'N4').trim().toUpperCase();
-    return ['N5', 'N4', 'N3', 'N2', 'N1'].includes(normalized) ? normalized : 'N4';
+    const lvl = getCachedJlptLevel() || this.currentLearnerLevel;
+    const normalized = String(lvl || '').trim().toUpperCase();
+    return ['N5', 'N4', 'N3', 'N2', 'N1'].includes(normalized) ? normalized : 'N5';
   }
 
   getCumulativeJlptLevels(targetLevel) {
     const order = ['N5', 'N4', 'N3', 'N2', 'N1'];
     const idx = order.indexOf(targetLevel);
-    return idx >= 0 ? order.slice(0, idx + 1) : ['N5', 'N4'];
+    return idx >= 0 ? order.slice(0, idx + 1) : ['N5'];
   }
 
   formatLevelRangeLabel(targetLevel) {
@@ -841,7 +837,7 @@ export class HomeView {
 
   async mount(container) {
     this.container = container;
-    this.currentLearnerLevel = 'N4';
+    this.currentLearnerLevel = getCachedJlptLevel() || null;
     if (typeof localStorage !== 'undefined') {
       try {
         const lvl = localStorage.getItem('learner_jlpt_level') || localStorage.getItem('learner.jlptLevel');
