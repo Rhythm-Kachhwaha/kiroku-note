@@ -147,7 +147,11 @@ export function flushNotesOutbox(apiClient: any): Promise<void> {
             }
           }
           await removeNotesOutbox(item.id);
-        } catch (_) {
+        } catch (err: any) {
+          // If the resource is already gone (404) on a delete, drop the outbox item
+          if (err?.status === 404 && String(item.type || '').endsWith('_delete')) {
+            await removeNotesOutbox(item.id).catch(() => {});
+          }
           continue;
         }
       }
@@ -189,13 +193,28 @@ export async function removeFolderLocal(folderId: string, apiClient?: any): Prom
 export async function syncFoldersWithCloud(apiClient: any): Promise<NoteFolder[]> {
   await flushNotesOutbox(apiClient);
   const local = (await listFolders()) as NoteFolder[];
+  const pendingOutbox = await peekNotesOutbox(100);
+  const pendingUpserts = new Set<string>();
+  const pendingDeletes = new Set<string>();
+  for (const item of pendingOutbox) {
+    if (item.type === 'folder_upsert' && item.folderId) pendingUpserts.add(item.folderId);
+    if (item.type === 'folder_delete' && item.folderId) pendingDeletes.add(item.folderId);
+  }
 
   try {
     const res = await requestNotesCloudApi(apiClient, '/api/user/notes/folders');
     const cloudList: NoteFolder[] = Array.isArray(res?.folders) ? res.folders : [];
+    const cloudIds = new Set(cloudList.map((cf) => cf.id));
     const byId = new Map<string, NoteFolder>();
-    for (const f of local) byId.set(f.id, f);
+    for (const f of local) {
+      if (!cloudIds.has(f.id) && !pendingUpserts.has(f.id)) {
+        await deleteFolderLocal(f.id).catch(() => {});
+        continue;
+      }
+      byId.set(f.id, f);
+    }
     for (const cf of cloudList) {
+      if (pendingDeletes.has(cf.id)) continue;
       const existing = byId.get(cf.id);
       if (!existing || (cf.updatedAt || 0) > (existing.updatedAt || 0)) {
         await saveFolder(cf);
@@ -211,14 +230,29 @@ export async function syncFoldersWithCloud(apiClient: any): Promise<NoteFolder[]
 export async function syncNotebooksWithCloud(apiClient: any): Promise<Notebook[]> {
   await flushNotesOutbox(apiClient);
   const local = (await listNotebooks()) as Notebook[];
+  const pendingOutbox = await peekNotesOutbox(100);
+  const pendingUpserts = new Set<string>();
+  const pendingDeletes = new Set<string>();
+  for (const item of pendingOutbox) {
+    if (item.type === 'notebook_upsert' && item.notebookId) pendingUpserts.add(item.notebookId);
+    if (item.type === 'notebook_delete' && item.notebookId) pendingDeletes.add(item.notebookId);
+  }
 
   try {
     const res = await requestNotesCloudApi(apiClient, '/api/user/notes/notebooks');
     const cloudList: Notebook[] = Array.isArray(res?.notebooks) ? res.notebooks : [];
+    const cloudIds = new Set(cloudList.map((cn) => cn.id));
     const byId = new Map<string, Notebook>();
 
-    for (const n of local) byId.set(n.id, n);
+    for (const n of local) {
+      if (!cloudIds.has(n.id) && !pendingUpserts.has(n.id)) {
+        await deleteNotebookLocal(n.id).catch(() => {});
+        continue;
+      }
+      byId.set(n.id, n);
+    }
     for (const cn of cloudList) {
+      if (pendingDeletes.has(cn.id)) continue;
       const existing = byId.get(cn.id);
       if (!existing || (cn.updatedAt || 0) > (existing.updatedAt || 0)) {
         await saveNotebook(cn);
@@ -307,17 +341,28 @@ export async function loadNotebookPagesWithCloud(apiClient: any, notebookId: str
   const localPages = (await listNotebookPages(notebookId)) as NotePage[];
   const pendingOutbox = await peekNotesOutbox(100);
   const pendingDeletes = new Set<number>();
+  const pendingUpserts = new Set<number>();
   for (const item of pendingOutbox) {
     if (item.type === 'page_delete' && item.notebookId === notebookId) {
       pendingDeletes.add(Number(item.pageNum));
+    }
+    if (item.type === 'page_upsert' && item.notebookId === notebookId && item.payload?.pageNum !== undefined) {
+      pendingUpserts.add(Number(item.payload.pageNum));
     }
   }
 
   try {
     const res = await requestNotesCloudApi(apiClient, `/api/user/notes/${encodeURIComponent(notebookId)}/pages`);
     const cloudPages: NotePage[] = Array.isArray(res?.pages) ? res.pages : [];
+    const cloudPageNums = new Set(cloudPages.map((cp) => cp.pageNum));
     const byPage = new Map<number, NotePage>();
-    for (const p of localPages) byPage.set(p.pageNum, p);
+    for (const p of localPages) {
+      if (!cloudPageNums.has(p.pageNum) && !pendingUpserts.has(p.pageNum)) {
+        await deleteNotebookPageLocal(notebookId, p.pageNum).catch(() => {});
+        continue;
+      }
+      byPage.set(p.pageNum, p);
+    }
     for (const cp of cloudPages) {
       if (pendingDeletes.has(cp.pageNum)) continue;
       const existing = byPage.get(cp.pageNum);

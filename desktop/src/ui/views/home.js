@@ -1627,16 +1627,20 @@ export class HomeView {
       this.getBackendProxy().then((proxy) => {
         if (!proxy || typeof proxy.request !== 'function') return;
         proxy.request('/api/review/decks').then((data) => {
-          const decks = (data?.decks && data.decks.length) ? data.decks : ['N3 vocabs'];
-          this._availableDecks = decks;
+          const rawDecks = (data?.decks && data.decks.length) ? data.decks : ['N3 vocabs'];
+          const decks = rawDecks
+            .map((d) => (typeof d === 'string' ? d : (d?.name || d?.deck_name || d?.title || '')))
+            .filter(Boolean);
+          const finalDecks = decks.length ? decks : ['N3 vocabs'];
+          this._availableDecks = finalDecks;
           let current = this.getPreferredDeck();
-          if (!decks.includes(current)) {
-            current = decks[0];
+          if (!finalDecks.includes(current)) {
+            current = finalDecks[0];
             try {
               localStorage.setItem('kiroku:selected-deck', current);
             } catch (_) {}
           }
-          deckSelect.innerHTML = decks.map((d) => `<option value="${d}" ${d === current ? 'selected' : ''}>${d}</option>`).join('');
+          deckSelect.innerHTML = finalDecks.map((d) => `<option value="${d}" ${d === current ? 'selected' : ''}>${d}</option>`).join('');
         }).catch(() => {});
       }).catch(() => {});
 
@@ -1674,7 +1678,11 @@ export class HomeView {
             proxy.request('/api/review/decks').catch(() => ({ decks: this._availableDecks || ['N3 vocabs'] })),
             proxy.request('/api/review/stats', { query: { deck_name: deck } }).catch(() => ({}))
           ]);
-          const availableDecks = (decksData?.decks && decksData.decks.length) ? decksData.decks : (this._availableDecks || ['N3 vocabs']);
+          const rawDecks = (decksData?.decks && decksData.decks.length) ? decksData.decks : (this._availableDecks || ['N3 vocabs']);
+          const availableDecks = rawDecks
+            .map((d) => (typeof d === 'string' ? d : (d?.name || d?.deck_name || d?.title || '')))
+            .filter(Boolean);
+          if (!availableDecks.length) availableDecks.push('N3 vocabs');
           const modal = new ReviewSettingsModal({
             currentDeck: availableDecks.includes(deck) ? deck : availableDecks[0],
             availableDecks: availableDecks,
