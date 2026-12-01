@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { exportNotebookToPdfBytes, triggerPdfDownload } from '../pdf_export';
+import { exportNotebookToPdfBytes, shareOrDownloadPdf } from '../pdf_export';
 import { PAGE_HEIGHT, PAGE_WIDTH } from '../ink';
 import { persistNotebook, persistPage, removeNotebookPageLocal } from '../sync';
 import type { InkStroke, NotePage, Notebook, PaperTemplate, ToolType } from '../types';
@@ -12,6 +12,7 @@ import {
   ReadOnlyEyeIcon,
   RedoIcon,
   ScratchpadIcon,
+  StylusIcon,
   TrashLidIcon,
   UndoIcon,
   ViewLayoutIcon,
@@ -31,6 +32,24 @@ interface EditorProps {
 }
 
 const COLOR_SLOTS_KEY = 'kiroku.notes.color_slots';
+const PENCIL_ONLY_KEY = 'kiroku.notes.pencil_only';
+const DARK_PDF_KEY = 'kiroku.notes.dark_pdf';
+
+function loadPencilOnly(): boolean {
+  try {
+    return localStorage.getItem(PENCIL_ONLY_KEY) === '1';
+  } catch (_) {
+    return false;
+  }
+}
+
+function loadDarkPdf(): boolean {
+  try {
+    return localStorage.getItem(DARK_PDF_KEY) === '1';
+  } catch (_) {
+    return false;
+  }
+}
 
 const DEFAULT_COLOR_SLOTS: string[] = [
   '#d64527',
@@ -99,6 +118,11 @@ export function Editor({
   const [viewMode, setViewMode] = useState<'single' | 'double'>('single');
   const [scrollDir, setScrollDir] = useState<'vertical' | 'horizontal'>('vertical');
   const [readOnly, setReadOnly] = useState(false);
+  const [pencilOnly, setPencilOnly] = useState<boolean>(() => loadPencilOnly());
+  const [darkPdf, setDarkPdf] = useState<boolean>(() => loadDarkPdf());
+  const [eraserMode, setEraserMode] = useState<'stroke' | 'pixel'>('stroke');
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState(notebook.title);
   const [scratchOpen, setScratchOpen] = useState(false);
   const [colorSlots, setColorSlots] = useState<string[]>(() => loadColorSlots());
   const [color, setColor] = useState<string>(() => {
@@ -107,7 +131,8 @@ export function Editor({
   });
   const [lineWidth, setLineWidth] = useState<number>(4);
   const [zoom, setZoom] = useState<number>(1);
-  const [redoMap, setRedoMap] = useState<Map<number, InkStroke[]>>(new Map());
+  const [undoMap, setUndoMap] = useState<Map<number, InkStroke[][]>>(new Map());
+  const [redoMap, setRedoMap] = useState<Map<number, InkStroke[][]>>(new Map());
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerMode, setDrawerMode] = useState<'vocab' | 'ocr'>('vocab');
@@ -115,12 +140,15 @@ export function Editor({
   const [ocrText, setOcrText] = useState('');
   const [ocrTokens, setOcrTokens] = useState<any[]>([]);
   const [exporting, setExporting] = useState(false);
+  const [readyPdfExport, setReadyPdfExport] = useState<{ bytes: Uint8Array; filename: string } | null>(null);
   const [pdfDoc, setPdfDoc] = useState<any>(null);
 
   const stageScrollRef = useRef<HTMLDivElement | null>(null);
   const sheetRefs = useRef<Map<number, HTMLDivElement>>(new Map());
   const observerRef = useRef<IntersectionObserver | null>(null);
   const pageDimsRef = useRef<Map<number, { width: number; height: number }>>(new Map());
+  const jumpingUntilRef = useRef<number>(0);
+  const pinchStartRef = useRef<{ dist: number; zoom: number } | null>(null);
 
   const totalPages = Math.max(1, notebook.pageCount || 1);
   const pageNumbers = Array.from({ length: totalPages }, (_, idx) => idx + 1);
@@ -177,6 +205,7 @@ export function Editor({
     if (!root || typeof IntersectionObserver === 'undefined') return;
     const obs = new IntersectionObserver(
       (entries) => {
+        if (Date.now() < jumpingUntilRef.current) return;
         let bestPage = -1;
         let bestRatio = 0;
         for (const entry of entries) {
@@ -204,11 +233,16 @@ export function Editor({
 
   const scrollToPage = (pageNum: number) => {
     const clamped = Math.max(1, Math.min(totalPages, pageNum));
+    jumpingUntilRef.current = Date.now() + 550;
     setCurrentPageNum(clamped);
     setPageInput(String(clamped));
     requestAnimationFrame(() => {
       const el = sheetRefs.current.get(clamped);
-      el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      el?.scrollIntoView({
+        behavior: 'smooth',
+        block: scrollDir === 'horizontal' ? 'nearest' : 'start',
+        inline: scrollDir === 'horizontal' ? 'center' : 'nearest'
+      });
     });
   };
 
@@ -243,6 +277,17 @@ export function Editor({
   };
 
   const commitPageUpdate = async (nextPage: NotePage) => {
+    const prevPage = getPageObj(nextPage.pageNum);
+    const prevStrokes = prevPage.strokes || [];
+    const nextStrokes = nextPage.strokes || [];
+    if (prevStrokes !== nextStrokes) {
+      setUndoMap((prev) => {
+        const copy = new Map(prev);
+        const stack = copy.get(nextPage.pageNum) || [];
+        copy.set(nextPage.pageNum, [...stack.slice(-29), prevStrokes]);
+        return copy;
+      });
+    }
     const stamped = { ...nextPage, updatedAt: Date.now() };
     setPagesMap((prev) => new Map(prev).set(stamped.pageNum, stamped));
     setRedoMap((prev) => {
@@ -292,14 +337,26 @@ export function Editor({
   const handleUndo = async () => {
     const page = getPageObj(currentPageNum);
     const strokes = page.strokes || [];
-    if (strokes.length === 0) return;
-    const popped = strokes[strokes.length - 1];
+    const stack = undoMap.get(currentPageNum) || [];
+    let restoredStrokes: InkStroke[];
+    if (stack.length > 0) {
+      restoredStrokes = stack[stack.length - 1];
+      setUndoMap((prev) => {
+        const copy = new Map(prev);
+        copy.set(currentPageNum, stack.slice(0, -1));
+        return copy;
+      });
+    } else if (strokes.length > 0) {
+      restoredStrokes = strokes.slice(0, -1);
+    } else {
+      return;
+    }
     setRedoMap((prev) => {
       const copy = new Map(prev);
-      copy.set(currentPageNum, [...(copy.get(currentPageNum) || []), popped]);
+      copy.set(currentPageNum, [...(copy.get(currentPageNum) || []).slice(-29), strokes]);
       return copy;
     });
-    const stamped = { ...page, strokes: strokes.slice(0, -1), updatedAt: Date.now() };
+    const stamped = { ...page, strokes: restoredStrokes, updatedAt: Date.now() };
     setPagesMap((prev) => new Map(prev).set(currentPageNum, stamped));
     await persistPage(apiClient, stamped);
   };
@@ -308,15 +365,22 @@ export function Editor({
     const list = redoMap.get(currentPageNum) || [];
     if (list.length === 0) return;
     const page = getPageObj(currentPageNum);
+    const currentStrokes = page.strokes || [];
     const restored = list[list.length - 1];
     setRedoMap((prev) => {
       const copy = new Map(prev);
       copy.set(currentPageNum, list.slice(0, -1));
       return copy;
     });
+    setUndoMap((prev) => {
+      const copy = new Map(prev);
+      const stack = copy.get(currentPageNum) || [];
+      copy.set(currentPageNum, [...stack.slice(-29), currentStrokes]);
+      return copy;
+    });
     const stamped = {
       ...page,
-      strokes: [...(page.strokes || []), restored],
+      strokes: restored,
       updatedAt: Date.now()
     };
     setPagesMap((prev) => new Map(prev).set(currentPageNum, stamped));
@@ -359,7 +423,7 @@ export function Editor({
     for (const pg of pagesToPersist) {
       await persistPage(apiClient, pg);
     }
-    await removeNotebookPageLocal(notebook.id, totalPages);
+    await removeNotebookPageLocal(notebook.id, totalPages, apiClient);
     await persistNotebook(apiClient, updatedNb);
     onNotebookUpdated(updatedNb);
   };
@@ -373,18 +437,64 @@ export function Editor({
   };
 
   useEffect(() => {
-    if (selectedIds.size === 0) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-      if (e.key === 'Delete' || e.key === 'Backspace') {
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedIds.size > 0) {
         e.preventDefault();
         handleDeleteSelection();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+        const k = e.key.toLowerCase();
+        if (k === 'z' && !e.shiftKey) {
+          e.preventDefault();
+          handleUndo();
+        } else if (k === 'y' || (k === 'z' && e.shiftKey)) {
+          e.preventDefault();
+          handleRedo();
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedIds, currentPageNum, pagesMap]);
+  }, [selectedIds, currentPageNum, pagesMap, redoMap]);
+
+  const togglePencilOnly = () => {
+    setPencilOnly((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(PENCIL_ONLY_KEY, next ? '1' : '0');
+      } catch (_) {}
+      return next;
+    });
+  };
+
+  const toggleDarkPdf = () => {
+    setDarkPdf((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(DARK_PDF_KEY, next ? '1' : '0');
+      } catch (_) {}
+      return next;
+    });
+  };
+
+  const bookmarkedPages = Array.from(pagesMap.values())
+    .filter((p) => p.bookmarked)
+    .sort((a, b) => a.pageNum - b.pageNum);
+
+  const commitRename = async () => {
+    setEditingTitle(false);
+    const clean = titleDraft.trim();
+    if (!clean || clean === notebook.title) {
+      setTitleDraft(notebook.title);
+      return;
+    }
+    const updated: Notebook = { ...notebook, title: clean, updatedAt: Date.now() };
+    await persistNotebook(apiClient, updated);
+    onNotebookUpdated(updated);
+  };
 
   const updateColorSlot = (idx: number, hex: string) => {
     const next = colorSlots.map((c, i) => (i === idx ? hex : c));
@@ -405,11 +515,21 @@ export function Editor({
   };
 
   const handleExportPdf = async () => {
+    if (readyPdfExport) {
+      const pending = readyPdfExport;
+      setReadyPdfExport(null);
+      await shareOrDownloadPdf(pending.bytes, pending.filename);
+      return;
+    }
     setExporting(true);
     try {
       const allPages = Array.from(pagesMap.values());
       const bytes = await exportNotebookToPdfBytes(notebook, allPages, pdfBuffer, pageDimsRef.current);
-      triggerPdfDownload(bytes, `${notebook.title || 'notes'}_annotated.pdf`);
+      const filename = `${notebook.title || 'notes'}_annotated.pdf`;
+      const outcome = await shareOrDownloadPdf(bytes, filename);
+      if (outcome === 'needs_gesture') {
+        setReadyPdfExport({ bytes, filename });
+      }
     } finally {
       setExporting(false);
     }
@@ -427,7 +547,42 @@ export function Editor({
             <BackChevronIcon size={14} />
             <span>Library</span>
           </button>
-          <span class="notes-editor-title">{notebook.title}</span>
+          {editingTitle ? (
+            <form
+              class="notes-title-edit-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                commitRename();
+              }}
+            >
+              <input
+                type="text"
+                class="notes-title-edit-input"
+                value={titleDraft}
+                autoFocus
+                onInput={(e) => setTitleDraft((e.target as HTMLInputElement).value)}
+                onBlur={commitRename}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    setTitleDraft(notebook.title);
+                    setEditingTitle(false);
+                  }
+                }}
+              />
+            </form>
+          ) : (
+            <button
+              type="button"
+              class="notes-editor-title notes-editor-title-btn"
+              title="Click to rename notebook"
+              onClick={() => {
+                setTitleDraft(notebook.title);
+                setEditingTitle(true);
+              }}
+            >
+              {notebook.title}
+            </button>
+          )}
         </div>
 
         <div class="notes-topbar-center">
@@ -583,6 +738,47 @@ export function Editor({
                     Horizontal
                   </button>
                 </div>
+                {notebook.hasPdf && (
+                  <>
+                    <div class="notes-view-group-label">PDF Theme</div>
+                    <div class="notes-segmented-control notes-view-seg">
+                      <button
+                        type="button"
+                        class={`notes-seg-btn ${!darkPdf ? 'is-active' : ''}`}
+                        onClick={() => darkPdf && toggleDarkPdf()}
+                      >
+                        Paper
+                      </button>
+                      <button
+                        type="button"
+                        class={`notes-seg-btn ${darkPdf ? 'is-active' : ''}`}
+                        onClick={() => !darkPdf && toggleDarkPdf()}
+                      >
+                        Dark
+                      </button>
+                    </div>
+                  </>
+                )}
+                {bookmarkedPages.length > 0 && (
+                  <>
+                    <div class="notes-view-group-label">Bookmarks</div>
+                    <div class="notes-bookmark-jump-list">
+                      {bookmarkedPages.map((bp) => (
+                        <button
+                          key={bp.pageNum}
+                          type="button"
+                          class={`notes-bookmark-jump-chip ${bp.pageNum === currentPageNum ? 'is-active' : ''}`}
+                          onClick={() => {
+                            setViewMenuOpen(false);
+                            scrollToPage(bp.pageNum);
+                          }}
+                        >
+                          p.{bp.pageNum}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
               </div>
             )}
           </div>
@@ -654,7 +850,9 @@ export function Editor({
             onClick={handleExportPdf}
           >
             <DownloadExportIcon size={14} />
-            <span>{exporting ? 'Exporting...' : 'Export PDF'}</span>
+            <span>
+              {exporting ? 'Exporting...' : readyPdfExport ? 'Save / Share PDF' : 'Export PDF'}
+            </span>
           </button>
         </div>
       </header>
@@ -740,6 +938,30 @@ export function Editor({
                 </button>
               ))}
             </div>
+
+            {tool === 'eraser' && (
+              <>
+                <div class="notes-tool-divider" />
+                <div class="notes-segmented-control notes-eraser-seg" role="group" aria-label="Eraser mode">
+                  <button
+                    type="button"
+                    class={`notes-seg-btn ${eraserMode === 'stroke' ? 'is-active' : ''}`}
+                    title="Erase entire stroke"
+                    onClick={() => setEraserMode('stroke')}
+                  >
+                    Stroke
+                  </button>
+                  <button
+                    type="button"
+                    class={`notes-seg-btn ${eraserMode === 'pixel' ? 'is-active' : ''}`}
+                    title="Partial pixel eraser"
+                    onClick={() => setEraserMode('pixel')}
+                  >
+                    Pixel
+                  </button>
+                </div>
+              </>
+            )}
 
             {toolUsesColor && (
               <>
@@ -828,6 +1050,16 @@ export function Editor({
             <div class="notes-tool-divider" />
 
             <div class="notes-action-group">
+              <button
+                type="button"
+                class={`notes-tool-btn ${pencilOnly ? 'is-active' : ''}`}
+                title={pencilOnly ? 'Apple Pencil Only ON (finger scrolls)' : 'Apple Pencil Only OFF (finger draws)'}
+                aria-label="Toggle Apple Pencil only mode"
+                aria-pressed={pencilOnly}
+                onClick={togglePencilOnly}
+              >
+                <StylusIcon size={15} />
+              </button>
               {selectedIds.size > 0 && (
                 <button
                   type="button"
@@ -879,6 +1111,26 @@ export function Editor({
         <div
           ref={stageScrollRef}
           class={`notes-stage-scroll ${scrollDir === 'horizontal' ? 'is-horizontal' : ''} ${readOnly ? 'is-readonly' : ''}`}
+          onTouchStart={(e: TouchEvent) => {
+            if (e.touches.length === 2) {
+              const dx = e.touches[0].clientX - e.touches[1].clientX;
+              const dy = e.touches[0].clientY - e.touches[1].clientY;
+              pinchStartRef.current = { dist: Math.hypot(dx, dy) || 1, zoom };
+            }
+          }}
+          onTouchMove={(e: TouchEvent) => {
+            if (e.touches.length === 2 && pinchStartRef.current) {
+              const dx = e.touches[0].clientX - e.touches[1].clientX;
+              const dy = e.touches[0].clientY - e.touches[1].clientY;
+              const dist = Math.hypot(dx, dy);
+              const ratio = dist / pinchStartRef.current.dist;
+              const nextZoom = Math.max(0.5, Math.min(2.5, +(pinchStartRef.current.zoom * ratio).toFixed(2)));
+              setZoom(nextZoom);
+            }
+          }}
+          onTouchEnd={(e: TouchEvent) => {
+            if (e.touches.length < 2) pinchStartRef.current = null;
+          }}
           onClick={() => {
             if (shapesOpen) setShapesOpen(false);
             if (colorOpen) setColorOpen(false);
@@ -928,6 +1180,9 @@ export function Editor({
                   zoom={zoom}
                   scaleFactor={scaleFactor}
                   readOnly={readOnly}
+                  pencilOnly={pencilOnly}
+                  eraserMode={eraserMode}
+                  darkPdf={darkPdf}
                   selectedIds={selectedIds}
                   onSelectIds={setSelectedIds}
                   onActivatePage={setCurrentPageNum}

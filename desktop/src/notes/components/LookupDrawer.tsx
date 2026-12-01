@@ -32,6 +32,13 @@ function extractSenses(entry: any): ParsedSense[] {
     if (out.length > 0) return out;
   }
 
+  if (Array.isArray(entry?.definitions) && entry.definitions.length > 0) {
+    return entry.definitions.slice(0, 4).map((d: any) => ({
+      pos: '',
+      gloss: typeof d === 'string' ? d : (d?.gloss || d?.meaning || '')
+    })).filter((s: ParsedSense) => Boolean(s.gloss));
+  }
+
   if (Array.isArray(entry?.meanings) && entry.meanings.length > 0) {
     return entry.meanings.slice(0, 4).map((m: any) => ({
       pos: '',
@@ -111,12 +118,25 @@ export function LookupDrawer({
   const mineWord = async (word: string, reading = '', meaning = '', sentence = '') => {
     if (!apiClient || !word) return;
     try {
+      let deckName = '';
+      try {
+        const stored = localStorage.getItem('kiroku.anki.default_deck') || localStorage.getItem('anki_deck');
+        if (stored) deckName = stored;
+      } catch (_) {}
+      if (!deckName && typeof apiClient.request === 'function') {
+        try {
+          const settings = await apiClient.request('/api/settings').catch(() => null);
+          deckName = settings?.anki_deck || settings?.default_deck || '';
+        } catch (_) {}
+      }
       const payload = {
         expression: word,
-        reading,
+        reading: reading || word,
         meaning,
-        sentence: sentence || ocrText || word,
-        source: 'notes'
+        example_sentence: sentence || ocrText || word,
+        deck_name: deckName || 'Default',
+        source_type: 'notes',
+        tags: 'kiroku,notes'
       };
       if (typeof apiClient.saveAndSyncCard === 'function') {
         await apiClient.saveAndSyncCard(payload);
@@ -165,7 +185,16 @@ export function LookupDrawer({
         <div class="notes-ocr-section">
           <div class="notes-ocr-head-row">
             <div class="notes-section-label">Box OCR Capture</div>
-            <button type="button" class="tactile-btn tactile-btn-ghost tactile-btn-sm" onClick={onStartBoxOcr}>
+            <button
+              type="button"
+              class="tactile-btn tactile-btn-ghost tactile-btn-sm"
+              onClick={() => {
+                onStartBoxOcr();
+                if (typeof window !== 'undefined' && window.innerWidth <= 1024) {
+                  onClose();
+                }
+              }}
+            >
               Select Region
             </button>
           </div>

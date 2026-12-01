@@ -174,7 +174,11 @@ export function ScratchpadDrawer({ isOpen, onClose }: ScratchpadDrawerProps) {
           }}
           onPointerMove={(e: any) => {
             if (!isDownRef.current || !activeStrokeRef.current) return;
-            activeStrokeRef.current.points.push(getPoint(e));
+            const coalesced = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [e];
+            const events = coalesced.length > 0 ? coalesced : [e];
+            for (const ev of events) {
+              activeStrokeRef.current.points.push(getPoint(ev));
+            }
             redraw(strokes, activeStrokeRef.current);
           }}
           onPointerUp={() => {

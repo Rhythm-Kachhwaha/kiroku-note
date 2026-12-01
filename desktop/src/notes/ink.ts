@@ -306,3 +306,35 @@ export function pointInPolygon(pt: InkPoint, poly: InkPoint[]): boolean {
   }
   return inside;
 }
+
+function distToSegment(p: InkPoint, a: InkPoint, b: InkPoint): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq === 0) return Math.hypot(p.x - a.x, p.y - a.y);
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / lenSq));
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+
+export function hitTestStroke(pt: InkPoint, stroke: InkStroke, radius = 14): boolean {
+  if (!stroke.points || stroke.points.length === 0 || stroke.tool === 'eraser') return false;
+  const tol = Math.max(radius, stroke.width * 1.2);
+  if (stroke.tool === 'rect' || stroke.tool === 'circle') {
+    const b = getStrokeBounds(stroke);
+    return (
+      pt.x >= b.minX - tol &&
+      pt.x <= b.maxX + tol &&
+      pt.y >= b.minY - tol &&
+      pt.y <= b.maxY + tol
+    );
+  }
+  if (stroke.points.length === 1) {
+    return Math.hypot(pt.x - stroke.points[0].x, pt.y - stroke.points[0].y) <= tol;
+  }
+  for (let i = 0; i < stroke.points.length - 1; i++) {
+    if (distToSegment(pt, stroke.points[i], stroke.points[i + 1]) <= tol) {
+      return true;
+    }
+  }
+  return false;
+}

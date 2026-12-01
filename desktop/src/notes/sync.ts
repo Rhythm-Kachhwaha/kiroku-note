@@ -1,51 +1,219 @@
 import {
+  deleteFolderLocal,
   deleteNotebookLocal,
   deleteNotebookPageLocal,
   enqueueNotesOutbox,
   getNotebookPage,
   getNotebookPdf,
+  listFolders,
   listNotebookPages,
   listNotebooks,
   peekNotesOutbox,
   removeNotesOutbox,
+  saveFolder,
   saveNotebook,
   saveNotebookPage,
   storeNotebookPdf
 } from '../ui/services/notes_storage.js';
 import { downloadMangaChunks, uploadMangaChunks } from '../ui/services/manga_transfer.js';
-import { getBookFileBuffer } from '../ui/services/manga_storage.js';
-import type { NotePage, Notebook } from './types';
+import { deleteBookFile, getBookFileBuffer } from '../ui/services/manga_storage.js';
+import type { NoteFolder, NotePage, Notebook } from './types';
+
+const DEFAULT_WORKER_URL = 'https://kiroku-note.rhythmkach.workers.dev';
 
 function notePdfCloudId(notebookId: string): string {
   return `note_${notebookId}`;
 }
 
-export async function flushNotesOutbox(apiClient: any) {
-  if (!apiClient || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
-  const items = await peekNotesOutbox(40);
-  for (const item of items) {
+export async function requestNotesCloudApi(apiClient: any, endpoint: string, options: any = {}): Promise<any> {
+  const isDesktop = typeof window !== 'undefined' && Boolean((window as any).desktopAPI?.isDesktop);
+  if (!isDesktop && apiClient && typeof apiClient.request === 'function') {
+    return apiClient.request(endpoint, options);
+  }
+
+  const method = String(options.method || 'GET').toUpperCase();
+  const workerHost =
+    typeof window !== 'undefined' &&
+    window.location?.protocol?.startsWith('http') &&
+    window.location.origin &&
+    !window.location.hostname?.includes('localhost') &&
+    !window.location.hostname?.includes('127.0.0.1')
+      ? window.location.origin
+      : DEFAULT_WORKER_URL;
+
+  let token = '';
+  if (typeof window !== 'undefined' && (window as any).desktopAPI?.auth?.getSession) {
     try {
-      if (item.type === 'notebook_upsert') {
-        await apiClient.request('/api/user/notes/notebooks', { method: 'POST', body: item.payload });
-      } else if (item.type === 'notebook_delete') {
-        await apiClient.request(`/api/user/notes/notebooks/${encodeURIComponent(item.notebookId)}`, { method: 'DELETE' });
-      } else if (item.type === 'page_upsert') {
-        await apiClient.request(`/api/user/notes/${encodeURIComponent(item.notebookId)}/pages`, { method: 'POST', body: item.payload });
+      const s = await (window as any).desktopAPI.auth.getSession();
+      token = s?.token || '';
+    } catch (_) {}
+  }
+  if (!token && typeof localStorage !== 'undefined') {
+    try {
+      token = (localStorage.getItem('kiroku_auth_token') || '').replace(/^"|"$/g, '').trim();
+      if (!token) {
+        const rawUser = localStorage.getItem('kiroku:auth-user') || localStorage.getItem('kiroku_auth_user');
+        if (rawUser) {
+          const u = JSON.parse(rawUser);
+          token = u?.token || '';
+        }
       }
-      await removeNotesOutbox(item.id);
-    } catch (_) {
-      break;
+    } catch (_) {}
+  }
+
+  if (!token) {
+    throw new Error('Cloud session not signed in');
+  }
+
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${token}`,
+    ...(options.headers || {})
+  };
+
+  const controller = new AbortController();
+  const timeoutMs = options.timeoutMs || options.timeout || 25000;
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  let resp: Response;
+  try {
+    resp = await fetch(`${workerHost}${endpoint}`, {
+      method,
+      headers,
+      body: options.body !== undefined && options.body !== null
+        ? (typeof options.body === 'string' ? options.body : JSON.stringify(options.body))
+        : undefined,
+      signal: controller.signal
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+
+  const text = await resp.text();
+  let data: any = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch (_) {
+    data = text;
+  }
+  if (!resp.ok) {
+    const err: any = new Error(data?.error || data?.message || `HTTP ${resp.status}`);
+    err.status = resp.status;
+    err.data = data;
+    throw err;
+  }
+  return data;
+}
+
+let inFlightFlush: Promise<void> | null = null;
+
+export function flushNotesOutbox(apiClient: any): Promise<void> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return Promise.resolve();
+  }
+  if (inFlightFlush) return inFlightFlush;
+
+  inFlightFlush = (async () => {
+    try {
+      const items = await peekNotesOutbox(60);
+      const reqFn = (ep: string, opts?: any) => requestNotesCloudApi(apiClient, ep, opts);
+      for (const item of items) {
+        try {
+          if (item.type === 'notebook_upsert') {
+            await reqFn('/api/user/notes/notebooks', { method: 'POST', body: item.payload });
+          } else if (item.type === 'notebook_delete') {
+            await reqFn(`/api/user/notes/notebooks/${encodeURIComponent(item.notebookId)}`, { method: 'DELETE' });
+          } else if (item.type === 'page_upsert') {
+            await reqFn(`/api/user/notes/${encodeURIComponent(item.notebookId)}/pages`, { method: 'POST', body: item.payload });
+          } else if (item.type === 'page_delete') {
+            await reqFn(
+              `/api/user/notes/${encodeURIComponent(item.notebookId)}/pages/${encodeURIComponent(String(item.pageNum || 1))}`,
+              { method: 'DELETE' }
+            );
+          } else if (item.type === 'folder_upsert') {
+            await reqFn('/api/user/notes/folders', { method: 'POST', body: item.payload });
+          } else if (item.type === 'folder_delete') {
+            await reqFn(`/api/user/notes/folders/${encodeURIComponent(item.folderId)}`, { method: 'DELETE' });
+          } else if (item.type === 'pdf_upload') {
+            const buf = (await getNotebookPdf(item.notebookId)) as ArrayBuffer | null;
+            if (buf && buf.byteLength > 0) {
+              const upRes = await uploadMangaChunks(notePdfCloudId(item.notebookId), buf, {
+                requestFn: reqFn
+              });
+              if (!upRes?.verified) {
+                throw new Error('PDF chunk upload not verified');
+              }
+            }
+          }
+          await removeNotesOutbox(item.id);
+        } catch (_) {
+          continue;
+        }
+      }
+    } finally {
+      inFlightFlush = null;
     }
+  })();
+
+  return inFlightFlush;
+}
+
+export async function listFoldersLocal(): Promise<NoteFolder[]> {
+  return (await listFolders()) as NoteFolder[];
+}
+
+export async function saveFolderLocal(folder: NoteFolder, apiClient?: any): Promise<NoteFolder> {
+  const saved = (await saveFolder(folder)) as NoteFolder;
+  await enqueueNotesOutbox({
+    id: `fld_${saved.id}`,
+    type: 'folder_upsert',
+    folderId: saved.id,
+    payload: saved
+  });
+  flushNotesOutbox(apiClient).catch(() => {});
+  return saved;
+}
+
+export async function removeFolderLocal(folderId: string, apiClient?: any): Promise<boolean> {
+  const ok = Boolean(await deleteFolderLocal(folderId));
+  await enqueueNotesOutbox({
+    id: `fld_del_${folderId}`,
+    type: 'folder_delete',
+    folderId
+  });
+  flushNotesOutbox(apiClient).catch(() => {});
+  return ok;
+}
+
+export async function syncFoldersWithCloud(apiClient: any): Promise<NoteFolder[]> {
+  await flushNotesOutbox(apiClient);
+  const local = (await listFolders()) as NoteFolder[];
+
+  try {
+    const res = await requestNotesCloudApi(apiClient, '/api/user/notes/folders');
+    const cloudList: NoteFolder[] = Array.isArray(res?.folders) ? res.folders : [];
+    const byId = new Map<string, NoteFolder>();
+    for (const f of local) byId.set(f.id, f);
+    for (const cf of cloudList) {
+      const existing = byId.get(cf.id);
+      if (!existing || (cf.updatedAt || 0) > (existing.updatedAt || 0)) {
+        await saveFolder(cf);
+        byId.set(cf.id, cf);
+      }
+    }
+    return Array.from(byId.values()).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  } catch (_) {
+    return local;
   }
 }
 
 export async function syncNotebooksWithCloud(apiClient: any): Promise<Notebook[]> {
   await flushNotesOutbox(apiClient);
   const local = (await listNotebooks()) as Notebook[];
-  if (!apiClient) return local;
 
   try {
-    const res = await apiClient.request('/api/user/notes/notebooks');
+    const res = await requestNotesCloudApi(apiClient, '/api/user/notes/notebooks');
     const cloudList: Notebook[] = Array.isArray(res?.notebooks) ? res.notebooks : [];
     const byId = new Map<string, Notebook>();
 
@@ -63,26 +231,36 @@ export async function syncNotebooksWithCloud(apiClient: any): Promise<Notebook[]
   }
 }
 
-export async function persistNotebook(apiClient: any, notebook: Notebook, pdfBuffer?: ArrayBuffer | null) {
+export async function persistNotebook(
+  apiClient: any,
+  notebook: Notebook,
+  pdfBuffer?: ArrayBuffer | null
+) {
   const saved = (await saveNotebook(notebook)) as Notebook;
-  if (pdfBuffer) {
-    await storeNotebookPdf(notebook.id, pdfBuffer);
-    setTimeout(() => {
-      uploadMangaChunks(notePdfCloudId(notebook.id), pdfBuffer).catch(() => {});
-    }, 1500);
-  }
   await enqueueNotesOutbox({
     id: `nb_${notebook.id}`,
     type: 'notebook_upsert',
     notebookId: notebook.id,
     payload: saved
   });
+
+  if (pdfBuffer && pdfBuffer.byteLength > 0) {
+    await storeNotebookPdf(notebook.id, pdfBuffer);
+    await enqueueNotesOutbox({
+      id: `pdf_${notebook.id}`,
+      type: 'pdf_upload',
+      notebookId: notebook.id
+    });
+  }
+
   flushNotesOutbox(apiClient).catch(() => {});
   return saved;
 }
 
 export async function removeNotebook(apiClient: any, notebookId: string) {
   await deleteNotebookLocal(notebookId);
+  await removeNotesOutbox(`pdf_${notebookId}`).catch(() => {});
+  await removeNotesOutbox(`nb_${notebookId}`).catch(() => {});
   await enqueueNotesOutbox({
     id: `nb_del_${notebookId}`,
     type: 'notebook_delete',
@@ -91,8 +269,17 @@ export async function removeNotebook(apiClient: any, notebookId: string) {
   flushNotesOutbox(apiClient).catch(() => {});
 }
 
-export async function removeNotebookPageLocal(notebookId: string, pageNum: number) {
-  return deleteNotebookPageLocal(notebookId, pageNum);
+export async function removeNotebookPageLocal(notebookId: string, pageNum: number, apiClient?: any) {
+  const res = await deleteNotebookPageLocal(notebookId, pageNum);
+  await removeNotesOutbox(`pg_${notebookId}_p${pageNum}`).catch(() => {});
+  await enqueueNotesOutbox({
+    id: `pg_del_${notebookId}_p${pageNum}`,
+    type: 'page_delete',
+    notebookId,
+    pageNum
+  });
+  flushNotesOutbox(apiClient).catch(() => {});
+  return res;
 }
 
 export async function persistPage(apiClient: any, page: NotePage) {
@@ -106,6 +293,8 @@ export async function persistPage(apiClient: any, page: NotePage) {
       template: saved.template,
       strokes: saved.strokes,
       textBoxes: saved.textBoxes,
+      stickyNotes: saved.stickyNotes || [],
+      bookmarked: Boolean(saved.bookmarked),
       updatedAt: saved.updatedAt
     }
   });
@@ -114,15 +303,23 @@ export async function persistPage(apiClient: any, page: NotePage) {
 }
 
 export async function loadNotebookPagesWithCloud(apiClient: any, notebookId: string): Promise<NotePage[]> {
+  await flushNotesOutbox(apiClient);
   const localPages = (await listNotebookPages(notebookId)) as NotePage[];
-  if (!apiClient) return localPages;
+  const pendingOutbox = await peekNotesOutbox(100);
+  const pendingDeletes = new Set<number>();
+  for (const item of pendingOutbox) {
+    if (item.type === 'page_delete' && item.notebookId === notebookId) {
+      pendingDeletes.add(Number(item.pageNum));
+    }
+  }
 
   try {
-    const res = await apiClient.request(`/api/user/notes/${encodeURIComponent(notebookId)}/pages`);
+    const res = await requestNotesCloudApi(apiClient, `/api/user/notes/${encodeURIComponent(notebookId)}/pages`);
     const cloudPages: NotePage[] = Array.isArray(res?.pages) ? res.pages : [];
     const byPage = new Map<number, NotePage>();
     for (const p of localPages) byPage.set(p.pageNum, p);
     for (const cp of cloudPages) {
+      if (pendingDeletes.has(cp.pageNum)) continue;
       const existing = byPage.get(cp.pageNum);
       if (!existing || (cp.updatedAt || 0) > (existing.updatedAt || 0)) {
         const merged = { ...cp, notebookId };
@@ -136,18 +333,27 @@ export async function loadNotebookPagesWithCloud(apiClient: any, notebookId: str
   }
 }
 
-export async function ensureNotebookPdfBuffer(notebook: Notebook): Promise<ArrayBuffer | null> {
+export async function ensureNotebookPdfBuffer(
+  notebook: Notebook,
+  apiClient?: any,
+  onProgress?: (p: { current: number; total: number; percent: number }) => void
+): Promise<ArrayBuffer | null> {
   if (!notebook.hasPdf) return null;
   const local = (await getNotebookPdf(notebook.id)) as ArrayBuffer | null;
   if (local && local.byteLength > 0) return local;
 
   try {
     const cloudId = notePdfCloudId(notebook.id);
-    const res = await downloadMangaChunks(cloudId, {});
+    const reqFn = (ep: string, opts?: any) => requestNotesCloudApi(apiClient, ep, opts);
+    const res = await downloadMangaChunks(cloudId, {
+      requestFn: reqFn,
+      onProgress
+    });
     if (res?.verified) {
       const buf = (await getBookFileBuffer(cloudId)) as ArrayBuffer | null;
       if (buf && buf.byteLength > 0) {
         await storeNotebookPdf(notebook.id, buf);
+        await deleteBookFile(cloudId).catch(() => {});
         return buf;
       }
     }

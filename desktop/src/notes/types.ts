@@ -59,6 +59,17 @@ export interface NotePage {
   strokes: InkStroke[];
   textBoxes: TextBoxItem[];
   stickyNotes?: StickyNoteItem[];
+  bookmarked?: boolean;
+  updatedAt: number;
+}
+
+export type FolderColor = 'ink' | 'vermilion' | 'amber' | 'aqua' | 'jade';
+
+export interface NoteFolder {
+  id: string;
+  name: string;
+  parentId: string | null;
+  color?: FolderColor;
   updatedAt: number;
 }
 
@@ -67,6 +78,7 @@ export interface Notebook {
   title: string;
   template: PaperTemplate;
   pageCount: number;
+  folderId?: string | null;
   hasPdf?: boolean;
   pdfFilename?: string;
   pdfSize?: number;

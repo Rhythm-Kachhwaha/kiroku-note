@@ -143,6 +143,7 @@ export async function saveNotebookPage(notebookId, pageNum, data = {}) {
       strokes: Array.isArray(data.strokes) ? data.strokes : [],
       textBoxes: Array.isArray(data.textBoxes) ? data.textBoxes : [],
       stickyNotes: Array.isArray(data.stickyNotes) ? data.stickyNotes : [],
+      bookmarked: Boolean(data.bookmarked),
       updatedAt: data.updatedAt || Date.now()
     };
     return new Promise((resolve) => {
@@ -249,4 +250,56 @@ export async function removeNotesOutbox(id) {
   } catch (_) {
     return false;
   }
+}
+
+const FOLDERS_STORAGE_KEY = 'kiroku.notes.folders_v1';
+
+function readFoldersRaw() {
+  try {
+    const raw = localStorage.getItem(FOLDERS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function writeFoldersRaw(list) {
+  try {
+    localStorage.setItem(FOLDERS_STORAGE_KEY, JSON.stringify(list));
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+export async function listFolders() {
+  const list = readFoldersRaw();
+  list.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  return list;
+}
+
+export async function saveFolder(folder) {
+  const list = readFoldersRaw();
+  const record = {
+    ...folder,
+    parentId: folder.parentId || null,
+    updatedAt: folder.updatedAt || Date.now()
+  };
+  const idx = list.findIndex((f) => f && f.id === record.id);
+  if (idx >= 0) {
+    list[idx] = record;
+  } else {
+    list.push(record);
+  }
+  writeFoldersRaw(list);
+  return record;
+}
+
+export async function deleteFolderLocal(folderId) {
+  const list = readFoldersRaw();
+  const next = list.filter((f) => f && f.id !== folderId);
+  writeFoldersRaw(next);
+  return true;
 }

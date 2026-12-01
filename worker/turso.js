@@ -422,11 +422,22 @@ export async function initTursoSchema(c) {
       title TEXT NOT NULL,
       template TEXT NOT NULL DEFAULT 'lined',
       page_count INTEGER NOT NULL DEFAULT 1,
+      folder_id TEXT DEFAULT NULL,
       has_pdf INTEGER NOT NULL DEFAULT 0,
       pdf_filename TEXT DEFAULT '',
       pdf_size INTEGER DEFAULT 0,
       updated_at INTEGER NOT NULL,
       PRIMARY KEY (user_id, notebook_id)
+    )`,
+
+    `CREATE TABLE IF NOT EXISTS user_notes_folders (
+      user_id TEXT NOT NULL,
+      folder_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      parent_id TEXT DEFAULT NULL,
+      color TEXT NOT NULL DEFAULT 'ink',
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (user_id, folder_id)
     )`,
 
     `CREATE TABLE IF NOT EXISTS user_notes_pages (
@@ -506,6 +517,9 @@ export async function initTursoSchema(c) {
         } catch (_) {}
         try {
           await queryTurso(c, `ALTER TABLE user_sessions ADD COLUMN source_url TEXT DEFAULT ''`);
+        } catch (_) {}
+        try {
+          await queryTurso(c, `ALTER TABLE user_notes_notebooks ADD COLUMN folder_id TEXT DEFAULT NULL`);
         } catch (_) {}
         initializedDatabases.add(cacheKey);
         schemaInitialized = true;

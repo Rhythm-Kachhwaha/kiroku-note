@@ -5,12 +5,16 @@ import { Editor } from './components/Editor';
 import { PacmanLoader } from './components/PacmanLoader';
 import {
   ensureNotebookPdfBuffer,
+  flushNotesOutbox,
   loadNotebookPagesWithCloud,
   persistNotebook,
+  removeFolderLocal,
   removeNotebook,
+  saveFolderLocal,
+  syncFoldersWithCloud,
   syncNotebooksWithCloud
 } from './sync';
-import type { NotePage, Notebook, NotesHostContext, PaperTemplate } from './types';
+import type { FolderColor, NoteFolder, NotePage, Notebook, NotesHostContext, PaperTemplate } from './types';
 
 function nextFrame(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => resolve()));
@@ -18,6 +22,8 @@ function nextFrame(): Promise<void> {
 
 function NotesRoot({ apiClient }: NotesHostContext) {
   const [notebooks, setNotebooks] = useState<Notebook[]>([]);
+  const [folders, setFolders] = useState<NoteFolder[]>([]);
+  const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
   const [activeNotebook, setActiveNotebook] = useState<Notebook | null>(null);
   const [activePages, setActivePages] = useState<NotePage[]>([]);
   const [activePdfBuffer, setActivePdfBuffer] = useState<ArrayBuffer | null>(null);
@@ -28,8 +34,12 @@ function NotesRoot({ apiClient }: NotesHostContext) {
   const refreshLibrary = async () => {
     setSyncing(true);
     try {
-      const list = await syncNotebooksWithCloud(apiClient);
+      const [list, folderList] = await Promise.all([
+        syncNotebooksWithCloud(apiClient),
+        syncFoldersWithCloud(apiClient)
+      ]);
       setNotebooks(list);
+      setFolders(folderList);
     } finally {
       setSyncing(false);
     }
@@ -37,6 +47,18 @@ function NotesRoot({ apiClient }: NotesHostContext) {
 
   useEffect(() => {
     refreshLibrary();
+    const onOnline = () => flushNotesOutbox(apiClient).catch(() => {});
+    const onVis = () => {
+      if (document.visibilityState === 'visible') {
+        flushNotesOutbox(apiClient).catch(() => {});
+      }
+    };
+    window.addEventListener('online', onOnline);
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      document.removeEventListener('visibilitychange', onVis);
+    };
   }, []);
 
   const handleCreateNotebook = async (title: string, template: PaperTemplate) => {
@@ -45,6 +67,7 @@ function NotesRoot({ apiClient }: NotesHostContext) {
       title,
       template,
       pageCount: 1,
+      folderId: currentFolderId || null,
       hasPdf: false,
       updatedAt: Date.now()
     };
@@ -92,6 +115,7 @@ function NotesRoot({ apiClient }: NotesHostContext) {
         title: file.name.replace(/\.pdf$/i, '') || 'Imported PDF',
         template: 'pdf',
         pageCount,
+        folderId: currentFolderId || null,
         hasPdf: true,
         pdfFilename: file.name,
         pdfSize: buffer.byteLength,
@@ -121,8 +145,19 @@ function NotesRoot({ apiClient }: NotesHostContext) {
     try {
       const [pages, pdfBuf] = await Promise.all([
         loadNotebookPagesWithCloud(apiClient, nb.id),
-        nb.hasPdf ? ensureNotebookPdfBuffer(nb) : Promise.resolve(null)
+        nb.hasPdf
+          ? ensureNotebookPdfBuffer(nb, apiClient, (p) => {
+              setLoadingState({
+                title: `Downloading PDF from cloud... ${p.percent}%`,
+                subtext: `${nb.title} (${p.current}/${p.total} chunks)`
+              });
+            })
+          : Promise.resolve(null)
       ]);
+      if (nb.hasPdf && !pdfBuf) {
+        setImportError(`Could not load PDF "${nb.title}" from local storage or cloud. Check your connection and try Sync Cloud.`);
+        return;
+      }
       setActivePages(pages);
       setActivePdfBuffer(pdfBuf);
       setActiveNotebook(nb);
@@ -134,6 +169,64 @@ function NotesRoot({ apiClient }: NotesHostContext) {
   const handleDeleteNotebook = async (nb: Notebook) => {
     await removeNotebook(apiClient, nb.id);
     setNotebooks((prev) => prev.filter((item) => item.id !== nb.id));
+  };
+
+  const handleMoveNotebook = async (nb: Notebook, targetFolderId: string | null) => {
+    const updated: Notebook = { ...nb, folderId: targetFolderId || null, updatedAt: Date.now() };
+    await persistNotebook(apiClient, updated);
+    setNotebooks((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+  };
+
+  const handleCreateFolder = async (name: string, color: FolderColor) => {
+    const folder: NoteFolder = {
+      id: `fld_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      name,
+      parentId: currentFolderId || null,
+      color,
+      updatedAt: Date.now()
+    };
+    await saveFolderLocal(folder, apiClient);
+    setFolders((prev) => [...prev, folder].sort((a, b) => a.name.localeCompare(b.name)));
+  };
+
+  const handleRenameFolder = async (folder: NoteFolder, nextName: string) => {
+    const updated: NoteFolder = { ...folder, name: nextName, updatedAt: Date.now() };
+    await saveFolderLocal(updated, apiClient);
+    setFolders((prev) =>
+      prev.map((f) => (f.id === updated.id ? updated : f)).sort((a, b) => a.name.localeCompare(b.name))
+    );
+  };
+
+  const handleMoveFolder = async (folder: NoteFolder, targetParentId: string | null) => {
+    const updated: NoteFolder = { ...folder, parentId: targetParentId || null, updatedAt: Date.now() };
+    await saveFolderLocal(updated, apiClient);
+    setFolders((prev) => prev.map((f) => (f.id === updated.id ? updated : f)));
+  };
+
+  const handleDeleteFolder = async (folder: NoteFolder) => {
+    const fallbackParent = folder.parentId || null;
+    const childFolders = folders.filter((f) => f.parentId === folder.id);
+    const childNotebooks = notebooks.filter((n) => (n.folderId || null) === folder.id);
+
+    for (const cf of childFolders) {
+      await saveFolderLocal({ ...cf, parentId: fallbackParent, updatedAt: Date.now() }, apiClient);
+    }
+    for (const nb of childNotebooks) {
+      await persistNotebook(apiClient, { ...nb, folderId: fallbackParent, updatedAt: Date.now() });
+    }
+    await removeFolderLocal(folder.id, apiClient);
+
+    setFolders((prev) =>
+      prev
+        .filter((f) => f.id !== folder.id)
+        .map((f) => (f.parentId === folder.id ? { ...f, parentId: fallbackParent } : f))
+    );
+    setNotebooks((prev) =>
+      prev.map((n) => ((n.folderId || null) === folder.id ? { ...n, folderId: fallbackParent } : n))
+    );
+    if (currentFolderId === folder.id) {
+      setCurrentFolderId(fallbackParent);
+    }
   };
 
   return (
@@ -157,9 +250,17 @@ function NotesRoot({ apiClient }: NotesHostContext) {
       ) : (
         <Library
           notebooks={notebooks}
+          folders={folders}
+          currentFolderId={currentFolderId}
           syncing={syncing}
           errorMsg={importError}
           onSync={refreshLibrary}
+          onNavigateFolder={setCurrentFolderId}
+          onCreateFolder={handleCreateFolder}
+          onRenameFolder={handleRenameFolder}
+          onMoveFolder={handleMoveFolder}
+          onDeleteFolder={handleDeleteFolder}
+          onMoveNotebook={handleMoveNotebook}
           onCreateNotebook={handleCreateNotebook}
           onImportPdf={handleImportPdf}
           onOpenNotebook={openNotebook}

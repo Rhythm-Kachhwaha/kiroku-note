@@ -225,3 +225,156 @@ export function ReadOnlyEyeIcon({ size = 14, locked = false }: { size?: number; 
     </svg>
   );
 }
+
+export function StylusIcon({ size = 15 }: { size?: number }) {
+  return (
+    <svg class="anim-icon anim-stylus" viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path class="anim-pen-body" d="M20 4 8.5 15.5 4 20l4.5-4.5L20 4Z" />
+      <path d="M15 5l4 4" />
+      <path class="anim-pen-line" d="M4 20h10" stroke-dasharray="10" stroke-dashoffset="0" />
+    </svg>
+  );
+}
+
+export function FolderIcon({ size = 14 }: { size?: number }) {
+  return (
+    <svg class="anim-icon anim-folder-sm" viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path class="anim-folder-back-sm" d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v2H3V6Z" />
+      <rect class="anim-folder-peek-sm" x="6" y="7" width="12" height="5" rx="1" />
+      <path class="anim-folder-flap-sm" d="M3 10h18l-1.5 9a2 2 0 0 1-2 1H6.5a2 2 0 0 1-2-1L3 10Z" fill="currentColor" fill-opacity="0.12" />
+    </svg>
+  );
+}
+
+export function FolderMoveIcon({ size = 14 }: { size?: number }) {
+  return (
+    <svg class="anim-icon anim-folder-move" viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
+      <path class="anim-folder-move-arrow" d="M12 10v6m0 0-2.5-2.5M12 16l2.5-2.5" />
+    </svg>
+  );
+}
+
+export interface FolderPreviewItem {
+  kind: 'folder' | 'pdf' | 'note';
+  label: string;
+}
+
+export function FolderPreviewIcon({
+  items,
+  accent = 'ink'
+}: {
+  items: FolderPreviewItem[];
+  accent?: string;
+}) {
+  const slots = items.slice(0, 3);
+  return (
+    <svg
+      class={`anim-icon anim-folder-hero folder-accent-${accent}`}
+      viewBox="0 0 120 92"
+      width="108"
+      height="82"
+      fill="none"
+      aria-hidden="true"
+    >
+      {/* Back shell + tab */}
+      <path
+        class="anim-folder-back"
+        d="M10 18a6 6 0 0 1 6-6h26l8 8h54a6 6 0 0 1 6 6v50a6 6 0 0 1-6 6H16a6 6 0 0 1-6-6V18Z"
+        stroke-width="2.2"
+      />
+
+      {/* Inner contents peeking out of the folder */}
+      {slots.length === 0 ? (
+        <rect
+          class="anim-folder-empty-sheet"
+          x="26"
+          y="28"
+          width="68"
+          height="36"
+          rx="4"
+          stroke-width="1.6"
+          stroke-dasharray="4 3"
+        />
+      ) : (
+        slots.map((item, idx) => {
+          const offset = idx - (slots.length - 1) / 2;
+          const x = 32 + idx * 9;
+          const y = 18 + (slots.length - 1 - idx) * 4;
+          return (
+            <g
+              key={`${item.kind}_${idx}`}
+              class={`anim-folder-sheet anim-folder-sheet-${idx + 1}`}
+              style={{ ['--sheet-fan' as any]: `${offset * 6}deg` }}
+            >
+              {item.kind === 'folder' ? (
+                <>
+                  <path
+                    class="anim-sheet-subfolder"
+                    d={`M${x} ${y + 5}a3 3 0 0 1 3-3h14l4 4h25a3 3 0 0 1 3 3v28a3 3 0 0 1-3 3H${x + 3}a3 3 0 0 1-3-3V${y + 5}Z`}
+                    stroke-width="1.8"
+                  />
+                </>
+              ) : (
+                <>
+                  <rect
+                    class={`anim-sheet-card ${item.kind === 'pdf' ? 'is-pdf' : ''}`}
+                    x={x}
+                    y={y}
+                    width="48"
+                    height="42"
+                    rx="3.5"
+                    stroke-width="1.8"
+                  />
+                  <line
+                    class={item.kind === 'pdf' ? 'anim-sheet-accent' : 'anim-sheet-line'}
+                    x1={x + 8}
+                    y1={y + 10}
+                    x2={x + (item.kind === 'pdf' ? 28 : 38)}
+                    y2={y + 10}
+                    stroke-width="2.2"
+                    stroke-linecap="round"
+                  />
+                  <line
+                    class="anim-sheet-line"
+                    x1={x + 8}
+                    y1={y + 18}
+                    x2={x + 38}
+                    y2={y + 18}
+                    stroke-width="1.6"
+                    stroke-linecap="round"
+                  />
+                  <line
+                    class="anim-sheet-line"
+                    x1={x + 8}
+                    y1={y + 25}
+                    x2={x + 32}
+                    y2={y + 25}
+                    stroke-width="1.6"
+                    stroke-linecap="round"
+                  />
+                </>
+              )}
+            </g>
+          );
+        })
+      )}
+
+      {/* Front folder flap */}
+      <path
+        class="anim-folder-flap"
+        d="M8 34a5 5 0 0 1 5-5h94a5 5 0 0 1 5 5l-4 42a6 6 0 0 1-6 5.5H18a6 6 0 0 1-6-5.5L8 34Z"
+        stroke-width="2.2"
+      />
+      <line
+        class="anim-folder-crease"
+        x1="20"
+        y1="38"
+        x2="100"
+        y2="38"
+        stroke-width="1.4"
+        stroke-linecap="round"
+      />
+    </svg>
+  );
+}

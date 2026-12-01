@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import {
   PAGE_HEIGHT,
   PAGE_WIDTH,
+  hitTestStroke,
   pointInPolygon,
   renderPaperTemplate,
   renderStroke,
@@ -24,6 +25,9 @@ interface PageCanvasProps {
   zoom: number;
   scaleFactor?: number;
   readOnly?: boolean;
+  pencilOnly?: boolean;
+  eraserMode?: 'stroke' | 'pixel';
+  darkPdf?: boolean;
   selectedIds: Set<string>;
   onSelectIds: (ids: Set<string>) => void;
   onActivatePage: (pageNum: number) => void;
@@ -47,6 +51,9 @@ export function PageCanvas({
   zoom,
   scaleFactor = 0.65,
   readOnly = false,
+  pencilOnly = false,
+  eraserMode = 'stroke',
+  darkPdf = false,
   selectedIds,
   onSelectIds,
   onActivatePage,
@@ -58,6 +65,7 @@ export function PageCanvas({
   registerSheetRef
 }: PageCanvasProps) {
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
   const [canvasDims, setCanvasDims] = useState<{ width: number; height: number }>({
     width: PAGE_WIDTH,
     height: PAGE_HEIGHT
@@ -71,6 +79,7 @@ export function PageCanvas({
   const lassoPointsRef = useRef<InkPoint[]>([]);
   const lassoMoveStartRef = useRef<InkPoint | null>(null);
   const ocrRectRef = useRef<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
+  const strokeErasedRef = useRef<NotePage | null>(null);
   const isPointerDownRef = useRef(false);
 
   useEffect(() => {
@@ -201,6 +210,7 @@ export function PageCanvas({
   const handlePointerDown = (e: PointerEvent) => {
     if (readOnly) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (pencilOnly && e.pointerType === 'touch') return;
     onActivatePage(pageNum);
     if (tool === 'pan') return;
     const pt = getCanvasPoint(e);
@@ -256,6 +266,18 @@ export function PageCanvas({
       return;
     }
 
+    if (tool === 'eraser' && eraserMode === 'stroke') {
+      const tol = Math.max(12, lineWidth * 2);
+      const remaining = (pageData.strokes || []).filter((s) => !hitTestStroke(pt, s, tol));
+      if (remaining.length !== (pageData.strokes || []).length) {
+        const nextPage = { ...pageData, strokes: remaining };
+        strokeErasedRef.current = nextPage;
+        onDraftPage(nextPage);
+        redrawInk(nextPage);
+      }
+      return;
+    }
+
     activeStrokeRef.current = {
       id: `st_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       tool,
@@ -299,6 +321,28 @@ export function PageCanvas({
       ocrRectRef.current.x2 = pt.x;
       ocrRectRef.current.y2 = pt.y;
       redrawInk(pageData);
+      return;
+    }
+
+    if (tool === 'eraser' && eraserMode === 'stroke') {
+      const tol = Math.max(12, lineWidth * 2);
+      const basePage = strokeErasedRef.current || pageData;
+      let currentStrokes = basePage.strokes || [];
+      let changed = false;
+      for (const ev of events) {
+        const pt = getCanvasPoint(ev);
+        const filtered = currentStrokes.filter((s) => !hitTestStroke(pt, s, tol));
+        if (filtered.length !== currentStrokes.length) {
+          currentStrokes = filtered;
+          changed = true;
+        }
+      }
+      if (changed) {
+        const nextPage = { ...basePage, strokes: currentStrokes };
+        strokeErasedRef.current = nextPage;
+        onDraftPage(nextPage);
+        redrawInk(nextPage);
+      }
       return;
     }
 
@@ -361,6 +405,15 @@ export function PageCanvas({
       return;
     }
 
+    if (tool === 'eraser' && eraserMode === 'stroke') {
+      if (strokeErasedRef.current) {
+        const toSave = strokeErasedRef.current;
+        strokeErasedRef.current = null;
+        await onCommitPage(toSave);
+      }
+      return;
+    }
+
     if (activeStrokeRef.current) {
       const finished = activeStrokeRef.current;
       activeStrokeRef.current = null;
@@ -399,26 +452,28 @@ export function PageCanvas({
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
       onCommitPage(latestPage);
     };
 
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   };
 
   return (
     <div ref={sheetRef} class="notes-page-sheet" data-page-num={pageNum}>
       <div
-        class={`notes-page-frame tool-${readOnly ? 'pan' : tool}`}
+        class={`notes-page-frame tool-${readOnly ? 'pan' : tool} ${pencilOnly ? 'is-pencil-only' : ''}`}
         style={{
           width: `${Math.round(canvasDims.width * scaleFactor * zoom)}px`,
           aspectRatio: `${canvasDims.width} / ${canvasDims.height}`
         }}
       >
-        <canvas ref={bgCanvasRef} class="notes-bg-canvas" />
+        <canvas ref={bgCanvasRef} class={`notes-bg-canvas ${hasPdf && darkPdf ? 'is-pdf-inverted' : ''}`} />
         <canvas
           ref={inkCanvasRef}
-          class="notes-ink-canvas"
+          class={`notes-ink-canvas ${pencilOnly ? 'is-pencil-only' : ''}`}
           style={{ pointerEvents: readOnly ? 'none' : 'auto' }}
           onPointerDown={handlePointerDown as any}
           onPointerMove={handlePointerMove as any}
@@ -559,6 +614,52 @@ export function PageCanvas({
       </div>
       <div class="notes-page-footer">
         <span>Page {pageNum} of {totalPages}</span>
+        <button
+          type="button"
+          class={`notes-page-bookmark-btn ${pageData.bookmarked ? 'is-bookmarked' : ''}`}
+          title={pageData.bookmarked ? 'Remove bookmark' : 'Bookmark page'}
+          aria-label={pageData.bookmarked ? `Remove bookmark on page ${pageNum}` : `Bookmark page ${pageNum}`}
+          onClick={() => onCommitPage({ ...pageData, bookmarked: !pageData.bookmarked })}
+        >
+          <svg viewBox="0 0 24 24" width="12" height="12" fill={pageData.bookmarked ? 'currentColor' : 'none'} stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
+          </svg>
+        </button>
+        {!readOnly && (pageData.strokes?.length || 0) > 0 && (
+          confirmClear ? (
+            <span class="notes-page-del-confirm">
+              <button
+                type="button"
+                class="notes-page-del-yes"
+                onClick={() => {
+                  setConfirmClear(false);
+                  onCommitPage({ ...pageData, strokes: [] });
+                }}
+              >
+                Clear ink
+              </button>
+              <button
+                type="button"
+                class="notes-page-del-cancel"
+                onClick={() => setConfirmClear(false)}
+              >
+                Cancel
+              </button>
+            </span>
+          ) : (
+            <button
+              type="button"
+              class="notes-page-clear-btn"
+              title={`Clear ink on page ${pageNum}`}
+              onClick={() => {
+                setConfirmDelete(false);
+                setConfirmClear(true);
+              }}
+            >
+              Clear
+            </button>
+          )
+        )}
         {!readOnly && !hasPdf && totalPages > 1 && (
           confirmDelete ? (
             <span class="notes-page-del-confirm">

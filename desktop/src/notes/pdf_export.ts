@@ -94,11 +94,37 @@ export async function exportNotebookToPdfBytes(
   return pdfDoc.save();
 }
 
-export function triggerPdfDownload(bytes: Uint8Array, filename: string) {
+export function isIosLikeDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  if (/iPad|iPhone|iPod/i.test(ua)) return true;
+  return /Macintosh/i.test(ua) && (navigator.maxTouchPoints || 0) > 1;
+}
+
+export async function shareOrDownloadPdf(
+  bytes: Uint8Array,
+  filename: string
+): Promise<'shared' | 'downloaded' | 'needs_gesture'> {
   const safeName = filename.endsWith('.pdf') ? filename : `${filename}.pdf`;
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
   const blob = new Blob([copy.buffer], { type: 'application/pdf' });
+
+  if (isIosLikeDevice() && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+    try {
+      const file = new File([blob], safeName, { type: 'application/pdf' });
+      const canShareFiles =
+        typeof navigator.canShare !== 'function' || navigator.canShare({ files: [file] });
+      if (canShareFiles) {
+        await navigator.share({ files: [file], title: safeName });
+        return 'shared';
+      }
+    } catch (err: any) {
+      if (err?.name === 'AbortError') return 'shared';
+      if (err?.name === 'NotAllowedError') return 'needs_gesture';
+    }
+  }
+
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -112,4 +138,9 @@ export function triggerPdfDownload(bytes: Uint8Array, filename: string) {
       URL.revokeObjectURL(url);
     } catch (_) {}
   }, 1500);
+  return 'downloaded';
+}
+
+export function triggerPdfDownload(bytes: Uint8Array, filename: string) {
+  void shareOrDownloadPdf(bytes, filename);
 }
