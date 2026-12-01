@@ -282,6 +282,42 @@ async function annotateLoadedSubtitles(cues) {
   }
 }
 
+function initSubAnnotatorColorToggle() {
+  if (typeof chrome !== "undefined" && chrome.storage?.local) {
+    chrome.storage.local.get(["sub_annotator_colors_enabled"], (res) => {
+      const enabled = res?.sub_annotator_colors_enabled !== false;
+      if (typeof document !== "undefined" && document.body) {
+        document.body.classList.toggle("no-sub-annotator-colors", !enabled);
+      }
+      const toggle = typeof document !== "undefined" ? document.querySelector("#setting-sub-annotator-colors") : null;
+      if (toggle) toggle.checked = enabled;
+    });
+  }
+
+  if (typeof document !== "undefined") {
+    const colorToggle = document.querySelector("#setting-sub-annotator-colors");
+    if (colorToggle && !colorToggle.dataset.boundColorToggle) {
+      colorToggle.dataset.boundColorToggle = "1";
+      colorToggle.addEventListener("change", () => {
+        const enabled = Boolean(colorToggle.checked);
+        if (document.body) {
+          document.body.classList.toggle("no-sub-annotator-colors", !enabled);
+        }
+        if (typeof chrome !== "undefined" && chrome.storage?.local) {
+          chrome.storage.local.set({ sub_annotator_colors_enabled: enabled });
+        }
+        if (typeof broadcastToActiveVideo === "function") {
+          broadcastToActiveVideo({ type: "SET_SUB_ANNOTATOR_COLORS", enabled }).catch(() => {});
+        }
+      });
+    }
+  }
+}
+
+if (typeof document !== "undefined") {
+  initSubAnnotatorColorToggle();
+}
+
 function updateVideoCuePreviewText(cueText, highlightTerm) {
   if (!videoCurrentCuePreview) return;
   const text = (typeof cueText === "string" ? cueText : (currentActiveCue?.text || "")).trim();

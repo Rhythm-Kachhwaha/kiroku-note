@@ -1040,15 +1040,21 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       format: message.format || "jpeg",
       quality: typeof message.quality === "number" ? message.quality : 95
     };
-    const capturePromise = (typeof windowId === "number")
+    const runCapture = () => (typeof windowId === "number")
       ? chrome.tabs.captureVisibleTab(windowId, captureOptions)
       : chrome.tabs.captureVisibleTab(captureOptions);
 
-    capturePromise
+    runCapture()
       .then(dataUrl => sendResponse({ ok: true, dataUrl }))
-      .catch(err => {
-        console.error("[AnkiMiner Background] captureVisibleTab failed:", err);
-        sendResponse({ ok: false, error: err?.message || "Failed to capture visible tab" });
+      .catch(() => {
+        setTimeout(() => {
+          runCapture()
+            .then(dataUrl => sendResponse({ ok: true, dataUrl }))
+            .catch(err => {
+              console.error("[AnkiMiner Background] captureVisibleTab failed:", err);
+              sendResponse({ ok: false, error: err?.message || "Failed to capture visible tab" });
+            });
+        }, 250);
       });
     return true;
   }
@@ -1674,20 +1680,77 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           sendResponse({ ok: false, error: "Empty lookup term" });
           return;
         }
-        // 1. Try local backend first
-        try {
-          const resp = await fetch("http://127.0.0.1:21828/api/capture", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ text, auto_save: false }),
-            signal: AbortSignal.timeout(1500)
-          });
-          if (resp.ok) {
-            const data = await resp.json();
-            sendResponse({ ok: true, data, source: "local" });
-            return;
+        const savedCardsCache = globalThis.__kirokuSavedCardsCache || (globalThis.__kirokuSavedCardsCache = new Set());
+        const checkAndMarkAlreadySaved = async (lookupData, preferCloud = false) => {
+          if (!lookupData || lookupData.is_duplicate || lookupData.status === "already_saved") return lookupData;
+          const expr = String(lookupData.expression || lookupData.lemma || text || "").trim().toLowerCase();
+          const read = String(lookupData.reading || "").trim().toLowerCase();
+          if (!expr) return lookupData;
+          try {
+            const targetDeck = ((await getExtensionUniversalDeck()) || "Default").trim().toLowerCase();
+            if (savedCardsCache.has(`${targetDeck}::${expr}`)) {
+              lookupData.is_duplicate = true;
+              lookupData.status = "already_saved";
+              return lookupData;
+            }
+            const params = new URLSearchParams({ deck: targetDeck, search: expr, limit: "25", offset: "0" });
+            let cardsRes = null;
+            if (!preferCloud) {
+              try {
+                cardsRes = await fetch(`http://127.0.0.1:21828/api/cards?${params.toString()}`, {
+                  signal: AbortSignal.timeout(1000)
+                });
+              } catch (_) {}
+            }
+            if (!cardsRes || !cardsRes.ok) {
+              const t = await getStoredCloudToken();
+              if (t) {
+                try {
+                  cardsRes = await fetch(`${CLOUD_WORKER_URL}/api/cards?${params.toString()}`, {
+                    headers: { "Authorization": `Bearer ${t}` },
+                    signal: AbortSignal.timeout(2000)
+                  });
+                } catch (_) {}
+              }
+            }
+            if (cardsRes && cardsRes.ok) {
+              const cardsJson = await cardsRes.json().catch(() => ({}));
+              const cards = Array.isArray(cardsJson.cards) ? cardsJson.cards : [];
+              const found = cards.find(c => {
+                const cExpr = String(c.expression || "").trim().toLowerCase();
+                const cRead = String(c.reading || "").trim().toLowerCase();
+                const cDeck = String(c.deck_name || "Default").trim().toLowerCase();
+                const readMatches = !read || !cRead || cRead === read;
+                return cExpr === expr && readMatches && cDeck === targetDeck;
+              });
+              if (found) {
+                savedCardsCache.add(`${targetDeck}::${expr}`);
+                lookupData.is_duplicate = true;
+                lookupData.status = "already_saved";
+              }
+            }
+          } catch (_) {}
+          return lookupData;
+        };
+
+        // 1. Try local backend first (skip if recently offline)
+        if (!(globalThis.__kirokuLocalOfflineUntil > Date.now())) {
+          try {
+            const resp = await fetch("http://127.0.0.1:21828/api/capture", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ text, auto_save: false }),
+              signal: AbortSignal.timeout(1500)
+            });
+            if (resp.ok) {
+              const data = await checkAndMarkAlreadySaved(await resp.json());
+              sendResponse({ ok: true, data, source: "local" });
+              return;
+            }
+          } catch (_) {
+            globalThis.__kirokuLocalOfflineUntil = Date.now() + 15000;
           }
-        } catch (_) {}
+        }
 
         // 2. Cloud Edge dictionary fallback (no login required)
         const token = await getStoredCloudToken();
@@ -1705,6 +1768,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           if (captureResp.ok) {
             const data = await captureResp.json();
             if (data && (data.meaning || (Array.isArray(data.entries) && data.entries.length > 0))) {
+              await checkAndMarkAlreadySaved(data, true);
               sendResponse({ ok: true, data, source: "cloud" });
               return;
             }
@@ -1719,7 +1783,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             signal: AbortSignal.timeout(4000)
           });
           if (cloudResp.ok) {
-            const data = await cloudResp.json();
+            const data = await checkAndMarkAlreadySaved(await cloudResp.json(), true);
             sendResponse({ ok: true, data, source: "cloud" });
             return;
           }
@@ -1775,52 +1839,56 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           hint: card.hint || "",
           notes: card.notes || ""
         };
-        // 1. Try local backend
-        try {
-          const resp = await fetch("http://127.0.0.1:21828/api/cards/save", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(payload),
-            signal: AbortSignal.timeout(3000)
-          });
-          if (resp.ok) {
-            const data = await resp.json();
-            if (data.card_id || data.id) payload.id = data.card_id || data.id;
-            if (payload.id) {
-              try {
-                const syncResp = await fetch(`http://127.0.0.1:21828/api/cards/${payload.id}/sync`, {
-                  method: "POST",
-                  signal: AbortSignal.timeout(4000)
-                });
-                const syncData = await syncResp.json().catch(() => ({}));
-                if (syncResp.ok && syncData?.sync_status) {
-                  data.sync_status = syncData.sync_status;
-                }
-              } catch (_) {}
-            }
-            const token = await getStoredCloudToken();
-            if (token) {
-              try {
-                const cResp = await fetch(`${CLOUD_WORKER_URL}/sync/push`, {
-                  method: "POST",
-                  headers: {
-                    "Content-Type": "application/json",
-                    "Authorization": `Bearer ${token}`
-                  },
-                  body: JSON.stringify({ ops: [payload] }),
-                  signal: AbortSignal.timeout(5000)
-                });
-                if (!cResp.ok) {
+        // 1. Try local backend (skip if recently offline)
+        if (!(globalThis.__kirokuLocalOfflineUntil > Date.now())) {
+          try {
+            const resp = await fetch("http://127.0.0.1:21828/api/cards/save", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(payload),
+              signal: AbortSignal.timeout(3000)
+            });
+            if (resp.ok) {
+              const data = await resp.json();
+              if (data.card_id || data.id) payload.id = data.card_id || data.id;
+              if (payload.id) {
+                try {
+                  const syncResp = await fetch(`http://127.0.0.1:21828/api/cards/${payload.id}/sync`, {
+                    method: "POST",
+                    signal: AbortSignal.timeout(4000)
+                  });
+                  const syncData = await syncResp.json().catch(() => ({}));
+                  if (syncResp.ok && syncData?.sync_status) {
+                    data.sync_status = syncData.sync_status;
+                  }
+                } catch (_) {}
+              }
+              const token = await getStoredCloudToken();
+              if (token) {
+                try {
+                  const cResp = await fetch(`${CLOUD_WORKER_URL}/sync/push`, {
+                    method: "POST",
+                    headers: {
+                      "Content-Type": "application/json",
+                      "Authorization": `Bearer ${token}`
+                    },
+                    body: JSON.stringify({ ops: [payload] }),
+                    signal: AbortSignal.timeout(5000)
+                  });
+                  if (!cResp.ok) {
+                    await queueCardLocally(payload, "cloud");
+                  }
+                } catch (_) {
                   await queueCardLocally(payload, "cloud");
                 }
-              } catch (_) {
-                await queueCardLocally(payload, "cloud");
               }
+              sendResponse({ ok: true, data, card_id: payload.id, sync_destination: "local" });
+              return;
             }
-            sendResponse({ ok: true, data, card_id: payload.id, sync_destination: "local" });
-            return;
+          } catch (_) {
+            globalThis.__kirokuLocalOfflineUntil = Date.now() + 15000;
           }
-        } catch (_) {}
+        }
 
         // 2. Fallback to Cloudflare Worker /api/cards/save (enforces duplicate check & returns card_id)
         const token = await getStoredCloudToken();
@@ -1837,6 +1905,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             });
             if (cloudResp.ok) {
               const cloudData = await cloudResp.json();
+              if (globalThis.__kirokuSavedCardsCache) {
+                globalThis.__kirokuSavedCardsCache.add(`${targetDeck.trim().toLowerCase()}::${card.expression.trim().toLowerCase()}`);
+              }
               sendResponse({ ok: true, data: cloudData, card_id: cloudData.id || cloudData.card_id || cloudData.ids?.[0], sync_destination: "cloud" });
               return;
             }

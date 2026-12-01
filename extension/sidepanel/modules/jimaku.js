@@ -813,16 +813,27 @@ async function executeQuickAddLookup() {
     let entries = [];
     const savedCardExpressions = new Set();
 
-    const savedCardsPromise = fetch(`${API_CARDS_URL}?limit=50&search=${encodeURIComponent(query)}`)
-      .then(res => res.ok ? res.json() : null)
-      .then(data => {
-        if (data && Array.isArray(data.cards)) {
-          for (const c of data.cards) {
-            if (c.expression) savedCardExpressions.add(c.expression.trim().toLowerCase());
+    const savedCardsPromise = (async () => {
+      try {
+        let res = await fetch(`${API_CARDS_URL}?limit=50&search=${encodeURIComponent(query)}`).catch(() => null);
+        if ((!res || !res.ok) && typeof getStoredCloudToken === "function" && typeof CLOUD_WORKER_URL !== "undefined") {
+          const token = await getStoredCloudToken();
+          if (token) {
+            res = await fetch(`${CLOUD_WORKER_URL}/api/cards?limit=50&search=${encodeURIComponent(query)}`, {
+              headers: { "Authorization": `Bearer ${token}` }
+            }).catch(() => null);
           }
         }
-      })
-      .catch(() => {});
+        if (res && res.ok) {
+          const data = await res.json().catch(() => null);
+          if (data && Array.isArray(data.cards)) {
+            for (const c of data.cards) {
+              if (c.expression) savedCardExpressions.add(c.expression.trim().toLowerCase());
+            }
+          }
+        }
+      } catch (_) {}
+    })();
 
     if (isEnglishSearch) {
       const searchUrl = `${BACKEND_BASE_URL}/api/dictionary/search-english?query=${encodeURIComponent(query)}&limit=20`;

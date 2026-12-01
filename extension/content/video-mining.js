@@ -1742,13 +1742,13 @@
         setStyleProperty(span, "user-select", "none", "important");
         setStyleProperty(span, "-webkit-user-select", "none", "important");
 
-        if (normalizedStatus === "mined") {
+        if (this.annotatorColorsEnabled !== false && normalizedStatus === "mined") {
           setStyleProperty(span, "color", "#d4884f", "important");
           setStyleProperty(span, "text-decoration", "underline", "important");
           setStyleProperty(span, "text-decoration-color", "rgba(212, 136, 79, 0.45)", "important");
           setStyleProperty(span, "text-underline-offset", "3px", "important");
           setStyleProperty(span, "text-decoration-thickness", "1.5px", "important");
-        } else if (normalizedStatus === "should-know") {
+        } else if (this.annotatorColorsEnabled !== false && normalizedStatus === "should-know") {
           setStyleProperty(span, "color", "#5db872", "important");
           setStyleProperty(span, "text-decoration", "underline", "important");
           setStyleProperty(span, "text-decoration-color", "rgba(93, 184, 114, 0.45)", "important");
@@ -3787,6 +3787,17 @@
           }
         } catch (_) { }
         sendResponse?.({ ok: true, mode });
+        return true;
+      }
+      if (message?.type === "SET_SUB_ANNOTATOR_COLORS") {
+        const enabled = message.enabled !== false;
+        if (this.renderer) {
+          this.renderer.annotatorColorsEnabled = enabled;
+          if (this.lastActiveCue) {
+            this.renderer.renderCue(this.lastActiveCue);
+          }
+        }
+        sendResponse?.({ ok: true, enabled });
         return true;
       }
       if (message?.type === "GET_SUBTITLE_POSITION") {

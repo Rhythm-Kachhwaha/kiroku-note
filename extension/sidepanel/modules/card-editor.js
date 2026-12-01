@@ -2252,13 +2252,14 @@ async function refreshDuplicateState() {
     const cards = Array.isArray(data.cards) ? data.cards : [];
     const normExpr = expr.trim().toLowerCase();
     const normRead = read.trim().toLowerCase();
-    const normDeck = targetDeck.trim().toLowerCase();
+    const normDeck = (targetDeck || "Default").trim().toLowerCase();
 
     const existingCard = cards.find(c => {
       const cExpr = (c.expression || "").trim().toLowerCase();
       const cRead = (c.reading || "").trim().toLowerCase();
       const cDeck = (c.deck_name || "Default").trim().toLowerCase();
-      return cExpr === normExpr && cRead === normRead && cDeck === normDeck;
+      const readMatches = !normRead || !cRead || cRead === normRead;
+      return cExpr === normExpr && readMatches && cDeck === normDeck;
     });
 
     if (existingCard) {

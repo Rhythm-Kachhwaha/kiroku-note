@@ -682,6 +682,14 @@
   text-decoration-thickness: 1.5px;
 }
 
+body.no-sub-annotator-colors .sub-token.mined,
+body.no-sub-annotator-colors .sub-token.should-know,
+body.no-sub-annotator-colors .video-sub-token.mined,
+body.no-sub-annotator-colors .video-sub-token.should-know {
+  color: inherit !important;
+  text-decoration: none !important;
+}
+
 .sub-token.unstyled,
 .video-sub-token.unstyled {
   color: inherit;

@@ -1780,6 +1780,22 @@
             }
             const cap = await chrome.runtime.sendMessage({ type: "CAPTURE_VIDEO_FRAME", format: "jpeg", quality: 82 });
             if (cap && cap.ok && cap.dataUrl) capturedImage = cap.dataUrl;
+            if (!capturedImage && typeof document !== "undefined") {
+              try {
+                const vid = Array.from(document.querySelectorAll("video")).find(v => v.videoWidth > 0 && v.videoHeight > 0);
+                if (vid) {
+                  const canvas = document.createElement("canvas");
+                  canvas.width = Math.min(vid.videoWidth, 1280);
+                  canvas.height = Math.round(canvas.width * (vid.videoHeight / vid.videoWidth));
+                  const ctx = canvas.getContext("2d");
+                  if (ctx) {
+                    ctx.drawImage(vid, 0, 0, canvas.width, canvas.height);
+                    const url = canvas.toDataURL("image/jpeg", 0.82);
+                    if (url && url.startsWith("data:image/jpeg")) capturedImage = url;
+                  }
+                }
+              } catch (_) {}
+            }
           } catch (_) {
           } finally {
             if (this.popupEl) this.popupEl.style.visibility = prevVis;
