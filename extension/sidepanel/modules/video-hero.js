@@ -779,7 +779,7 @@ async function refreshDetectedEpisodeDebug() {
 
   try {
     if (typeof chrome === "undefined" || !chrome.tabs?.query) return;
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
     if (!tab?.url) {
       textEl.textContent = "No active tab";
       keyEl.textContent = "--";

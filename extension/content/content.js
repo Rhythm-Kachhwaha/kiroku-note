@@ -366,6 +366,18 @@
     if (!notifiedThisFrame) {
       scheduleScan();
     }
+
+    // Reset detection on SPA navigation (YouTube, Crunchyroll, HiAnime, Netflix)
+    let lastKnownHref = typeof location !== "undefined" ? location.href : "";
+    const handleSpaNavigation = () => {
+      const curHref = typeof location !== "undefined" ? location.href : "";
+      if (!curHref || curHref === lastKnownHref) return;
+      lastKnownHref = curHref;
+      notifiedThisFrame = false;
+      scheduleScan();
+    };
+    window.addEventListener("popstate", handleSpaNavigation);
+    window.addEventListener("yt-navigate-finish", handleSpaNavigation);
   }
 
   try {

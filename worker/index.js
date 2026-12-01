@@ -270,7 +270,7 @@ async function handleSyncPull(c) {
       const created_at = r[4]?.value ?? r[4];
 
       let payload = null;
-      try { payload = typeof payload_raw === 'string' ? JSON.parse(payload_raw) : payload_raw; } catch (_) {}
+      try { payload = typeof payload_raw === 'string' ? JSON.parse(payload_raw) : payload_raw; } catch (_) { }
       return {
         id,
         op_type,
@@ -562,7 +562,7 @@ app.post('/api/user/manga/:book_id/upload/init', async (c) => {
         await queryTurso(c, `DELETE FROM user_manga_chunks WHERE user_id = ? AND book_id = ? AND generation_id = ?`, [userId, bookId, oldGen]);
       }
     }
-  } catch (_) {}
+  } catch (_) { }
 
   await queryTurso(c, `
     INSERT INTO user_manga_upload_manifests (user_id, book_id, generation_id, total_bytes, chunk_size, total_chunks, file_hash, chunk_hashes, status, created_at)
@@ -615,7 +615,7 @@ app.post('/api/user/manga/:book_id/upload/verify', async (c) => {
     if (rawChunkHashes) {
       expectedChunkHashes = typeof rawChunkHashes === 'string' ? JSON.parse(rawChunkHashes) : rawChunkHashes;
     }
-  } catch (_) {}
+  } catch (_) { }
 
   if (fileHash && expectedHash && fileHash !== expectedHash) {
     return c.json({ error: 'Final file checksum mismatch', expected: expectedHash, provided: fileHash }, 400);
@@ -877,7 +877,7 @@ app.get('/api/user/manga/:book_id/annotations', async (c) => {
     try {
       const parsed = JSON.parse(String((r[1]?.value ?? r[1]) || '[]'));
       if (Array.isArray(parsed)) strokes = parsed;
-    } catch (_) {}
+    } catch (_) { }
     return {
       page_number: Number(r[0]?.value ?? r[0]),
       strokes,
@@ -1008,7 +1008,7 @@ app.get('/api/user/notes/:notebook_id/pages', async (c) => {
           bookmarked: Boolean(parsed.bookmarked)
         };
       }
-    } catch (_) {}
+    } catch (_) { }
     return {
       pageNum: Number(r[0]?.value ?? r[0]),
       template: String(r[1]?.value ?? r[1] ?? 'lined'),
@@ -1033,11 +1033,11 @@ app.post('/api/user/notes/:notebook_id/pages', async (c) => {
   const dataJson = typeof body?.data_json === 'string'
     ? body.data_json
     : JSON.stringify({
-        strokes: Array.isArray(body?.strokes) ? body.strokes : [],
-        textBoxes: Array.isArray(body?.textBoxes) ? body.textBoxes : [],
-        stickyNotes: Array.isArray(body?.stickyNotes) ? body.stickyNotes : [],
-        bookmarked: Boolean(body?.bookmarked)
-      });
+      strokes: Array.isArray(body?.strokes) ? body.strokes : [],
+      textBoxes: Array.isArray(body?.textBoxes) ? body.textBoxes : [],
+      stickyNotes: Array.isArray(body?.stickyNotes) ? body.stickyNotes : [],
+      bookmarked: Boolean(body?.bookmarked)
+    });
   const rawTs = Number(body?.updated_at || body?.updatedAt || Date.now());
   const updatedAtMs = rawTs > 0 && rawTs < 1e12 ? rawTs * 1000 : Math.floor(rawTs);
   await initTursoSchema(c);
@@ -1310,7 +1310,7 @@ app.get('/api/user/manga/ocr/:book_id', async (c) => {
       const raw = String((r[1]?.value ?? r[1]) || '[]');
       const parsed = JSON.parse(raw);
       bubbles = Array.isArray(parsed) ? parsed : (parsed?.bubbles || []);
-    } catch (_) {}
+    } catch (_) { }
     return {
       page_number: Number(r[0]?.value ?? r[0]),
       bubbles,
@@ -1364,7 +1364,8 @@ app.get('/api/link/series', async (c, next) => {
       CASE WHEN c.cue_hash IS NOT NULL THEN 1 ELSE 0 END AS has_cues,
       COALESCE(c.known_pct, 0.0) AS known_pct,
       COALESCE(c.title, '') AS cue_title,
-      COALESCE(p.source_url, '') AS source_url
+      COALESCE(p.source_url, '') AS source_url,
+      COALESCE(p.total_episodes, 0) AS total_episodes
     FROM user_anime_progress p
     LEFT JOIN user_episode_cues c
       ON c.user_id = p.user_id
@@ -1398,6 +1399,7 @@ app.get('/api/link/series', async (c, next) => {
     const knownPct = Number(_cellVal(r[15], 0)) || 0;
     const cueTitle = String(_cellVal(r[16], '') || '');
     const sourceUrl = String(_cellVal(r[17], '') || '');
+    const totalEpisodes = Number(_cellVal(r[18], 0)) || 0;
 
     if (_isTestFixtureSeries(seriesId) && _isTestFixtureSeries(seriesTitle)) continue;
     const rawName = seriesTitle || seriesId || 'Anime';
@@ -1449,6 +1451,7 @@ app.get('/api/link/series', async (c, next) => {
         media_type: mediaType,
         poster_url: posterUrl,
         synopsis,
+        total_episodes: totalEpisodes > 0 ? totalEpisodes : null,
         episodes: [],
       };
       seriesMap.set(rawName, targetGroup);
@@ -1456,6 +1459,7 @@ app.get('/api/link/series', async (c, next) => {
       const isJpOnly = /[\u3040-\u30ff\u4e00-\u9fff]/.test(rawName) && !/[a-zA-Z]/.test(rawName);
       if (!targetGroup.poster_url && posterUrl) targetGroup.poster_url = posterUrl;
       if (!targetGroup.synopsis && synopsis) targetGroup.synopsis = synopsis;
+      if (!targetGroup.total_episodes && totalEpisodes > 0) targetGroup.total_episodes = totalEpisodes;
       if (isJpOnly && !targetGroup.title_native) targetGroup.title_native = rawName;
       if (!isJpOnly && !targetGroup.title_english) targetGroup.title_english = titleEnglish || rawName;
       if (titleNative && !targetGroup.title_native) targetGroup.title_native = titleNative;
@@ -1472,7 +1476,7 @@ app.get('/api/link/series', async (c, next) => {
       last_position_ms: lastPos,
       duration_ms: durMs,
       mined: minedCount,
-      minutes: Math.round((durMs / 60000) * 10) / 10,
+      minutes: Math.round((lastPos / 60000) * 10) / 10,
       ts: lastWatched ? String(lastWatched) : '',
       completed,
       last_watched_at: lastWatched,
@@ -1544,7 +1548,7 @@ app.get('/api/link/series', async (c, next) => {
       try {
         const parsedMined = JSON.parse(String(_cellVal(r[9], '[]') || '[]'));
         if (Array.isArray(parsedMined)) cMined = parsedMined.length;
-      } catch (_) {}
+      } catch (_) { }
       const cSlug = _normSeriesSlug(sName);
       const cTok = _cueSeasonToken(sName);
       const slugKey = cSlug ? `${cSlug}::${cTok}` : '';
@@ -1570,7 +1574,7 @@ app.get('/api/link/series', async (c, next) => {
         last_position_ms: 0,
         duration_ms: durMs,
         mined: cMined,
-        minutes: Math.round((durMs / 60000) * 10) / 10,
+        minutes: 0,
         ts: updatedAt ? String(updatedAt) : '',
         completed: false,
         last_watched_at: updatedAt,
@@ -1579,7 +1583,7 @@ app.get('/api/link/series', async (c, next) => {
         source_url: cSourceUrl,
       });
     }
-  } catch (_) {}
+  } catch (_) { }
 
   let groups = Array.from(seriesMap.values()).map(g => {
     const epByNum = new Map();
@@ -1591,7 +1595,7 @@ app.get('/api/link/series', async (c, next) => {
       } else {
         prev.last_position_ms = Math.max(Number(prev.last_position_ms || 0), Number(ep.last_position_ms || 0));
         prev.duration_ms = Math.max(Number(prev.duration_ms || 0), Number(ep.duration_ms || 0));
-        prev.minutes = Math.round((prev.duration_ms / 60000) * 10) / 10;
+        prev.minutes = Math.round((prev.last_position_ms / 60000) * 10) / 10;
         prev.completed = Boolean(prev.completed || ep.completed);
         prev.mined = Math.max(Number(prev.mined || 0), Number(ep.mined || 0));
         prev.known_pct = Math.max(Number(prev.known_pct || 0), Number(ep.known_pct || 0));
@@ -1708,8 +1712,8 @@ async function _handleGetEpisodeCues(c, next) {
   if (!r) return c.json({ error: 'Episode not found' }, 404);
   let cues = [];
   let minedWords = [];
-  try { cues = JSON.parse(String(_cellVal(r[7], '[]') || '[]')); } catch (_) {}
-  try { minedWords = JSON.parse(String(_cellVal(r[9], '[]') || '[]')); } catch (_) {}
+  try { cues = JSON.parse(String(_cellVal(r[7], '[]') || '[]')); } catch (_) { }
+  try { minedWords = JSON.parse(String(_cellVal(r[9], '[]') || '[]')); } catch (_) { }
   return c.json({
     hash: String(_cellVal(r[0], cueHash)),
     title: String(_cellVal(r[1], '')),
@@ -1835,7 +1839,7 @@ async function _getSeriesMinedCardsFromTurso(c, userId, seriesName) {
         if (csSlug) aliasSlugs.add(csSlug);
       }
     }
-  } catch (_) {}
+  } catch (_) { }
 
   try {
     const progRows = await queryTurso(
@@ -1860,7 +1864,7 @@ async function _getSeriesMinedCardsFromTurso(c, userId, seriesName) {
         if (ch) seriesCueHashes.add(ch.toLowerCase());
       }
     }
-  } catch (_) {}
+  } catch (_) { }
 
   const opRows = await queryTurso(
     c,
@@ -1997,7 +2001,7 @@ app.get('/api/link/episodes/:cue_hash/inspect', async (c, next) => {
         epRecord.poster_url = String(_cellVal(pr[6], '') || '');
         epRecord.media_type = String(_cellVal(pr[7], epRecord.media_type)) || 'anime';
       }
-    } catch (_) {}
+    } catch (_) { }
   }
 
   // Fallback: if cueHash has no direct cues row (e.g. 'k-on_ep1' vs 'file_...'), find matching series+episode cues
@@ -2020,7 +2024,7 @@ app.get('/api/link/episodes/:cue_hash/inspect', async (c, next) => {
           break;
         }
       }
-    } catch (_) {}
+    } catch (_) { }
   }
 
   let cues = [];
@@ -2068,7 +2072,7 @@ app.get('/api/link/episodes/:cue_hash/inspect', async (c, next) => {
       const ml = Number(_cellVal(r[1], 0) || 0);
       if (pid) grammarFilterMap.set(pid, ml);
     }
-  } catch (_) {}
+  } catch (_) { }
   const learnerPri = _LEVEL_PRIORITY[learnerLevel] || 0;
 
   const filterGrammarList = (list) => (Array.isArray(list) ? list : []).filter((gp) => {
@@ -2103,7 +2107,7 @@ app.get('/api/link/episodes/:cue_hash/inspect', async (c, next) => {
           return c.json(rData);
         }
       }
-    } catch (_) {}
+    } catch (_) { }
   }
 
   const levelCounts = { N5: 0, N4: 0, N3: 0, N2: 0, N1: 0, Unranked: 0 };
@@ -2422,9 +2426,9 @@ app.post('/api/link/episodes/sync', async (c, next) => {
         if (Array.isArray(prevWords)) {
           mergedMinedWords = Array.from(new Set([...prevWords, ...mergedMinedWords]));
         }
-      } catch (_) {}
+      } catch (_) { }
     }
-  } catch (_) {}
+  } catch (_) { }
 
   // If cues lack tokens (e.g. cloud-only extension sync), tokenize via Render /api/subtitle/annotate
   // so cloud known_pct and desktop analytics work immediately.
@@ -2436,7 +2440,7 @@ app.post('/api/link/episodes/sync', async (c, next) => {
         const prefRes = await queryTurso(c, `SELECT learner_level FROM user_preferences WHERE user_id = ? LIMIT 1`, [userId]);
         const lvl = String(_cellVal(prefRes?.rows?.[0]?.[0], '') || '').trim().toUpperCase();
         if (/^N[1-5]$/.test(lvl)) userLevel = lvl;
-      } catch (_) {}
+      } catch (_) { }
       const batchLimit = Math.min(cleanedCues.length, 1500);
       for (let i = 0; i < batchLimit; i += 500) {
         const slice = cleanedCues.slice(i, i + 500);
@@ -2461,7 +2465,7 @@ app.post('/api/link/episodes/sync', async (c, next) => {
           }
         }
       }
-    } catch (_) {}
+    } catch (_) { }
   }
 
   let knownPct = Number(body?.known_pct || 0) || 0;
@@ -2474,7 +2478,7 @@ app.post('/api/link/episodes/sync', async (c, next) => {
         const w = String(_cellVal(r[0], '') || '').trim();
         if (w) knownLemmas.add(w);
       }
-    } catch (_) {}
+    } catch (_) { }
     for (const q of cleanedCues) {
       for (const t of (q.tokens || [])) {
         const surface = String(t.surface || '').trim();
@@ -2607,7 +2611,7 @@ app.post('/api/link/episodes/:cue_hash/position', async (c, next) => {
         const dbEp = Number(_cellVal(cr[1], 0)) || 0;
         if (epNum <= 1 && dbEp > 1) epNum = dbEp;
       }
-    } catch (_) {}
+    } catch (_) { }
   }
 
   if (!seriesName) seriesName = String(body?.title || 'Anime');
@@ -2850,7 +2854,7 @@ app.get('/api/cards', async (c, next) => {
   for (const r of (res?.rows || [])) {
     const id = String(_cellVal(r[0], ''));
     let payload = {};
-    try { payload = JSON.parse(String(_cellVal(r[1], '{}') || '{}')); } catch (_) {}
+    try { payload = JSON.parse(String(_cellVal(r[1], '{}') || '{}')); } catch (_) { }
     const expr = String(payload?.expression || '').trim();
     if (!expr || /^word_\d+$/i.test(expr) || /^(test_|mock_)/i.test(expr)) continue;
     if (byExpr.has(expr)) continue;
@@ -2899,7 +2903,7 @@ app.get('/api/cards/stats', async (c, next) => {
   let pending = 0;
   for (const r of (res?.rows || [])) {
     let payload = {};
-    try { payload = JSON.parse(String(_cellVal(r[0], '{}') || '{}')); } catch (_) {}
+    try { payload = JSON.parse(String(_cellVal(r[0], '{}') || '{}')); } catch (_) { }
     const expr = String(payload?.expression || '').trim();
     if (!expr || /^word_\d+$/i.test(expr) || /^(test_|mock_)/i.test(expr) || seen.has(expr)) continue;
     seen.add(expr);
@@ -2939,7 +2943,7 @@ app.post('/api/cards/save', async (c, next) => {
       const prefRes = await queryTurso(c, `SELECT anki_deck FROM user_preferences WHERE user_id = ? LIMIT 1`, [userId]);
       const prefDeck = String(_cellVal(prefRes?.rows?.[0]?.[0], '') || '').trim();
       if (prefDeck) deckName = prefDeck;
-    } catch (_) {}
+    } catch (_) { }
   }
   if (!deckName) deckName = 'Default';
 
@@ -2958,7 +2962,7 @@ app.post('/api/cards/save', async (c, next) => {
   for (const row of (dupRes?.rows || [])) {
     const existingId = String(_cellVal(row[0], '') || '');
     let existingPayload = {};
-    try { existingPayload = JSON.parse(String(_cellVal(row[1], '{}') || '{}')); } catch (_) {}
+    try { existingPayload = JSON.parse(String(_cellVal(row[1], '{}') || '{}')); } catch (_) { }
     const normExistingReading = _normalizeCardReading(existingPayload?.reading);
     const existingDeck = String(existingPayload?.deck_name || deckName).trim();
     const deckMatches = !deckName || deckName === 'Default' || existingDeck.toLowerCase() === deckName.toLowerCase();
@@ -3066,7 +3070,7 @@ async function _handleGetLearnerSettings(c, next) {
   const r = res?.rows?.[0];
   let prefs = {};
   if (r) {
-    try { prefs = JSON.parse(String(_cellVal(r[2], '{}') || '{}')); } catch (_) {}
+    try { prefs = JSON.parse(String(_cellVal(r[2], '{}') || '{}')); } catch (_) { }
   }
   const ankiDeck = r ? String(_cellVal(r[0], '') || '') : (prefs.anki_deck || '');
   const rawLevel = r ? String(_cellVal(r[1], '') || '') : (prefs.learner_level || '');
@@ -3114,7 +3118,7 @@ async function _handleGetDecks(c, next) {
       }
       const prefDeck = String(prefs?.anki_deck || '').trim();
       if (prefDeck) deckSet.add(prefDeck);
-    } catch (_) {}
+    } catch (_) { }
   }
   (cardDecksRes?.rows || []).forEach((r) => {
     const name = String(_cellVal(r[0], '') || '').trim();
@@ -3139,7 +3143,7 @@ async function _handleUpdateLearnerSettings(c, next) {
   const prevRow = prevRes?.rows?.[0];
   let mergedPrefs = {};
   if (prevRow) {
-    try { mergedPrefs = JSON.parse(String(_cellVal(prevRow[2], '{}') || '{}')); } catch (_) {}
+    try { mergedPrefs = JSON.parse(String(_cellVal(prevRow[2], '{}') || '{}')); } catch (_) { }
   }
   mergedPrefs = { ...mergedPrefs, ...prefs };
   const ankiDeck = String(prefs?.anki_deck ?? (prevRow ? _cellVal(prevRow[0], '') : '') ?? '').trim();
@@ -3286,7 +3290,7 @@ app.get('/api/user/progress/vocab/due', async (c, next) => {
             reading = row.reading || '';
           }
         }
-      } catch (_) {}
+      } catch (_) { }
     }
     dueCards.push({
       vocab_id: vid,
@@ -3349,7 +3353,7 @@ app.get('/api/user/progress/pull', async (c, next) => {
   const prefRow = txRes?.[2]?.rows?.[0];
   let prefs = {};
   if (prefRow) {
-    try { prefs = JSON.parse(String(_cellVal(prefRow[2], '{}') || '{}')); } catch (_) {}
+    try { prefs = JSON.parse(String(_cellVal(prefRow[2], '{}') || '{}')); } catch (_) { }
   }
   const preferences = prefRow ? {
     ...prefs,
@@ -3415,7 +3419,7 @@ async function _fetchRenderJsonCached(c, ttlSeconds = 300) {
       const hit = await edgeCache.match(cacheKeyReq);
       if (hit) return hit;
     }
-  } catch (_) {}
+  } catch (_) { }
 
   const res = await _fetchRenderJson(c, 'GET');
   if (edgeCache && res && res.ok) {
@@ -3428,7 +3432,7 @@ async function _fetchRenderJsonCached(c, ttlSeconds = 300) {
         headers: h,
       });
       c.executionCtx?.waitUntil(edgeCache.put(cacheKeyReq, toCache));
-    } catch (_) {}
+    } catch (_) { }
   }
   return res;
 }
@@ -3808,11 +3812,11 @@ app.post('/api/grammar/drills/verify', async (c, next) => {
   const renderResp = await _fetchRenderJson(c, 'POST', rawBody);
   const data = await renderResp.clone().json().catch(() => null);
   let reqBody = {};
-  try { reqBody = JSON.parse(rawBody || '{}'); } catch (_) {}
+  try { reqBody = JSON.parse(rawBody || '{}'); } catch (_) { }
   const patternKey = String(reqBody?.pattern_key || reqBody?.point_id || data?.pattern_key || '').trim();
   if (renderResp.ok && patternKey) {
     const isCorrect = Boolean(data?.correct ?? data?.is_correct ?? true);
-    await initTursoSchema(c).catch(() => {});
+    await initTursoSchema(c).catch(() => { });
     await queryTurso(c, `
       INSERT INTO grammar_reviews (user_id, point_id, mastery_level, consecutive_correct, last_studied_at)
       VALUES (?, ?, ?, ?, ?)
@@ -3820,7 +3824,7 @@ app.post('/api/grammar/drills/verify', async (c, next) => {
         mastery_level = MIN(100, MAX(grammar_reviews.mastery_level, excluded.mastery_level)),
         consecutive_correct = CASE WHEN ? = 1 THEN grammar_reviews.consecutive_correct + 1 ELSE 0 END,
         last_studied_at = excluded.last_studied_at
-    `, [auth.user.sub, patternKey, isCorrect ? 50 : 10, isCorrect ? 1 : 0, Date.now(), isCorrect ? 1 : 0]).catch(() => {});
+    `, [auth.user.sub, patternKey, isCorrect ? 50 : 10, isCorrect ? 1 : 0, Date.now(), isCorrect ? 1 : 0]).catch(() => { });
   }
   return renderResp;
 });
@@ -3964,7 +3968,7 @@ async function _matchEdgeCache(c, cacheKeyReq) {
         return new Response(cached.body, { status: cached.status, statusText: cached.statusText, headers: h });
       }
     }
-  } catch (_) {}
+  } catch (_) { }
   return null;
 }
 
@@ -3980,7 +3984,7 @@ function _storeEdgeCache(c, cacheKeyReq, payload, ttlSeconds) {
       });
       c.executionCtx?.waitUntil(caches.default.put(cacheKeyReq, toCache));
     }
-  } catch (_) {}
+  } catch (_) { }
 }
 
 async function _buildEdgeLookupPayload(c, queryTerm) {
@@ -4008,10 +4012,10 @@ async function _buildEdgeLookupPayload(c, queryTerm) {
     ),
     kanjiChars.length > 0
       ? queryNeon(
-          c,
-          `SELECT character, onyomi, kunyomi, meanings_json FROM kanji WHERE character = ANY($1)`,
-          [kanjiChars]
-        ).catch(() => [])
+        c,
+        `SELECT character, onyomi, kunyomi, meanings_json FROM kanji WHERE character = ANY($1)`,
+        [kanjiChars]
+      ).catch(() => [])
       : Promise.resolve([]),
   ]);
 
@@ -4337,7 +4341,7 @@ app.post('/api/capture', async (c, next) => {
           const r = dupRes?.rows?.[0];
           if (r) {
             let existing = {};
-            try { existing = JSON.parse(String(_cellVal(r[1], '{}') || '{}')); } catch (_) {}
+            try { existing = JSON.parse(String(_cellVal(r[1], '{}') || '{}')); } catch (_) { }
             const normPayloadRead = _normalizeCardReading(payload.reading);
             const normExistRead = _normalizeCardReading(existing?.reading);
             if (!normPayloadRead || !normExistRead || normPayloadRead === normExistRead) {
@@ -4352,7 +4356,7 @@ app.post('/api/capture', async (c, next) => {
             }
           }
         }
-      } catch (_) {}
+      } catch (_) { }
     }
 
     return _edgeJsonWithCors(c, payload, 200);
@@ -4401,7 +4405,7 @@ app.get('/api/kanji/details/:character', async (c, next) => {
       if (kRows && kRows[0]) {
         const r = kRows[0];
         let stats = {};
-        try { stats = typeof r.stats_json === 'string' ? JSON.parse(r.stats_json) : (r.stats_json || {}); } catch (_) {}
+        try { stats = typeof r.stats_json === 'string' ? JSON.parse(r.stats_json) : (r.stats_json || {}); } catch (_) { }
         payload = {
           character: r.character,
           level: null,
@@ -4436,19 +4440,19 @@ app.get('/api/kanji/browse', async (c, next) => {
   try {
     const rows = targetLevel === 'JOYO'
       ? await queryNeon(
-          c,
-          `SELECT character, level, strokes, grade, freq, meanings, COUNT(*) OVER() AS total_count
+        c,
+        `SELECT character, level, strokes, grade, freq, meanings, COUNT(*) OVER() AS total_count
            FROM jlpt_kanji WHERE grade IS NOT NULL
            ORDER BY grade ASC, freq ASC NULLS LAST LIMIT $1 OFFSET $2`,
-          [limit, offset]
-        )
+        [limit, offset]
+      )
       : await queryNeon(
-          c,
-          `SELECT character, level, strokes, grade, freq, meanings, COUNT(*) OVER() AS total_count
+        c,
+        `SELECT character, level, strokes, grade, freq, meanings, COUNT(*) OVER() AS total_count
            FROM jlpt_kanji WHERE level = $1
            ORDER BY freq ASC NULLS LAST, id ASC LIMIT $2 OFFSET $3`,
-          [targetLevel, limit, offset]
-        );
+        [targetLevel, limit, offset]
+      );
     if (!rows) return next();
     const total = rows[0]?.total_count != null ? Number(rows[0].total_count) : 0;
     const kanji = rows.map((r) => ({
@@ -4500,7 +4504,7 @@ app.get('/api/kanji/strokes/:character', async (c, next) => {
       if (typeof caches !== 'undefined' && caches.default) {
         c.executionCtx?.waitUntil(caches.default.put(c.req.raw, resp.clone()));
       }
-    } catch (_) {}
+    } catch (_) { }
     return resp;
   } catch (err) {
     console.warn('[EdgeKanjiStrokes] Neon fallback:', err?.message);
@@ -4688,7 +4692,7 @@ app.all('/api/*', async (c) => {
         });
       }
     }
-  } catch (_) {}
+  } catch (_) { }
 
   const headers = new Headers(c.req.raw.headers);
   headers.set('Host', new URL(renderBase).host);
@@ -4747,7 +4751,7 @@ app.all('/api/*', async (c) => {
           headers: cacheHeaders,
         });
         c.executionCtx?.waitUntil(edgeCache.put(c.req.raw, cacheClone));
-      } catch (_) {}
+      } catch (_) { }
     }
     return new Response(res.body, {
       status: res.status,

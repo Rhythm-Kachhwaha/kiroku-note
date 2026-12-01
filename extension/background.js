@@ -2425,7 +2425,7 @@ chrome.tabs.onActivated?.addListener?.(async activeInfo => {
 });
 
 chrome.tabs.onUpdated?.addListener?.(async (tabId, changeInfo, tab) => {
-  if (changeInfo.status === "loading") {
+  if (changeInfo.status === "loading" || changeInfo.url) {
     clearTabVideoInjectionState(tabId);
   }
   if (changeInfo.status === "complete" && tab?.url && !tab.url.startsWith("chrome://")) {

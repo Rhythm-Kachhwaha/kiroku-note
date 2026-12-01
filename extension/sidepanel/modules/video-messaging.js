@@ -76,23 +76,28 @@ async function broadcastToActiveVideo(message, targetFrame = null) {
     || message?.type === "CLEAR_SUBTITLES"
     || message?.type === "SET_SUBTITLE_OFFSET"
     || message?.type === "SELECT_YOUTUBE_TRACK";
-  try {
-    if (typeof chrome !== "undefined" && chrome.tabs?.query) {
-      const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-      const targetTabId = targetFrame?.tabId || tab?.id || lastCaptureSource?.tabId;
-      if (targetTabId) {
-        const useFrameId = targetFrame
-          ? targetFrame.frameId
-          : (!isAllFramesMsg && lastCaptureSource?.tabId === targetTabId ? lastCaptureSource.frameId : undefined);
-        const sendOptions = typeof useFrameId === "number" ? { frameId: useFrameId } : undefined;
-        if (sendOptions) {
-          chrome.tabs.sendMessage(targetTabId, message, sendOptions).catch(() => {});
-        } else {
-          chrome.tabs.sendMessage(targetTabId, message).catch(() => {});
+  // For LOAD_SUBTITLE_CUES without an explicit targetFrame, background.js handles storage persistence,
+  // script injection, and tab delivery in one path to prevent double-delivery.
+  const routeViaBackgroundOnly = message?.type === "LOAD_SUBTITLE_CUES" && !targetFrame;
+  if (!routeViaBackgroundOnly) {
+    try {
+      if (typeof chrome !== "undefined" && chrome.tabs?.query) {
+        const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+        const targetTabId = targetFrame?.tabId || tab?.id || lastCaptureSource?.tabId;
+        if (targetTabId) {
+          const useFrameId = targetFrame
+            ? targetFrame.frameId
+            : (!isAllFramesMsg && lastCaptureSource?.tabId === targetTabId ? lastCaptureSource.frameId : undefined);
+          const sendOptions = typeof useFrameId === "number" ? { frameId: useFrameId } : undefined;
+          if (sendOptions) {
+            chrome.tabs.sendMessage(targetTabId, message, sendOptions).catch(() => {});
+          } else {
+            chrome.tabs.sendMessage(targetTabId, message).catch(() => {});
+          }
         }
       }
-    }
-  } catch (_) {}
+    } catch (_) {}
+  }
   try {
     if (typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
       chrome.runtime.sendMessage(message).catch(() => {});

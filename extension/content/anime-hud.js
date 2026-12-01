@@ -1729,6 +1729,7 @@
               const titleParser = typeof TitleParser !== "undefined" ? TitleParser : (globalThis.TitleParser || null);
               const matchingTrack = mappedTracks.find(t => {
                 if (!t.file?.name) return false;
+                if (/\.(zip|7z|rar|tar|gz)$/i.test(t.file.name)) return false;
                 if (titleParser?.cleanAnimeTitle) {
                   const fParsed = titleParser.cleanAnimeTitle(t.file.name);
                   if (fParsed.episode === epNum) return true;

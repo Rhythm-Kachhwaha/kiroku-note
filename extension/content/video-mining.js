@@ -3023,7 +3023,11 @@
       }
 
       // Batch-tokenize & cache entire subtitle file (IndexedDB + /api/subtitle/annotate in <=80-cue chunks)
-      this._batchAnnotateAndCacheCues(cues, filename).catch(() => { });
+      // Skip if cues already carry tokens (e.g. from sidepanel annotation)
+      const allAlreadyTokenized = cues.length > 0 && cues.every(c => Array.isArray(c?.tokens) && c.tokens.length > 0);
+      if (!allAlreadyTokenized) {
+        this._batchAnnotateAndCacheCues(cues, filename).catch(() => { });
+      }
 
       // Record currently active cue if present
       const activeCue = this.syncEngine.currentCue;
@@ -3561,16 +3565,20 @@
         return true;
       }
       if (message?.type === "LOAD_SUBTITLE_CUES" && Array.isArray(message.cues)) {
-        this.resolveEpisodeMetadata().catch(() => {});
-        this.handleCuesLoaded(message.cues, message.filename || "");
-        this.recentCues = [];
-        this.setSubtitlesDisplay(true);
-        try {
-          if (typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
-            chrome.runtime.sendMessage({ type: "RECENT_CUES_UPDATED", cues: [] }).catch(() => { });
-          }
-        } catch (_) { }
-        sendResponse?.({ ok: true, cueCount: message.cues.length });
+        (async () => {
+          try {
+            await this.resolveEpisodeMetadata().catch(() => {});
+          } catch (_) {}
+          this.handleCuesLoaded(message.cues, message.filename || "");
+          this.recentCues = [];
+          this.setSubtitlesDisplay(true);
+          try {
+            if (typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
+              chrome.runtime.sendMessage({ type: "RECENT_CUES_UPDATED", cues: [] }).catch(() => { });
+            }
+          } catch (_) { }
+          sendResponse?.({ ok: true, cueCount: message.cues.length });
+        })();
         return true;
       }
       if (message?.type === "HUD_ACTIVE_CUE_CHANGED" && message.cue) {
@@ -3797,6 +3805,11 @@
             this.renderer.renderCue(this.lastActiveCue);
           }
         }
+        try {
+          if (typeof chrome !== "undefined" && chrome.storage?.local) {
+            chrome.storage.local.set({ sub_annotator_colors_enabled: enabled });
+          }
+        } catch (_) {}
         sendResponse?.({ ok: true, enabled });
         return true;
       }
@@ -3860,7 +3873,7 @@
             : "";
           const urlKeyRaw = pageKey ? `kiroku_sub_url_${pageKey}` : null;
           const urlKeyEnc = pageKey ? `kiroku_sub_url_${encodeURIComponent(pageKey)}` : null;
-          const keysToGet = ["active_subtitle_cues", "active_subtitle_filename"];
+          const keysToGet = ["active_subtitle_cues", "active_subtitle_filename", "active_subtitle_episode_key"];
           if (urlKeyRaw) keysToGet.push(urlKeyRaw);
           if (urlKeyEnc && urlKeyEnc !== urlKeyRaw) keysToGet.push(urlKeyEnc);
 
@@ -3873,8 +3886,17 @@
             }
 
             if (Array.isArray(result?.active_subtitle_cues) && result.active_subtitle_cues.length > 0) {
-              this.handleCuesLoaded(result.active_subtitle_cues, result.active_subtitle_filename || "subtitles");
-              this.setSubtitlesDisplay(true);
+              const savedEpKey = String(result?.active_subtitle_episode_key || "");
+              const parser = typeof TitleParser !== "undefined" ? TitleParser : (globalThis.TitleParser || null);
+              let currentEpKey = String(this.episodeMeta?.episodeKey || "");
+              if (!currentEpKey && parser?.parseEpisodeKey && typeof location !== "undefined") {
+                const parsed = parser.parseEpisodeKey(location.href, document.title || "");
+                currentEpKey = typeof parsed === "string" ? parsed : (parsed?.episodeKey || "");
+              }
+              if (savedEpKey && currentEpKey && savedEpKey === currentEpKey) {
+                this.handleCuesLoaded(result.active_subtitle_cues, result.active_subtitle_filename || "subtitles");
+                this.setSubtitlesDisplay(true);
+              }
             }
           });
           if (chrome.storage?.onChanged) {

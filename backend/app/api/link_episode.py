@@ -434,7 +434,7 @@ def get_series(
                         "last_position_ms": r.get("last_position_ms", 0),
                         "duration_ms": r.get("duration_ms", 0),
                         "mined": r.get("mined_card_count", 0),
-                        "minutes": round((r.get("duration_ms", 0) or 0) / 60000.0, 1),
+                        "minutes": round((r.get("last_position_ms", 0) or 0) / 60000.0, 1),
                         "ts": str(r.get("last_watched_at") or ""),
                         "completed": bool(r.get("completed", 0)),
                         "last_watched_at": r.get("last_watched_at"),
@@ -484,7 +484,7 @@ def get_series(
                         "last_position_ms": 0,
                         "duration_ms": c.get("duration_ms", 0),
                         "mined": c_mined,
-                        "minutes": round((c.get("duration_ms", 0) or 0) / 60000.0, 1),
+                        "minutes": 0.0,
                         "ts": str(c.get("updated_at") or ""),
                         "completed": False,
                         "last_watched_at": c.get("updated_at"),
@@ -495,6 +495,23 @@ def get_series(
                     seen_cues.add(c_hash)
 
                 groups = list(series_map.values())
+                try:
+                    from app.services.media_metadata import get_series_metadata
+                    for g in groups:
+                        if not g.get("total_episodes") and (g.get("media_type") or "anime").lower() == "anime":
+                            meta = get_series_metadata(g.get("title_english") or g.get("series") or "", media_type="anime")
+                            if isinstance(meta, dict):
+                                raw_json = meta.get("raw_json") or {}
+                                if isinstance(raw_json, str):
+                                    try:
+                                        raw_json = json.loads(raw_json)
+                                    except Exception:
+                                        raw_json = {}
+                                ep_total = raw_json.get("episodes") if isinstance(raw_json, dict) else None
+                                if ep_total:
+                                    g["total_episodes"] = ep_total
+                except Exception:
+                    pass
         except Exception as e:
             logger.warning(f"Failed to fetch cloud series from Turso: {e}")
             if is_prod:

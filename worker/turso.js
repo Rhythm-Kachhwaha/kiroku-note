@@ -498,6 +498,9 @@ export async function initTursoSchema(c) {
           await queryTurso(c, `ALTER TABLE user_anime_progress ADD COLUMN source_url TEXT DEFAULT ''`);
         } catch (_) {}
         try {
+          await queryTurso(c, `ALTER TABLE user_anime_progress ADD COLUMN total_episodes INTEGER DEFAULT 0`);
+        } catch (_) {}
+        try {
           await queryTurso(c, `ALTER TABLE user_manga_books ADD COLUMN cover_url TEXT DEFAULT ''`);
         } catch (_) {}
         try {

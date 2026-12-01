@@ -499,7 +499,7 @@ async function quickAddAndSync(candidate, candidateElement, btnEl) {
         animeSessionLoggerInstance.recordWordMined(expr);
       }
       if (typeof chrome !== "undefined" && chrome.tabs?.query) {
-        chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+        chrome.tabs.query({ active: true, lastFocusedWindow: true }, (tabs) => {
           const tabId = tabs?.[0]?.id;
           if (tabId) chrome.tabs.sendMessage(tabId, { type: "KIROKU_WORD_MINED", lemma: expr, surface: expr, word: expr }).catch(() => {});
         });

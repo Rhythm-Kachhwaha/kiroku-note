@@ -98,7 +98,7 @@
         const hashChanged = cueHash !== this.cueHash;
         this.cueHash = cueHash;
         if (hashChanged) {
-          this.restoreEpisodeProgress(cueHash).catch(() => {});
+          this.restoreEpisodeProgress(cueHash).catch(() => { });
         }
       }
       if (mediaType) this.mediaType = mediaType;
@@ -115,7 +115,7 @@
           }
           this.wordsMined = this.minedWordsSet.size;
         }
-      } catch (_) {}
+      } catch (_) { }
     }
 
     async persistEpisodeProgress() {
@@ -125,7 +125,7 @@
         await chrome.storage.local.set({
           [key]: Array.from(this.minedWordsSet)
         });
-      } catch (_) {}
+      } catch (_) { }
     }
 
     async initQueue() {
@@ -136,7 +136,7 @@
             this.retryQueue = res[QUEUE_STORAGE_KEY].slice(-MAX_QUEUE_SIZE);
           }
         }
-      } catch (_) {}
+      } catch (_) { }
     }
 
     async persistQueue() {
@@ -144,13 +144,13 @@
         if (typeof chrome !== "undefined" && chrome.storage?.local) {
           await chrome.storage.local.set({ [QUEUE_STORAGE_KEY]: this.retryQueue });
         }
-      } catch (_) {}
+      } catch (_) { }
     }
 
     startHeartbeat() {
       if (typeof window !== "undefined" && typeof window.setInterval === "function") {
         this.heartbeatInterval = window.setInterval(() => {
-          this.onHeartbeat().catch(() => {});
+          this.onHeartbeat().catch(() => { });
         }, HEARTBEAT_INTERVAL_MS);
       }
     }
@@ -177,17 +177,17 @@
 
       // Save position immediately on pause
       if (this.cueHash && this.lastPositionMs > 0) {
-        this.saveEpisodePosition(this.cueHash, this.lastPositionMs).catch(() => {});
+        this.saveEpisodePosition(this.cueHash, this.lastPositionMs).catch(() => { });
       }
       if (this.watchSeconds > 5) {
-        this.flushSession("pause").catch(() => {});
+        this.flushSession("pause").catch(() => { });
       }
 
       // Trigger flush if paused > 60s
       if (this.pauseTimer) clearTimeout(this.pauseTimer);
       this.pauseTimer = setTimeout(() => {
         this.pauseTimer = null;
-        this.flushSession("pause_threshold").catch(() => {});
+        this.flushSession("pause_threshold").catch(() => { });
       }, PAUSE_THRESHOLD_MS);
     }
 
@@ -195,9 +195,9 @@
       this.updateWatchTime();
       this.isPlaying = false;
       if (this.cueHash && this.lastPositionMs > 0) {
-        this.saveEpisodePosition(this.cueHash, this.lastPositionMs).catch(() => {});
+        this.saveEpisodePosition(this.cueHash, this.lastPositionMs).catch(() => { });
       }
-      this.flushSession("video_ended").catch(() => {});
+      this.flushSession("video_ended").catch(() => { });
     }
 
     onTimeUpdate(currentPositionSec) {
@@ -242,9 +242,9 @@
         const wasZero = this.wordsMined === 0;
         this.minedWordsSet.add(term);
         this.wordsMined = this.minedWordsSet.size;
-        this.persistEpisodeProgress().catch(() => {});
+        this.persistEpisodeProgress().catch(() => { });
         if (wasZero && this.cueHash) {
-          this.saveEpisodePosition(this.cueHash, this.lastPositionMs || 0).catch(() => {});
+          this.saveEpisodePosition(this.cueHash, this.lastPositionMs || 0).catch(() => { });
         }
       }
     }
@@ -300,7 +300,7 @@
           if (bgRes && bgRes.ok) {
             return bgRes.data || bgRes;
           }
-        } catch (_) {}
+        } catch (_) { }
         this.enqueueSession(payload);
         return null;
       }
@@ -331,7 +331,7 @@
       if (this.retryQueue.length > MAX_QUEUE_SIZE) {
         this.retryQueue = this.retryQueue.slice(-MAX_QUEUE_SIZE);
       }
-      this.persistQueue().catch(() => {});
+      this.persistQueue().catch(() => { });
     }
 
     async flushRetryQueue() {
@@ -348,7 +348,7 @@
               payload: item
             });
             if (bgRes && bgRes.ok) synced = true;
-          } catch (_) {}
+          } catch (_) { }
         } else {
           try {
             const res = await fetch(`${this.backendUrl}/api/link/sessions`, {
@@ -357,14 +357,14 @@
               body: JSON.stringify(item)
             });
             if (res.ok) synced = true;
-          } catch (_) {}
+          } catch (_) { }
         }
         if (!synced) {
           remaining.push(item);
         }
       }
       this.retryQueue = remaining;
-      await this.persistQueue().catch(() => {});
+      await this.persistQueue().catch(() => { });
       this.isFlushing = false;
     }
 
@@ -375,6 +375,7 @@
       const pos = Math.max(0, Math.round(lastPositionMs));
       const posPayload = {
         last_position_ms: pos,
+        duration_ms: this.durationMs > 0 ? Math.round(this.durationMs) : undefined,
         title: this.title || "",
         site: this.site || "generic",
         series: this.series || undefined,
@@ -393,7 +394,7 @@
           if (bgRes && bgRes.ok) {
             return bgRes.data || bgRes;
           }
-        } catch (_) {}
+        } catch (_) { }
         return null;
       }
       const url = `${this.backendUrl}/api/link/episodes/${encodeURIComponent(cleanHash)}/position`;
@@ -427,7 +428,7 @@
         site: meta.site || this.site || "generic",
         media_type: meta.mediaType || this.mediaType || "anime",
         cues,
-        duration_ms: meta.durationMs || (this.lastPositionMs || 0),
+        duration_ms: meta.durationMs || this.durationMs || 0,
         mined_words: mergedMined,
         source_url: meta.sourceUrl || meta.source_url || this.sourceUrl || undefined
       };
@@ -438,7 +439,7 @@
             payload
           });
           if (bgRes && bgRes.ok) return bgRes.data || bgRes;
-        } catch (_) {}
+        } catch (_) { }
         return null;
       }
       try {
@@ -460,7 +461,7 @@
         clearTimeout(this.pauseTimer);
         this.pauseTimer = null;
       }
-      this.flushSession("unload").catch(() => {});
+      this.flushSession("unload").catch(() => { });
     }
   }
 

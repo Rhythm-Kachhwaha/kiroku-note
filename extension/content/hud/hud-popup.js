@@ -1763,7 +1763,7 @@
         } catch (_) {}
         if (!capturedImage && typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
           const prevVis = this.popupEl ? this.popupEl.style.visibility : "";
-          const overlaySelectors = ["#kiroku-hud-host", "#ankiminer-video-subtitle-box", "#kiroku-anime-hud", ".video-subtitle-overlay"];
+          const overlaySelectors = [".kiroku-hud-host", "#kiroku-anime-hud-host", "#ankiminer-video-subtitle-box", ".video-subtitle-overlay"];
           const hiddenEls = [];
           try {
             if (this.popupEl) this.popupEl.style.visibility = "hidden";
@@ -1790,8 +1790,22 @@
                   const ctx = canvas.getContext("2d");
                   if (ctx) {
                     ctx.drawImage(vid, 0, 0, canvas.width, canvas.height);
-                    const url = canvas.toDataURL("image/jpeg", 0.82);
-                    if (url && url.startsWith("data:image/jpeg")) capturedImage = url;
+                    let isBlack = false;
+                    try {
+                      const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+                      let nonBlack = 0;
+                      for (let i = 0; i < imgData.length; i += 16) {
+                        if (imgData[i] > 12 || imgData[i + 1] > 12 || imgData[i + 2] > 12) {
+                          nonBlack++;
+                          if (nonBlack > 8) break;
+                        }
+                      }
+                      isBlack = nonBlack <= 8;
+                    } catch (_) {}
+                    if (!isBlack) {
+                      const url = canvas.toDataURL("image/jpeg", 0.82);
+                      if (url && url.startsWith("data:image/jpeg")) capturedImage = url;
+                    }
                   }
                 }
               } catch (_) {}

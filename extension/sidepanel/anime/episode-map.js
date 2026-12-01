@@ -191,7 +191,9 @@
         let cues = [];
         const url = `${this.backendUrl}/api/link/episodes/${encodeURIComponent(cueHash)}/cues`;
         try {
-          const res = await fetch(url);
+          const res = await fetch(url, {
+            signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(2500) : undefined
+          });
           if (res.ok) {
             const data = await res.json();
             if (Array.isArray(data.cues) && data.cues.length > 0) {
@@ -209,6 +211,7 @@
             const cloudRes = await fetch(`${cloudUrl}/api/link/episodes/${encodeURIComponent(cueHash)}/cues`, {
               credentials: 'include',
               headers: cloudHeaders,
+              signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(10000) : undefined
             });
             if (cloudRes.ok) {
               const cloudData = await cloudRes.json();

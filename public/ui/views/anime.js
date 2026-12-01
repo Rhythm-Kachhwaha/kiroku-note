@@ -273,6 +273,9 @@ export class AnimeView {
         // Reconcile and preserve metadata
         if (!found.poster_url && item.poster_url) found.poster_url = item.poster_url;
         if (!found.source_url && item.source_url) found.source_url = item.source_url;
+        if ((!found.total_episodes || found.total_episodes <= 0) && item.total_episodes > 0) {
+          found.total_episodes = item.total_episodes;
+        }
         const itemWatchedAt = Number(item.last_watched_at || 0);
         if (itemWatchedAt > Number(found.last_watched_at || 0)) {
           found.last_watched_at = itemWatchedAt;
@@ -393,6 +396,7 @@ export class AnimeView {
       this.loadErrorMessage = '';
       this._safeStorageSet('kiroku_anime_series_cache', JSON.stringify(this.seriesList));
       this.recentSessions = (sessRes.status === 'fulfilled' && Array.isArray(sessRes.value)) ? sessRes.value : [];
+      this._hydrateMissingTotalEpisodes().catch(() => {});
     } catch (err) {
       console.warn('[AnimeView] Failed to load series:', err);
       // If we already have cached series, keep showing them and gracefully avoid breaking UI
@@ -583,8 +587,17 @@ export class AnimeView {
     if (!eps || eps.length === 0) return 0;
 
     let totalProgress = 0;
+    let maxEpNum = 0;
     for (const ep of eps) {
-      const durMs = ep.duration_ms || (ep.minutes && ep.minutes > 0 ? ep.minutes * 60000 : 24 * 60000);
+      const epNum = Number(ep.episode_number || 0);
+      if (epNum > maxEpNum) maxEpNum = epNum;
+      if (ep.completed) {
+        totalProgress += 1;
+        continue;
+      }
+      const durMs = (ep.duration_ms && ep.duration_ms > 0)
+        ? ep.duration_ms
+        : (ep.minutes && ep.minutes > 0 ? ep.minutes * 60000 : 24 * 60000);
       const posMs = ep.last_position_ms || 0;
       const effectiveMs = posMs > 0 ? posMs : (ep.minutes && ep.minutes > 0 ? ep.minutes * 60000 : 0);
       if (durMs > 0 && effectiveMs > 0) {
@@ -597,9 +610,73 @@ export class AnimeView {
 
     const totalSeasonEpisodes = (!isArray && seriesOrEps.total_episodes && seriesOrEps.total_episodes > 0)
       ? seriesOrEps.total_episodes
-      : (eps.length > 0 ? eps.length : 1);
+      : Math.max(eps.length, maxEpNum, 1);
 
     return Math.min(100, Math.round((totalProgress / totalSeasonEpisodes) * 100));
+  }
+
+  async _hydrateMissingTotalEpisodes() {
+    if (typeof fetch !== 'function' || !Array.isArray(this.seriesList) || this.seriesList.length === 0) return;
+    let cache = {};
+    try {
+      const raw = this._safeStorageGet ? this._safeStorageGet('kiroku_anilist_ep_count_v1') : null;
+      if (raw) cache = JSON.parse(raw) || {};
+    } catch (_) { cache = {}; }
+
+    let updated = false;
+    const toFetch = [];
+    for (const s of this.seriesList) {
+      if (!s || (s.total_episodes && s.total_episodes > 0)) continue;
+      if ((s.media_type || 'anime').toLowerCase() !== 'anime') continue;
+      const key = (s.title_english || s.series || s.title_native || '').trim();
+      if (!key) continue;
+      const cachedCount = Number(cache[key.toLowerCase()] || 0);
+      if (cachedCount > 0) {
+        s.total_episodes = cachedCount;
+        updated = true;
+      } else if (!this._epHydrateAttempted?.has(key.toLowerCase())) {
+        toFetch.push({ series: s, key });
+      }
+    }
+
+    if (updated && this.container) {
+      this.render();
+    }
+    if (toFetch.length === 0) return;
+    if (!this._epHydrateAttempted) this._epHydrateAttempted = new Set();
+
+    let fetchedAny = false;
+    const query = `query ($search: String) { Media(search: $search, type: ANIME) { episodes } }`;
+    for (const item of toFetch.slice(0, 6)) {
+      const normKey = item.key.toLowerCase();
+      this._epHydrateAttempted.add(normKey);
+      try {
+        const res = await fetch('https://graphql.anilist.co', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          body: JSON.stringify({ query, variables: { search: item.key } }),
+          signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(4000) : undefined
+        });
+        if (!res.ok) continue;
+        const json = await res.json();
+        const epCount = Number(json?.data?.Media?.episodes || 0);
+        if (epCount > 0) {
+          item.series.total_episodes = epCount;
+          cache[normKey] = epCount;
+          fetchedAny = true;
+        }
+      } catch (_) {}
+    }
+
+    if (fetchedAny) {
+      try {
+        if (this._safeStorageSet) {
+          this._safeStorageSet('kiroku_anilist_ep_count_v1', JSON.stringify(cache));
+          this._safeStorageSet('kiroku_anime_series_cache', JSON.stringify(this.seriesList));
+        }
+      } catch (_) {}
+      if (this.container) this.render();
+    }
   }
 
   _renderGridContent() {
@@ -1017,7 +1094,10 @@ export class AnimeView {
       .join('');
     const eps = s.episodes || [];
     const epCount = eps.length;
-    const totalMinutes = Math.round(eps.reduce((a, b) => a + Math.max(b.minutes || 0, (b.last_position_ms || 0) / 60000), 0));
+    const totalMinutes = Math.round(eps.reduce((a, b) => {
+      const posMin = (b.last_position_ms && b.last_position_ms > 0) ? (b.last_position_ms / 60000) : 0;
+      return a + (posMin > 0 ? posMin : (b.minutes || 0));
+    }, 0));
     const avgKnown = epCount > 0 ? Math.round(eps.reduce((a, b) => a + (b.known_pct || 0), 0) / epCount) : 0;
     const watchPct = this.calculateWatchProgress(s);
     const currentType = s.media_type || 'anime';
