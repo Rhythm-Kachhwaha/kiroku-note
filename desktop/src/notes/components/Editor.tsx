@@ -299,6 +299,8 @@ export function Editor({
     await persistPage(apiClient, stamped);
   };
 
+  const isDesktop = typeof window !== 'undefined' && Boolean((window as any).desktopAPI?.isDesktop);
+
   const handleBoxOcr = async (dataUrl: string) => {
     setDrawerMode('ocr');
     setDrawerOpen(true);
@@ -827,7 +829,7 @@ export function Editor({
             <span>Vocab</span>
           </button>
 
-          {!readOnly && (
+          {!readOnly && isDesktop && (
             <button
               type="button"
               class={`tactile-btn tactile-btn-ghost tactile-btn-sm ${tool === 'ocr' || (drawerOpen && drawerMode === 'ocr') ? 'is-panel-open' : ''}`}
@@ -920,7 +922,7 @@ export function Editor({
                 )}
               </div>
 
-              {(['lasso', 'ocr', 'pan'] as ToolType[]).map((t) => (
+              {((isDesktop ? ['lasso', 'ocr', 'pan'] : ['lasso', 'pan']) as ToolType[]).map((t) => (
                 <button
                   key={t}
                   type="button"
@@ -1212,7 +1214,8 @@ export function Editor({
 
         <LookupDrawer
           isOpen={drawerOpen}
-          mode={drawerMode}
+          mode={isDesktop ? drawerMode : 'vocab'}
+          ocrSupported={isDesktop}
           apiClient={apiClient}
           ocrText={ocrText}
           ocrLoading={ocrLoading}

@@ -400,7 +400,10 @@ export function Library({
                 }}
                 onDragLeave={() => setDragOverFolderId(null)}
                 onDrop={(e) => handleDropOnFolder(e as any, fld.id)}
-                onClick={() => onNavigateFolder(fld.id)}
+                onClick={() => {
+                  setSearchQuery('');
+                  onNavigateFolder(fld.id);
+                }}
               >
                 <div class="notes-card-preview notes-folder-preview">
                   <FolderPreviewIcon items={previewItems} accent={fld.color || 'ink'} />

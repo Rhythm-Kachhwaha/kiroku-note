@@ -60,8 +60,10 @@ export function LookupDrawer({
   ocrTokens,
   onStartBoxOcr,
   onModeChange,
-  onClose
-}: LookupDrawerProps) {
+  onClose,
+  ocrSupported = true
+}: LookupDrawerProps & { ocrSupported?: boolean }) {
+  const effectiveMode = ocrSupported ? mode : 'vocab';
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState<any[]>([]);
@@ -163,15 +165,17 @@ export function LookupDrawer({
           >
             Vocab
           </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'ocr'}
-            class={`notes-seg-btn ${mode === 'ocr' ? 'is-active' : ''}`}
-            onClick={() => onModeChange('ocr')}
-          >
-            OCR
-          </button>
+          {ocrSupported && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={effectiveMode === 'ocr'}
+              class={`notes-seg-btn ${effectiveMode === 'ocr' ? 'is-active' : ''}`}
+              onClick={() => onModeChange('ocr')}
+            >
+              OCR
+            </button>
+          )}
         </div>
         <button type="button" class="notes-drawer-close" onClick={onClose} aria-label="Close drawer">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
@@ -181,7 +185,7 @@ export function LookupDrawer({
         </button>
       </div>
 
-      {mode === 'ocr' && (
+      {effectiveMode === 'ocr' && (
         <div class="notes-ocr-section">
           <div class="notes-ocr-head-row">
             <div class="notes-section-label">Box OCR Capture</div>
@@ -229,7 +233,7 @@ export function LookupDrawer({
         </div>
       )}
 
-      {mode === 'vocab' && (
+      {effectiveMode === 'vocab' && (
         <form
           class="notes-search-form"
           onSubmit={(e) => {
@@ -253,7 +257,7 @@ export function LookupDrawer({
 
       {statusMsg && <div class="notes-status-note">{statusMsg}</div>}
 
-      {mode === 'vocab' && results.length === 0 && !statusMsg && !searching && (
+      {effectiveMode === 'vocab' && results.length === 0 && !statusMsg && !searching && (
         <div class="notes-drawer-empty">
           Look up kanji, kana, or English words and mine them directly to your study deck.
         </div>
