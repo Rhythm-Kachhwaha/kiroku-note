@@ -911,6 +911,17 @@
   box-shadow: 1px 1px 0 var(--tactile-stroke);
 }
 
+.anime-poster-continue-btn {
+  position: absolute;
+  bottom: 0.65rem;
+  left: 0.65rem;
+  width: auto;
+  margin-top: 0;
+  padding: 0.42rem 0.7rem;
+  font-size: 0.78rem;
+  z-index: 3;
+}
+
 .detail-synopsis {
   color: var(--text-muted);
   font-family: var(--font-sans);

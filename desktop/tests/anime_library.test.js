@@ -567,3 +567,45 @@ test('Anime Library: _syncCloudMutation forwards DELETE/PUT to cloud when signed
     global.window = origWindow;
   }
 });
+
+
+test('Anime Library: calculateWatchProgress accounts for watched minutes and partial progress, and Continue Watching stays inside poster when incomplete', async () => {
+  const { AnimeView } = await import('../src/ui/views/anime.js');
+  const view = new AnimeView(null, { apiClient: { request: async () => [] } });
+
+  // 1. Episode with 24 minutes watched out of 13 total episodes must not show 0%
+  const series = {
+    series: 'K-ON!',
+    total_episodes: 13,
+    episodes: [
+      { hash: 'ep1', title: 'K-ON! Episode 1', minutes: 24, last_position_ms: 0, mined: 72 }
+    ]
+  };
+  const pct = view.calculateWatchProgress(series);
+  assert.ok(pct > 0, `Expected watch progress > 0% when 24 min watched, got ${pct}%`);
+  assert.strictEqual(pct, 8, `Expected 1/13 = 8%, got ${pct}%`);
+
+  // 2. Partial episode progress (12 min of 24 min in a 1-episode series) -> 50%
+  const partialPct = view.calculateWatchProgress({
+    series: 'Movie',
+    total_episodes: 1,
+    episodes: [{ hash: 'm1', minutes: 24, last_position_ms: 12 * 60000 }]
+  });
+  assert.strictEqual(partialPct, 50);
+
+  // 3. renderSeriesDetail puts #anime-continue-watching-btn inside .detail-poster-wrap and keeps it visible when < 100%
+  const container = {
+    innerHTML: '',
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    addEventListener: () => {}
+  };
+  view.container = container;
+  view.selectedSeries = series;
+  view.seriesCards = [];
+  view.renderSeriesDetail();
+  const posterWrapMatch = container.innerHTML.match(/<div class="detail-poster-wrap">([\s\S]*?)<\/div>\s*<!-- Title strictly below/);
+  assert.ok(posterWrapMatch, 'Should render .detail-poster-wrap');
+  assert.ok(posterWrapMatch[1].includes('id="anime-continue-watching-btn"'), 'Continue Watching button must be inside .detail-poster-wrap');
+  assert.ok(!posterWrapMatch[1].includes('display: none'), 'Continue Watching button must be visible when watchPct < 100');
+});

@@ -4,17 +4,6 @@
  */
 
 import { HomeView } from './views/home.js';
-import { VocabMainView } from './views/vocab_main.js';
-import { VocabHistoryView } from './views/vocab_history.js';
-import { GrammarView } from './views/grammar.js';
-import { KanjiView } from './views/kanji.js';
-import { NotesView } from './views/notes.js';
-import { StudyView } from './views/study.js';
-import { SettingsView } from './views/settings.js';
-import { AnimeView } from './views/anime.js';
-import { MangaView } from './views/manga.js';
-import { StatsView } from './views/stats.js';
-import { ReviewPlayer } from './views/review_player.js';
 
 export class AppRouter {
   constructor(options = {}) {
@@ -37,20 +26,21 @@ export class AppRouter {
     this.tabOrder = ['home', 'vocab', 'grammar', 'kanji', 'notes', 'anime', 'study', 'manga'];
 
     this.routes = {
-      'home': HomeView,
-      'vocab': VocabMainView,
-      'vocab-history': VocabHistoryView,
-      'grammar': GrammarView,
-      'kanji': KanjiView,
-      'notes': NotesView,
-      'anime': AnimeView,
-      'manga': MangaView,
-      'manga-shared': MangaView,
-      'study': StudyView,
-      'settings': SettingsView,
-      'stats': StatsView,
-      'review': ReviewPlayer
+      'home': () => HomeView,
+      'vocab': () => import('./views/vocab_main.js').then(m => m.VocabMainView),
+      'vocab-history': () => import('./views/vocab_history.js').then(m => m.VocabHistoryView),
+      'grammar': () => import('./views/grammar.js').then(m => m.GrammarView),
+      'kanji': () => import('./views/kanji.js').then(m => m.KanjiView),
+      'notes': () => import('./views/notes.js').then(m => m.NotesView),
+      'anime': () => import('./views/anime.js').then(m => m.AnimeView),
+      'manga': () => import('./views/manga.js').then(m => m.MangaView),
+      'manga-shared': () => import('./views/manga.js').then(m => m.MangaView),
+      'study': () => import('./views/study.js').then(m => m.StudyView),
+      'settings': () => import('./views/settings.js').then(m => m.SettingsView),
+      'stats': () => import('./views/stats.js').then(m => m.StatsView),
+      'review': () => import('./views/review_player.js').then(m => m.ReviewPlayer)
     };
+    this._resolvedClasses = new Map([['home', HomeView]]);
 
     this.handlePopState = this.handlePopState.bind(this);
     this.handleHashChange = this.handleHashChange.bind(this);
@@ -74,19 +64,20 @@ export class AppRouter {
       : (cb) => setTimeout(cb, 120);
 
     idleFn(async () => {
-      // Pre-warm keepAlive views in background (especially vocab) so subsequent clicks are 0ms
-      const warmTargets = ['vocab', 'grammar', 'kanji', 'test', 'anime', 'study', 'manga', 'settings', 'stats'];
+      // Let Home settle first so initial boot stays fast, then stagger-warm main tabs for instant switching
+      await new Promise((r) => setTimeout(r, 1500));
+      const warmTargets = ['vocab', 'grammar', 'kanji', 'anime', 'study', 'manga'];
       for (const tabId of warmTargets) {
         if (this.viewInstances.has(tabId) || !this.routes[tabId] || this.currentTab === tabId) {
           continue;
         }
         try {
-          const ViewClass = this.routes[tabId];
+          const ViewClass = await this._resolveViewClass(tabId);
           const view = new ViewClass(this);
           if (!view.keepAlive) continue;
 
-          // Yield between each prewarmed view to prevent home frame freeze
-          await new Promise((r) => setTimeout(r, 150));
+          // Yield between each prewarmed view to prevent frame drops
+          await new Promise((r) => setTimeout(r, 300));
 
           const host = document.createElement('div');
           host.className = 'router-view-host';
@@ -101,6 +92,18 @@ export class AppRouter {
         }
       }
     });
+  }
+
+  async _resolveViewClass(tabId) {
+    if (this._resolvedClasses.has(tabId)) {
+      return this._resolvedClasses.get(tabId);
+    }
+    const loader = this.routes[tabId];
+    const ViewClass = typeof loader === 'function' && !loader.prototype
+      ? await loader()
+      : loader;
+    this._resolvedClasses.set(tabId, ViewClass);
+    return ViewClass;
   }
 
   handlePopState() {
@@ -176,7 +179,7 @@ export class AppRouter {
 
     // Pre-mount view outside transition callback so startViewTransition isn't blocked by async mounting
     const previousView = this.currentViewInstance;
-    const ViewClass = this.routes[tabId];
+    const ViewClass = await this._resolveViewClass(tabId);
     let view = this.viewInstances.get(tabId);
     let host = this.viewHosts.get(tabId);
     let createdView = false;

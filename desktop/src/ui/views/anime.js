@@ -380,17 +380,19 @@ export class AnimeView {
       this.loadState = 'loading';
     }
     try {
-      const data = await this.apiClient.request('/api/link/series');
+      const [seriesRes, sessRes] = await Promise.allSettled([
+        this.apiClient.request('/api/link/series'),
+        this.apiClient.request('/api/link/sessions')
+      ]);
+      if (seriesRes.status !== 'fulfilled') {
+        throw seriesRes.reason;
+      }
+      const data = seriesRes.value;
       this.seriesList = this.deduplicateSeriesList(Array.isArray(data) ? data : []);
       this.loadState = this.seriesList.length > 0 ? 'success' : 'empty';
       this.loadErrorMessage = '';
       this._safeStorageSet('kiroku_anime_series_cache', JSON.stringify(this.seriesList));
-      try {
-        const sess = await this.apiClient.request('/api/link/sessions');
-        this.recentSessions = Array.isArray(sess) ? sess : [];
-      } catch (e) {
-        this.recentSessions = [];
-      }
+      this.recentSessions = (sessRes.status === 'fulfilled' && Array.isArray(sessRes.value)) ? sessRes.value : [];
     } catch (err) {
       console.warn('[AnimeView] Failed to load series:', err);
       // If we already have cached series, keep showing them and gracefully avoid breaking UI
@@ -580,23 +582,24 @@ export class AnimeView {
     const eps = isArray ? seriesOrEps : (maybeEps || seriesOrEps.episodes || []);
     if (!eps || eps.length === 0) return 0;
 
-    let completedCount = 0;
+    let totalProgress = 0;
     for (const ep of eps) {
       const durMs = ep.duration_ms || (ep.minutes && ep.minutes > 0 ? ep.minutes * 60000 : 24 * 60000);
       const posMs = ep.last_position_ms || 0;
-      // An episode is completed only when logged playback position reaches at least 85% of duration
-      if (durMs > 0 && posMs >= durMs * 0.85) {
-        completedCount += 1;
+      const effectiveMs = posMs > 0 ? posMs : (ep.minutes && ep.minutes > 0 ? ep.minutes * 60000 : 0);
+      if (durMs > 0 && effectiveMs > 0) {
+        // An episode is completed when logged playback reaches at least 85% of duration; otherwise count partial progress
+        totalProgress += effectiveMs >= durMs * 0.85 ? 1 : Math.min(1, effectiveMs / durMs);
       }
     }
 
-    if (completedCount === 0) return 0;
+    if (totalProgress <= 0) return 0;
 
     const totalSeasonEpisodes = (!isArray && seriesOrEps.total_episodes && seriesOrEps.total_episodes > 0)
       ? seriesOrEps.total_episodes
       : (eps.length > 0 ? eps.length : 1);
 
-    return Math.min(100, Math.round((completedCount / totalSeasonEpisodes) * 100));
+    return Math.min(100, Math.round((totalProgress / totalSeasonEpisodes) * 100));
   }
 
   _renderGridContent() {
@@ -980,14 +983,10 @@ export class AnimeView {
     const btn = this.container.querySelector('#anime-continue-watching-btn');
     if (!btn) return;
     const watchUrl = this._getSeriesContinueWatchUrl(this.selectedSeries);
-    if (watchUrl) {
-      btn.dataset.watchUrl = watchUrl;
-      btn.title = watchUrl;
-      btn.style.display = '';
-    } else {
-      btn.dataset.watchUrl = '';
-      btn.style.display = 'none';
-    }
+    const watchPct = this.calculateWatchProgress(this.selectedSeries);
+    btn.dataset.watchUrl = watchUrl || '';
+    btn.title = watchUrl || `Continue Watching ${this.selectedSeries.series || ''}`.trim();
+    btn.style.display = watchPct < 100 ? '' : 'none';
   }
 
   renderSeriesDetail(sourceRect = null) {
@@ -1066,6 +1065,18 @@ export class AnimeView {
                      <div class="poster-placeholder" style="display: none;"><span>${displayTitle.slice(0, 2).toUpperCase()}</span></div>` 
                   : `<div class="poster-placeholder"><span>${displayTitle.slice(0, 2).toUpperCase()}</span></div>`
                 }
+                ${(() => {
+                  if (watchPct >= 100) return '';
+                  const watchUrl = this._getSeriesContinueWatchUrl(s);
+                  return `
+                    <button type="button" class="anime-continue-watch-btn anime-poster-continue-btn" id="anime-continue-watching-btn" data-watch-url="${escapeHtml(watchUrl)}" title="${escapeHtml(watchUrl || `Continue Watching ${displayTitle}`)}">
+                      <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true">
+                        <polygon points="6 4 20 12 6 20 6 4"></polygon>
+                      </svg>
+                      <span>Continue Watching</span>
+                    </button>
+                  `;
+                })()}
                 <div class="anime-poster-progress-badge">${watchPct}%</div>
               </div>
               
@@ -1080,17 +1091,6 @@ export class AnimeView {
                   <span class="detail-stat-pill">${totalMinutes} min watched</span>
                   <span class="detail-stat-pill" id="detail-cards-mined-pill">${this.seriesCards.length} mined</span>
                 </div>
-                ${(() => {
-                  const watchUrl = this._getSeriesContinueWatchUrl(s);
-                  return `
-                    <button type="button" class="anime-continue-watch-btn" id="anime-continue-watching-btn" data-watch-url="${escapeHtml(watchUrl)}" title="${escapeHtml(watchUrl || '')}" style="${watchUrl ? '' : 'display: none;'}">
-                      <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true">
-                        <polygon points="6 4 20 12 6 20 6 4"></polygon>
-                      </svg>
-                      <span>Continue Watching</span>
-                    </button>
-                  `;
-                })()}
                 ${synopsisHtml ? `
                   <div class="anime-synopsis-section">
                     <h4 class="anime-about-heading">About</h4>
@@ -3534,7 +3534,11 @@ export class AnimeView {
       continueWatchBtn.onclick = (e) => {
         e.stopPropagation();
         const url = continueWatchBtn.dataset.watchUrl || this._getSeriesContinueWatchUrl(this.selectedSeries);
-        this._openExternalUrl(url);
+        if (url) {
+          this._openExternalUrl(url);
+        } else if (this.selectedSeries?.series) {
+          this._openExternalUrl(`https://anilist.co/search/anime?search=${encodeURIComponent(this.selectedSeries.series)}`);
+        }
       };
     }
 
