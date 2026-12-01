@@ -47,17 +47,24 @@ function NotesRoot({ apiClient }: NotesHostContext) {
 
   useEffect(() => {
     refreshLibrary();
-    const onOnline = () => flushNotesOutbox(apiClient).catch(() => {});
+    const onOnline = () => {
+      refreshLibrary().catch(() => {});
+    };
     const onVis = () => {
       if (document.visibilityState === 'visible') {
-        flushNotesOutbox(apiClient).catch(() => {});
+        refreshLibrary().catch(() => {});
       }
+    };
+    const onGlobalSync = () => {
+      refreshLibrary().catch(() => {});
     };
     window.addEventListener('online', onOnline);
     document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('kiroku:cards-synced', onGlobalSync);
     return () => {
       window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('kiroku:cards-synced', onGlobalSync);
     };
   }, []);
 
