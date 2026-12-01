@@ -4310,7 +4310,6 @@ export class MangaView {
     this.activePointers.delete(e.pointerId);
 
     if (wasTwoPointer) {
-      this.interactionState = 'releasing';
       if (this.pinchInitialDistance) {
         const wrapper = this.container?.querySelector('#manga-canvas-wrapper');
         if (wrapper) wrapper.style.transform = '';
@@ -4320,9 +4319,7 @@ export class MangaView {
         this.pinchLastMidX = undefined;
         this.pinchLastMidY = undefined;
       }
-      if (this.activePointers.size === 0) {
-        this.interactionState = 'idle';
-      }
+      this.interactionState = 'idle';
       return;
     }
 
@@ -4369,11 +4366,17 @@ export class MangaView {
     if (currentDist > 10) {
       const factor = currentDist / this.pinchInitialDistance;
       const targetZoom = Math.max(0.5, Math.min(4.0, this.pinchInitialZoom * factor));
-      this.zoomScale = Math.round(targetZoom * 100) / 100;
-      this.zoomMode = 'custom';
+      if (targetZoom >= 0.96 && targetZoom <= 1.04) {
+        this.zoomScale = 1.0;
+        this.zoomMode = 'fit';
+      } else {
+        this.zoomScale = Math.round(targetZoom * 100) / 100;
+        this.zoomMode = 'custom';
+      }
       const wrapper = this.container?.querySelector('#manga-canvas-wrapper');
       if (wrapper) {
-        wrapper.style.transform = `scale(${this.zoomScale})`;
+        wrapper.style.transformOrigin = 'center center';
+        wrapper.style.transform = `scale(${factor})`;
       }
       this.updateZoomDisplay();
     }

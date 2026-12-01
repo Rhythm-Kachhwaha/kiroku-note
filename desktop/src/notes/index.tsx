@@ -32,6 +32,7 @@ function NotesRoot({ apiClient }: NotesHostContext) {
   const [importError, setImportError] = useState('');
 
   const refreshLibrary = async () => {
+    if (syncing) return;
     setSyncing(true);
     try {
       const [list, folderList] = await Promise.all([
