@@ -145,6 +145,11 @@ contextBridge.exposeInMainWorld('desktopAPI', {
     request: (options) => ipcRenderer.invoke('kiroku:api:request', options)
   },
 
+  // Cloud Worker IPC Proxy (main-process fetch with encrypted session token, zero CORS issues)
+  cloudApi: {
+    request: (options) => ipcRenderer.invoke('cloud:request', options)
+  },
+
   // Secure Study API bridge (Token is attached exclusively in main process)
   studyApi: {
     request: (options) => ipcRenderer.invoke('study:request', options),

@@ -9,7 +9,7 @@
  */
 export function isDesktopRuntime() {
   if (typeof window === 'undefined') return false;
-  return Boolean(window.desktopAPI?.isDesktop || window.desktopAPI);
+  return Boolean(window.desktopAPI?.isDesktop);
 }
 
 /**

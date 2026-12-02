@@ -169,7 +169,7 @@ export class SyncCoordinator {
 
   isCloudWebMode() {
     if (typeof window === 'undefined') return false;
-    if (window.desktopAPI) return false;
+    if (window.desktopAPI?.isDesktop) return false;
     const host = window.location?.hostname || '';
     return Boolean(host && host !== '127.0.0.1' && host !== 'localhost');
   }
@@ -202,6 +202,19 @@ export class SyncCoordinator {
         const firstErr = failed[0]?.reason;
         throw firstErr || new Error('Network error');
       }
+      const tabPromises = [];
+      if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+        window.dispatchEvent(new CustomEvent('kiroku:cards-synced', { detail: { cloud_refresh: true } }));
+        window.dispatchEvent(new CustomEvent('kiroku:settings-updated', { detail: { cloud_refresh: true } }));
+        window.dispatchEvent(new CustomEvent('kiroku:cloud-sync-requested', { detail: { cloud_refresh: true, showOverlay, promises: tabPromises } }));
+      }
+      if (tabPromises.length > 0) {
+        const tabResults = await Promise.allSettled(tabPromises);
+        const tabFailures = tabResults.filter((r) => r.status === 'rejected');
+        if (tabFailures.length > 0 && failed.length > 0) {
+          throw tabFailures[0].reason;
+        }
+      }
       this._consecutiveFailures = 0;
       this._lastFailedAt = 0;
       this.lastSyncedAt = Date.now();
@@ -213,10 +226,6 @@ export class SyncCoordinator {
         this.overlay.updateProgress(2, 2, 'Cloud state up to date!');
         if (typeof onProgress === 'function') onProgress(2, 2, 'Cloud state up to date!');
         setTimeout(() => this.overlay.hide(), 900);
-      }
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('kiroku:cards-synced', { detail: { cloud_refresh: true } }));
-        window.dispatchEvent(new CustomEvent('kiroku:settings-updated', { detail: { cloud_refresh: true } }));
       }
       return { ok: true, mode: 'cloud_web' };
     } catch (err) {
@@ -254,7 +263,8 @@ export class SyncCoordinator {
     }
 
     const token = await this.getAuthToken();
-    if (!token) {
+    const isCloudAuthenticated = this.isCloudWebMode() && Boolean(AuthModal.getStoredUser());
+    if (!token && !isCloudAuthenticated) {
       this.hasPendingSync = false;
       this._pendingFollowUp = false;
       this._setStatus('unauthenticated', { reason: 'unauthenticated' });
@@ -453,8 +463,9 @@ export class SyncCoordinator {
         ...(progressWarning ? { progress_warning: progressWarning } : {}),
       });
 
-      // Notify other views that cards/reviews/settings synced
-      if (typeof window !== 'undefined') {
+      // Notify other views that cards/reviews/settings synced & await tab-specific cloud syncs
+      const tabPromises = [];
+      if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
         window.dispatchEvent(new CustomEvent('kiroku:cards-synced', {
           detail: {
             pushed: totalPushed,
@@ -470,6 +481,12 @@ export class SyncCoordinator {
             detail: { learner_level: progressRes.learner_level }
           }));
         }
+        window.dispatchEvent(new CustomEvent('kiroku:cloud-sync-requested', {
+          detail: { silent: !showOverlay, promises: tabPromises }
+        }));
+      }
+      if (tabPromises.length > 0) {
+        await Promise.allSettled(tabPromises);
       }
 
       return {

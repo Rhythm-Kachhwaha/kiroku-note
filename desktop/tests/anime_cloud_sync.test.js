@@ -54,16 +54,16 @@ class MockElement {
   }
 }
 
-test('Anime Cloud Sync: Renders Sync Cloud button and styles properly', () => {
+test('Anime Cloud Sync: Uses unified Header Sync button instead of duplicate tab button', () => {
   const container = new MockElement('div');
   const view = new AnimeView({}, {});
   view.container = container;
   view.render();
 
-  assert.ok(container.innerHTML.includes('id="btn-anime-sync"'), 'Header must contain #btn-anime-sync');
-  assert.ok(container.innerHTML.includes('anime-sync-icon'), 'Header must contain .anime-sync-icon');
-  assert.ok(container.innerHTML.includes('id="label-anime-sync"'), 'Header must contain #label-anime-sync');
-  assert.ok(container.innerHTML.includes('Sync Cloud'), 'Default label must be Sync Cloud');
+  assert.ok(!container.innerHTML.includes('id="btn-anime-sync"'), 'Anime header must NOT contain duplicate #btn-anime-sync');
+  assert.ok(!container.innerHTML.includes('id="label-anime-sync"'), 'Anime header must NOT contain duplicate #label-anime-sync');
+  const animeSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'views', 'anime.js'), 'utf8');
+  assert.ok(animeSrc.includes("kiroku:cloud-sync-requested"), 'AnimeView must wire into unified kiroku:cloud-sync-requested event');
 });
 
 test('Anime Cloud Sync: syncAnimeToCloud sends batch progress payload non-destructively', async () => {

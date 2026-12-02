@@ -542,6 +542,53 @@ body.manga-fullscreen-active #view-container {
   white-space: nowrap;
 }
 
+.manga-back-icon-btn {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-full, 9999px);
+  overflow: hidden;
+  transition: transform var(--duration-fast, 150ms) var(--spring-snappy, ease),
+              border-color var(--duration-fast, 150ms) var(--ease-out, ease-out),
+              background var(--duration-fast, 150ms) var(--ease-out, ease-out);
+}
+
+.manga-back-arrow-svg {
+  display: block;
+  overflow: visible;
+}
+
+.manga-back-shaft,
+.manga-back-chevron {
+  transition: transform 200ms var(--spring-snappy, cubic-bezier(0.34, 1.56, 0.64, 1));
+  transform-origin: center;
+}
+
+.manga-back-icon-btn:hover {
+  transform: translate(-1px, -1px);
+  border-color: var(--vermilion);
+}
+
+.manga-back-icon-btn:hover .manga-back-chevron {
+  transform: translateX(-2.5px);
+}
+
+.manga-back-icon-btn:hover .manga-back-shaft {
+  transform: translateX(-1.5px) scaleX(1.1);
+}
+
+.manga-back-icon-btn:active {
+  transform: translate(1px, 1px);
+}
+
+.manga-back-icon-btn:active .manga-back-chevron {
+  transform: translateX(-4px);
+}
+
 .manga-reader-book-title {
   font-weight: 700;
   font-size: 0.85rem;
@@ -841,21 +888,27 @@ body.manga-fullscreen-active #view-container {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  align-items: center;
   position: relative;
   overflow: auto;
-  padding: 1.25rem 1rem calc(4.5rem + env(safe-area-inset-bottom, 0px)) 1rem;
+  padding: 1rem 0.75rem calc(4.5rem + env(safe-area-inset-bottom, 0px)) 0.75rem;
   box-sizing: border-box;
   scroll-behavior: auto;
+  touch-action: none;
 }
 
 .manga-canvas-wrapper {
   position: relative;
   display: inline-block;
-  margin: 0 auto;
+  margin: auto;
   user-select: none;
   cursor: grab;
   flex-shrink: 0;
+  touch-action: none;
+}
+
+.manga-canvas-wrapper.is-zoomed .manga-canvas {
+  max-width: none !important;
+  max-height: none !important;
 }
 
 .manga-canvas-wrapper.is-selecting-mode {
@@ -2356,12 +2409,24 @@ body.manga-fullscreen-active #view-container {
   }
 
   .manga-reader-topbar {
-    padding-top: max(0.4rem, env(safe-area-inset-top, 0px));
-    padding-left: max(0.6rem, env(safe-area-inset-left, 0px));
-    padding-right: max(0.6rem, env(safe-area-inset-right, 0px));
+    padding: max(0.3rem, env(safe-area-inset-top, 0px)) max(0.5rem, env(safe-area-inset-right, 0px)) 0.3rem max(0.5rem, env(safe-area-inset-left, 0px));
     height: auto;
-    min-height: calc(48px + env(safe-area-inset-top, 0px));
+    min-height: calc(44px + env(safe-area-inset-top, 0px));
     max-height: none;
+    flex-wrap: nowrap;
+    gap: 0.35rem;
+  }
+
+  .manga-topbar-left {
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: 0.4rem;
+  }
+
+  .manga-reader-book-title {
+    max-width: 100%;
+    min-width: 0;
+    font-size: 0.78rem;
   }
 
   .manga-reader-bottombar {
@@ -2386,8 +2451,8 @@ body.manga-fullscreen-active #view-container {
   }
 
   .manga-reader-topbar .tactile-btn {
-    min-height: 44px;
-    min-width: 44px;
+    min-height: 34px;
+    min-width: 34px;
   }
 
   .manga-desktop-only {
@@ -2397,17 +2462,36 @@ body.manga-fullscreen-active #view-container {
   .manga-mobile-actions-group {
     display: inline-flex !important;
     align-items: center;
-    gap: 0.35rem;
+    flex-shrink: 0;
+    gap: 0.25rem;
   }
 
-  .manga-mobile-actions-group .tactile-btn {
-    min-height: 44px;
-    min-width: 44px;
-    padding: 0.35rem 0.65rem;
-    font-size: 0.8rem;
+  .manga-mobile-actions-group .tactile-btn,
+  .manga-mobile-actions-group .manga-mobile-btn {
+    min-height: 34px;
+    height: 34px;
+    min-width: 34px;
+    padding: 0 0.45rem;
+    font-size: 0.72rem;
+    line-height: 1;
+    white-space: nowrap;
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    gap: 0.25rem;
+  }
+
+  .manga-mobile-btn-tag {
+    font-family: var(--font-mono);
+    font-size: 0.65rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+  }
+
+  .manga-mobile-zoom-chip {
+    font-family: var(--font-mono);
+    color: var(--amber);
+    border-color: var(--amber);
   }
 
   .manga-annotation-toolbar {

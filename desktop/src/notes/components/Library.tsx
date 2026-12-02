@@ -7,7 +7,6 @@ import {
   FolderPreviewIcon,
   ImportPdfIcon,
   PlusRotateIcon,
-  SyncIcon,
   TrashLidIcon
 } from './AnimatedIcons';
 import type { FolderPreviewItem } from './AnimatedIcons';
@@ -16,9 +15,7 @@ interface LibraryProps {
   notebooks: Notebook[];
   folders: NoteFolder[];
   currentFolderId: string | null;
-  syncing: boolean;
   errorMsg?: string;
-  onSync: () => void;
   onNavigateFolder: (folderId: string | null) => void;
   onCreateFolder: (name: string, color: FolderColor) => void;
   onRenameFolder: (folder: NoteFolder, newName: string) => void;
@@ -66,9 +63,7 @@ export function Library({
   notebooks,
   folders,
   currentFolderId,
-  syncing,
   errorMsg,
-  onSync,
   onNavigateFolder,
   onCreateFolder,
   onRenameFolder,
@@ -208,15 +203,6 @@ export function Library({
         </div>
 
         <div class="notes-library-actions">
-          <button
-            type="button"
-            class={`tactile-btn tactile-btn-ghost tactile-btn-sm ${syncing ? 'is-syncing' : ''}`}
-            onClick={onSync}
-            disabled={syncing}
-          >
-            <SyncIcon size={14} />
-            <span>{syncing ? 'Syncing...' : 'Sync Cloud'}</span>
-          </button>
           <button
             type="button"
             class="tactile-btn tactile-btn-ghost tactile-btn-sm"

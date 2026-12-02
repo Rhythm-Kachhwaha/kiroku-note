@@ -20,6 +20,27 @@ import { deleteBookFile, getBookFileBuffer } from '../ui/services/manga_storage.
 import type { NoteFolder, NotePage, Notebook } from './types';
 
 const DEFAULT_WORKER_URL = 'https://kiroku-note.rhythmkach.workers.dev';
+const SYNCED_FOLDER_IDS_KEY = 'kiroku.notes.synced_folder_ids_v1';
+const SYNCED_NOTEBOOK_IDS_KEY = 'kiroku.notes.synced_notebook_ids_v1';
+
+function readSyncedIdSet(storageKey: string): Set<string> {
+  try {
+    if (typeof localStorage === 'undefined') return new Set();
+    const raw = localStorage.getItem(storageKey);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Set(parsed.map(String)) : new Set();
+  } catch (_) {
+    return new Set();
+  }
+}
+
+function writeSyncedIdSet(storageKey: string, ids: Set<string>): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(storageKey, JSON.stringify(Array.from(ids)));
+  } catch (_) {}
+}
 
 function notePdfCloudId(notebookId: string): string {
   return `note_${notebookId}`;
@@ -32,6 +53,24 @@ export async function requestNotesCloudApi(apiClient: any, endpoint: string, opt
   }
 
   const method = String(options.method || 'GET').toUpperCase();
+
+  if (isDesktop && typeof (window as any).desktopAPI?.cloudApi?.request === 'function') {
+    const ipcRes = await (window as any).desktopAPI.cloudApi.request({
+      path: endpoint,
+      method,
+      body: options.body,
+      headers: options.headers,
+      timeoutMs: options.timeoutMs || options.timeout || 25000
+    });
+    if (!ipcRes?.ok) {
+      const err: any = new Error(ipcRes?.error || `HTTP ${ipcRes?.status || 500}`);
+      err.status = ipcRes?.status || 500;
+      err.data = ipcRes?.data || null;
+      throw err;
+    }
+    return ipcRes.data;
+  }
+
   const workerHost =
     typeof window !== 'undefined' &&
     window.location?.protocol?.startsWith('http') &&
@@ -45,24 +84,33 @@ export async function requestNotesCloudApi(apiClient: any, endpoint: string, opt
   if (typeof window !== 'undefined' && (window as any).desktopAPI?.auth?.getSession) {
     try {
       const s = await (window as any).desktopAPI.auth.getSession();
-      token = s?.token || '';
+      token = s?.token || s?.access_token || '';
     } catch (_) {}
   }
   if (!token && typeof localStorage !== 'undefined') {
     try {
-      token = (localStorage.getItem('kiroku_auth_token') || '').replace(/^"|"$/g, '').trim();
+      token = (localStorage.getItem('kiroku_auth_token') || localStorage.getItem('token') || '').replace(/^"|"$/g, '').trim();
+      if (!token) {
+        const rawSession = localStorage.getItem('kiroku_auth_session');
+        if (rawSession) {
+          const parsed = JSON.parse(rawSession);
+          token = parsed?.token || parsed?.access_token || '';
+        }
+      }
       if (!token) {
         const rawUser = localStorage.getItem('kiroku:auth-user') || localStorage.getItem('kiroku_auth_user');
         if (rawUser) {
           const u = JSON.parse(rawUser);
-          token = u?.token || '';
+          token = u?.token || u?.access_token || '';
         }
       }
     } catch (_) {}
   }
 
   if (!token) {
-    throw new Error('Cloud session not signed in');
+    const err: any = new Error('Cloud session not signed in');
+    err.status = 401;
+    throw err;
   }
 
   const headers: Record<string, string> = {
@@ -190,7 +238,10 @@ export async function removeFolderLocal(folderId: string, apiClient?: any): Prom
   return ok;
 }
 
-export async function syncFoldersWithCloud(apiClient: any): Promise<NoteFolder[]> {
+export async function syncFoldersWithCloud(
+  apiClient: any,
+  options: { throwOnError?: boolean } = {}
+): Promise<NoteFolder[]> {
   await flushNotesOutbox(apiClient);
   const local = (await listFolders()) as NoteFolder[];
   const pendingOutbox = await peekNotesOutbox(100);
@@ -200,34 +251,73 @@ export async function syncFoldersWithCloud(apiClient: any): Promise<NoteFolder[]
     if (item.type === 'folder_upsert' && item.folderId) pendingUpserts.add(item.folderId);
     if (item.type === 'folder_delete' && item.folderId) pendingDeletes.add(item.folderId);
   }
+  const knownSyncedIds = readSyncedIdSet(SYNCED_FOLDER_IDS_KEY);
 
   try {
     const res = await requestNotesCloudApi(apiClient, '/api/user/notes/folders');
     const cloudList: NoteFolder[] = Array.isArray(res?.folders) ? res.folders : [];
     const cloudIds = new Set(cloudList.map((cf) => cf.id));
     const byId = new Map<string, NoteFolder>();
+
     for (const f of local) {
-      if (!cloudIds.has(f.id) && !pendingUpserts.has(f.id)) {
-        await deleteFolderLocal(f.id).catch(() => {});
-        continue;
+      if (pendingDeletes.has(f.id)) continue;
+      if (!cloudIds.has(f.id)) {
+        // Only treat missing cloud folder as remote-deleted if we previously saw it synced;
+        // otherwise it is a local-only or pre-login folder (like newly created folders) — push it now!
+        if (knownSyncedIds.has(f.id) && !pendingUpserts.has(f.id)) {
+          await deleteFolderLocal(f.id).catch(() => {});
+          knownSyncedIds.delete(f.id);
+          continue;
+        }
+        try {
+          await requestNotesCloudApi(apiClient, '/api/user/notes/folders', {
+            method: 'POST',
+            body: f
+          });
+          cloudIds.add(f.id);
+          await removeNotesOutbox(`fld_${f.id}`).catch(() => {});
+        } catch (pushErr) {
+          await enqueueNotesOutbox({
+            id: `fld_${f.id}`,
+            type: 'folder_upsert',
+            folderId: f.id,
+            payload: f
+          }).catch(() => {});
+          if (options.throwOnError) throw pushErr;
+        }
       }
       byId.set(f.id, f);
     }
+
     for (const cf of cloudList) {
       if (pendingDeletes.has(cf.id)) continue;
       const existing = byId.get(cf.id);
       if (!existing || (cf.updatedAt || 0) > (existing.updatedAt || 0)) {
         await saveFolder(cf);
         byId.set(cf.id, cf);
+      } else if ((existing.updatedAt || 0) > (cf.updatedAt || 0)) {
+        // Local folder metadata/rename/move is newer than cloud; push update
+        requestNotesCloudApi(apiClient, '/api/user/notes/folders', {
+          method: 'POST',
+          body: existing
+        }).catch(() => {});
       }
     }
+
+    const nextSynced = new Set<string>(cloudIds);
+    for (const id of pendingUpserts) nextSynced.add(id);
+    writeSyncedIdSet(SYNCED_FOLDER_IDS_KEY, nextSynced);
     return Array.from(byId.values()).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
-  } catch (_) {
+  } catch (err) {
+    if (options.throwOnError) throw err;
     return local;
   }
 }
 
-export async function syncNotebooksWithCloud(apiClient: any): Promise<Notebook[]> {
+export async function syncNotebooksWithCloud(
+  apiClient: any,
+  options: { throwOnError?: boolean } = {}
+): Promise<Notebook[]> {
   await flushNotesOutbox(apiClient);
   const local = (await listNotebooks()) as Notebook[];
   const pendingOutbox = await peekNotesOutbox(100);
@@ -237,6 +327,7 @@ export async function syncNotebooksWithCloud(apiClient: any): Promise<Notebook[]
     if (item.type === 'notebook_upsert' && item.notebookId) pendingUpserts.add(item.notebookId);
     if (item.type === 'notebook_delete' && item.notebookId) pendingDeletes.add(item.notebookId);
   }
+  const knownSyncedIds = readSyncedIdSet(SYNCED_NOTEBOOK_IDS_KEY);
 
   try {
     const res = await requestNotesCloudApi(apiClient, '/api/user/notes/notebooks');
@@ -245,9 +336,29 @@ export async function syncNotebooksWithCloud(apiClient: any): Promise<Notebook[]
     const byId = new Map<string, Notebook>();
 
     for (const n of local) {
-      if (!cloudIds.has(n.id) && !pendingUpserts.has(n.id)) {
-        await deleteNotebookLocal(n.id).catch(() => {});
-        continue;
+      if (pendingDeletes.has(n.id)) continue;
+      if (!cloudIds.has(n.id)) {
+        if (knownSyncedIds.has(n.id) && !pendingUpserts.has(n.id)) {
+          await deleteNotebookLocal(n.id).catch(() => {});
+          knownSyncedIds.delete(n.id);
+          continue;
+        }
+        try {
+          await requestNotesCloudApi(apiClient, '/api/user/notes/notebooks', {
+            method: 'POST',
+            body: n
+          });
+          cloudIds.add(n.id);
+          await removeNotesOutbox(`nb_${n.id}`).catch(() => {});
+        } catch (pushErr) {
+          await enqueueNotesOutbox({
+            id: `nb_${n.id}`,
+            type: 'notebook_upsert',
+            notebookId: n.id,
+            payload: n
+          }).catch(() => {});
+          if (options.throwOnError) throw pushErr;
+        }
       }
       byId.set(n.id, n);
     }
@@ -257,10 +368,19 @@ export async function syncNotebooksWithCloud(apiClient: any): Promise<Notebook[]
       if (!existing || (cn.updatedAt || 0) > (existing.updatedAt || 0)) {
         await saveNotebook(cn);
         byId.set(cn.id, cn);
+      } else if ((existing.updatedAt || 0) > (cn.updatedAt || 0)) {
+        requestNotesCloudApi(apiClient, '/api/user/notes/notebooks', {
+          method: 'POST',
+          body: existing
+        }).catch(() => {});
       }
     }
+    const nextSynced = new Set<string>(cloudIds);
+    for (const id of pendingUpserts) nextSynced.add(id);
+    writeSyncedIdSet(SYNCED_NOTEBOOK_IDS_KEY, nextSynced);
     return Array.from(byId.values()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-  } catch (_) {
+  } catch (err) {
+    if (options.throwOnError) throw err;
     return local;
   }
 }

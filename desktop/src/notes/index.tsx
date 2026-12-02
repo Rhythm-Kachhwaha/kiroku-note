@@ -1,5 +1,5 @@
 import { render } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { Library } from './components/Library';
 import { Editor } from './components/Editor';
 import { PacmanLoader } from './components/PacmanLoader';
@@ -30,24 +30,33 @@ function NotesRoot({ apiClient }: NotesHostContext) {
   const [syncing, setSyncing] = useState(false);
   const [loadingState, setLoadingState] = useState<{ title: string; subtext?: string } | null>(null);
   const [importError, setImportError] = useState('');
+  const syncInFlightRef = useRef(false);
 
-  const refreshLibrary = async () => {
-    if (syncing) return;
+  const refreshLibrary = async ({ throwOnError = false }: { throwOnError?: boolean } = {}) => {
+    if (syncInFlightRef.current) return;
+    syncInFlightRef.current = true;
     setSyncing(true);
     try {
       const [list, folderList] = await Promise.all([
-        syncNotebooksWithCloud(apiClient),
-        syncFoldersWithCloud(apiClient)
+        syncNotebooksWithCloud(apiClient, { throwOnError }),
+        syncFoldersWithCloud(apiClient, { throwOnError })
       ]);
       setNotebooks(list);
       setFolders(folderList);
+      if (throwOnError) setImportError('');
+    } catch (err: any) {
+      if (throwOnError) {
+        setImportError(err?.message || 'Notes cloud sync failed.');
+        throw err;
+      }
     } finally {
+      syncInFlightRef.current = false;
       setSyncing(false);
     }
   };
 
   useEffect(() => {
-    refreshLibrary();
+    refreshLibrary().catch(() => {});
     const onOnline = () => {
       refreshLibrary().catch(() => {});
     };
@@ -56,16 +65,30 @@ function NotesRoot({ apiClient }: NotesHostContext) {
         refreshLibrary().catch(() => {});
       }
     };
-    const onGlobalSync = () => {
+    const onGlobalSync = (e: Event) => {
+      const custom = e as CustomEvent<any>;
+      const isExplicitHeader = custom?.type === 'kiroku:cloud-sync-requested';
+      const p = refreshLibrary({ throwOnError: isExplicitHeader }).catch((err) => {
+        if (isExplicitHeader) throw err;
+      });
+      if (isExplicitHeader && Array.isArray(custom?.detail?.promises)) {
+        custom.detail.promises.push(p);
+      }
+    };
+    const onAuthChanged = () => {
       refreshLibrary().catch(() => {});
     };
     window.addEventListener('online', onOnline);
     document.addEventListener('visibilitychange', onVis);
     window.addEventListener('kiroku:cards-synced', onGlobalSync);
+    window.addEventListener('kiroku:cloud-sync-requested', onGlobalSync);
+    window.addEventListener('kiroku:auth-changed', onAuthChanged);
     return () => {
       window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', onVis);
       window.removeEventListener('kiroku:cards-synced', onGlobalSync);
+      window.removeEventListener('kiroku:cloud-sync-requested', onGlobalSync);
+      window.removeEventListener('kiroku:auth-changed', onAuthChanged);
     };
   }, []);
 
@@ -163,7 +186,7 @@ function NotesRoot({ apiClient }: NotesHostContext) {
           : Promise.resolve(null)
       ]);
       if (nb.hasPdf && !pdfBuf) {
-        setImportError(`Could not load PDF "${nb.title}" from local storage or cloud. Check your connection and try Sync Cloud.`);
+        setImportError(`Could not load PDF "${nb.title}" from local storage or cloud. Check your connection and try the header Sync button.`);
         return;
       }
       setActivePages(pages);
@@ -260,9 +283,7 @@ function NotesRoot({ apiClient }: NotesHostContext) {
           notebooks={notebooks}
           folders={folders}
           currentFolderId={currentFolderId}
-          syncing={syncing}
           errorMsg={importError}
-          onSync={refreshLibrary}
           onNavigateFolder={setCurrentFolderId}
           onCreateFolder={handleCreateFolder}
           onRenameFolder={handleRenameFolder}

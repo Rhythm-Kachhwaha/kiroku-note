@@ -950,9 +950,20 @@
     display: none !important;
   }
 
-  /* Manga Reader Mobile Ergonomics: Floating Mode Default */
+  /* Manga Reader Mobile Ergonomics */
   .manga-study-sidebar {
-    display: none !important;
+    position: fixed !important;
+    top: calc(var(--chrome-top-height, 48px) + env(safe-area-inset-top, 0px)) !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    width: 100% !important;
+    max-width: 100vw !important;
+    height: auto !important;
+    z-index: 120 !important;
+  }
+
+  body.manga-fullscreen-active .manga-study-sidebar {
+    top: env(safe-area-inset-top, 0px) !important;
   }
 
   .manga-reader-workspace {
@@ -964,11 +975,12 @@
   .manga-stage-card {
     width: 100% !important;
     padding: 0.25rem !important;
-    overflow-x: auto !important;
+    overflow: auto !important;
   }
 
-  .manga-canvas {
-    max-height: calc(100dvh - 104px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
+  .manga-canvas-wrapper:not(.is-zoomed) .manga-canvas {
+    max-height: calc(100dvh - 104px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    max-width: 100%;
   }
 
   .manga-floating-popover {
@@ -988,12 +1000,9 @@
   }
 
   .manga-reader-topbar {
-    padding: 0.4rem 0.5rem !important;
-    overflow-x: auto !important;
-    scrollbar-width: none !important;
-  }
-  .manga-reader-topbar::-webkit-scrollbar {
-    display: none !important;
+    padding: 0.3rem 0.5rem !important;
+    flex-wrap: nowrap !important;
+    overflow: visible !important;
   }
 
   .manga-topbar-center {

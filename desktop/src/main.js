@@ -1422,4 +1422,75 @@ function setupIpcHandlers() {
       }, 120000);
     });
   });
+
+  ipcMain.handle('cloud:request', async (_event, options = {}) => {
+    try {
+      const reqPath = String(options?.path || options?.endpoint || '').trim();
+      if (!reqPath.startsWith('/api/') || reqPath.includes('..')) {
+        return { ok: false, status: 400, error: 'Invalid cloud API path' };
+      }
+      const allowedMethods = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
+      const method = String(options?.method || 'GET').toUpperCase();
+      if (!allowedMethods.has(method)) {
+        return { ok: false, status: 405, error: 'Method not allowed' };
+      }
+
+      const raw = desktopStore.get('kiroku_auth_session');
+      const session = raw?.kiroku_auth_session;
+      const bearer = decryptToken(session?.token) || decryptToken(session?.access_token) || '';
+      if (!bearer) {
+        return { ok: false, status: 401, error: 'Cloud session not signed in' };
+      }
+
+      const workerHost = (process.env.WORKER_URL || 'https://kiroku-note.rhythmkach.workers.dev').replace(/\/$/, '');
+      const controller = new AbortController();
+      const timeoutMs = Math.max(2000, Math.min(60000, Number(options?.timeoutMs || options?.timeout || 25000)));
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+      const headers = {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        ...(options?.headers || {}),
+        'Authorization': `Bearer ${bearer}`
+      };
+
+      let fetchBody;
+      if (!['GET', 'HEAD'].includes(method) && options?.body !== undefined && options?.body !== null) {
+        fetchBody = typeof options.body === 'string' ? options.body : JSON.stringify(options.body);
+      }
+
+      try {
+        const resp = await fetch(`${workerHost}${reqPath}`, {
+          method,
+          headers,
+          body: fetchBody,
+          signal: controller.signal
+        });
+        const text = await resp.text();
+        let data = null;
+        try {
+          data = text ? JSON.parse(text) : null;
+        } catch (_) {
+          data = text;
+        }
+        if (!resp.ok) {
+          return {
+            ok: false,
+            status: resp.status,
+            data,
+            error: data?.error || data?.message || `HTTP ${resp.status}`
+          };
+        }
+        return { ok: true, status: resp.status, data };
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch (err) {
+      return {
+        ok: false,
+        status: err?.name === 'AbortError' ? 504 : 502,
+        error: err?.message || 'Cloud request failed'
+      };
+    }
+  });
 }

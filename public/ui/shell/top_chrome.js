@@ -514,9 +514,6 @@ export class TopChrome {
     window.addEventListener('kiroku:sync-status', this._onSyncStatus);
 
     if (this.syncCoordinator.isCloudWebMode()) {
-      const btnSync = document.getElementById('btn-chrome-sync');
-      if (btnSync) btnSync.style.display = 'none';
-
       let lastCloudRefreshAt = 0;
       const onVisibilityChange = async () => {
         if (document.visibilityState !== 'visible') return;

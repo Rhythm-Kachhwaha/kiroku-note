@@ -464,15 +464,8 @@ export class AnimeView {
               </div>
             </div>
 
-            <!-- Right Controls: Sync Button, Language Toggle & Category Section Pills -->
+            <!-- Right Controls: Language Toggle & Category Section Pills -->
             <div class="anime-header-right">
-              <button type="button" class="tactile-btn tactile-btn-ghost tactile-btn-sm ${this.isSyncing ? 'is-syncing' : ''}" id="btn-anime-sync" title="Sync anime watch history, posters & cards to cloud">
-                <svg class="anime-sync-icon ${this.isSyncing ? 'is-spinning' : ''}" viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
-                  <path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74C4.46 8.97 4 10.43 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/>
-                </svg>
-                <span id="label-anime-sync">${this.isSyncing ? 'Syncing...' : (this.syncStatus === 'synced' ? 'Synced' : 'Sync Cloud')}</span>
-              </button>
-
               <div class="anime-lang-toggle" role="group" aria-label="Title Language">
                 <button type="button" class="anime-lang-btn ${this.titleLang === 'en' ? 'active' : ''}" data-lang="en" title="Show English titles">EN</button>
                 <button type="button" class="anime-lang-btn ${this.titleLang === 'jp' ? 'active' : ''}" data-lang="jp" title="Show Japanese titles">日本語</button>
@@ -3425,11 +3418,29 @@ export class AnimeView {
     if (typeof window !== 'undefined' && !this._cardsSyncedListenerBound) {
       this._cardsSyncedListenerBound = true;
       this._onCardsSynced = () => {
-        if (!this.isSyncing && typeof this.syncAnimeToCloud === 'function') {
+        if (this._handlingCloudSyncRequest || this.isSyncing) return;
+        if (typeof this.syncAnimeToCloud === 'function') {
           this.syncAnimeToCloud({ silent: true }).catch(() => {});
         }
       };
+      this._onCloudSyncRequested = (e) => {
+        if (typeof this.syncAnimeToCloud !== 'function') return;
+        const p = (async () => {
+          this._handlingCloudSyncRequest = true;
+          try {
+            if (!this.isSyncing) {
+              await this.syncAnimeToCloud({ silent: Boolean(e?.detail?.silent) });
+            }
+          } finally {
+            this._handlingCloudSyncRequest = false;
+          }
+        })();
+        if (Array.isArray(e?.detail?.promises)) {
+          e.detail.promises.push(p);
+        }
+      };
       window.addEventListener('kiroku:cards-synced', this._onCardsSynced);
+      window.addEventListener('kiroku:cloud-sync-requested', this._onCloudSyncRequested);
     }
 
     // Retry load button (shown in error or auth_error states)
@@ -3463,17 +3474,6 @@ export class AnimeView {
         e.stopPropagation();
         this.loadState = 'empty';
         this.render();
-      };
-    }
-
-    // Sync Cloud button
-    const btnSync = this.container.querySelector('#btn-anime-sync');
-    if (btnSync) {
-      btnSync.onclick = async (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        if (this.isSyncing) return;
-        await this.syncAnimeToCloud();
       };
     }
 
@@ -3858,6 +3858,20 @@ export class AnimeView {
 
     if (!isDesktop && this.apiClient) {
       return this.apiClient.request(endpoint, options);
+    }
+
+    if (isDesktop && typeof window.desktopAPI?.cloudApi?.request === 'function') {
+      const ipcRes = await window.desktopAPI.cloudApi.request({
+        path: endpoint,
+        method: options.method || 'GET',
+        body: options.body,
+        headers: options.headers,
+        timeoutMs: options.timeoutMs || options.timeout || 25000
+      });
+      if (!ipcRes?.ok) {
+        throw new Error(`Cloud API ${ipcRes?.status || 500}: ${ipcRes?.error || 'Request failed'}`);
+      }
+      return ipcRes.data;
     }
 
     const workerHost = (typeof process !== 'undefined' && process.env?.WORKER_URL) || 'https://kiroku-note.rhythmkach.workers.dev';

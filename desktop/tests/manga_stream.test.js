@@ -14,7 +14,8 @@ test('manga_stream: manga.js removes LAN Wi-Fi transfer modals in favor of Cloud
   const content = fs.readFileSync(mangaJsPath, 'utf8');
   assert.ok(!content.includes('btn-modal-send-to-phone'), 'must not have Send to Phone button in options');
   assert.ok(!content.includes('btn-receive-from-pc'), 'must not have Receive from PC button in toolbar');
-  assert.ok(content.includes('btn-manga-sync-all'), 'must have Sync Cloud button in toolbar');
+  assert.ok(!content.includes('id="btn-manga-sync-all"'), 'must delegate Sync Cloud to unified header button');
+  assert.ok(content.includes('kiroku:cloud-sync-requested'), 'must sync manga on unified header cloud sync request');
   assert.ok(content.includes('storeBookFile'), 'must write book bytes to OPFS storage');
 });
 

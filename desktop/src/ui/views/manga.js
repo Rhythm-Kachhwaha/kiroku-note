@@ -399,10 +399,30 @@ export class MangaView {
         this.flushSyncOutbox();
       }
     };
+    this.boundCardsSyncedHandler = () => {
+      if (this._handlingCloudSyncRequest) return;
+      this.fetchCloudBooks().catch(() => {});
+      this.resumePendingSync();
+    };
+    this.boundCloudSyncRequestHandler = (e) => {
+      const p = (async () => {
+        this._handlingCloudSyncRequest = true;
+        try {
+          await this.syncAllToCloud();
+        } finally {
+          this._handlingCloudSyncRequest = false;
+        }
+      })();
+      if (Array.isArray(e?.detail?.promises)) {
+        e.detail.promises.push(p);
+      }
+    };
     this.boundResizeHandler = () => this._scheduleOverlayResizeSync();
     this.interactionState = 'idle';
     this.pointerEventSupported = false;
     this._isFlushingOutbox = false;
+    this._pendingBubbleTap = null;
+    this._suppressBubbleClickUntil = 0;
 
     this.flushSyncOutbox();
 
@@ -429,12 +449,14 @@ export class MangaView {
 
   _scheduleOverlayResizeSync() {
     if (this.activeMode !== 'reader' || !this.container) return;
+    if (this.interactionState === 'two-pointer' || this.pinchInitialDistance) return;
     if (this._resizeRafId) return;
     const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (cb) => setTimeout(cb, 16);
     this._resizeRafId = raf(() => {
       this._resizeRafId = null;
       if (this.activeMode !== 'reader' || !this.container) return;
-      if (this.zoomMode === 'width') {
+      if (this.interactionState === 'two-pointer' || this.pinchInitialDistance) return;
+      if (this.zoomMode === 'width' || this.zoomMode === 'custom') {
         this.applyZoom();
       } else if (this.detectedBubbles.length > 0) {
         this.renderBubbleOverlays();
@@ -751,6 +773,8 @@ export class MangaView {
     window.addEventListener('pointercancel', this.boundPointerCancelHandler);
     window.addEventListener('resize', this.boundResizeHandler);
     window.addEventListener('online', this.boundOnlineHandler);
+    window.addEventListener('kiroku:cards-synced', this.boundCardsSyncedHandler);
+    window.addEventListener('kiroku:cloud-sync-requested', this.boundCloudSyncRequestHandler);
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', this.boundVisibilityHandler);
     }
@@ -766,6 +790,8 @@ export class MangaView {
     window.removeEventListener('pointercancel', this.boundPointerCancelHandler);
     window.removeEventListener('resize', this.boundResizeHandler);
     window.removeEventListener('online', this.boundOnlineHandler);
+    window.removeEventListener('kiroku:cards-synced', this.boundCardsSyncedHandler);
+    window.removeEventListener('kiroku:cloud-sync-requested', this.boundCloudSyncRequestHandler);
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', this.boundVisibilityHandler);
     }
@@ -1081,12 +1107,6 @@ export class MangaView {
               <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 12H4V8h16v10zm-7-1h2v-3h3v-2h-3V9h-2v3h-3v2h3z"/></svg>
               <span>New Folder</span>
             </button>
-            <button type="button" class="tactile-btn tactile-btn-ghost tactile-btn-sm ${this.isSyncing ? 'is-syncing' : ''}" id="btn-manga-sync-all" title="Sync all manga, folders, bookmarks & annotations to cloud">
-              <svg class="manga-sync-icon ${this.isSyncing ? 'is-spinning' : ''}" viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
-                <path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74C4.46 8.97 4 10.43 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/>
-              </svg>
-              <span id="label-manga-sync">${this.isSyncing ? `Syncing (${this.syncProgress.completed}/${this.syncProgress.total})` : (this.syncStatus === 'synced' ? 'Synced' : 'Sync Cloud')}</span>
-            </button>
             <button type="button" class="tactile-btn tactile-btn-primary tactile-btn-sm cursor-pointer manga-add-btn" id="btn-add-manga" title="Upload manga or PDF from this device">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
               <span>Upload Manga</span>
@@ -1139,16 +1159,6 @@ export class MangaView {
   }
 
   setupLibraryEvents() {
-    const btnSyncAll = this.container.querySelector('#btn-manga-sync-all');
-    btnSyncAll?.addEventListener('click', async (e) => {
-      e.preventDefault();
-      if (this.isSyncing) {
-        this.cancelSync();
-        return;
-      }
-      await this.syncAllToCloud();
-    });
-
     const btnToggleZip = this.container.querySelector('#btn-toggle-auto-folder-zip');
     btnToggleZip?.addEventListener('click', () => {
       this.autoFolderZip = !this.autoFolderZip;
@@ -1947,33 +1957,37 @@ export class MangaView {
         <!-- Reader Navigation Top Bar -->
         <header class="manga-reader-topbar">
           <div class="manga-topbar-left">
-            <button type="button" class="manga-pill-btn" id="btn-reader-back-library" title="Back to Bookshelf">
-              <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>
-              <span>Bookshelf</span>
+            <button type="button" class="manga-pill-btn manga-back-icon-btn" id="btn-reader-back-library" title="Back to Bookshelf" aria-label="Back to Bookshelf">
+              <svg class="manga-back-arrow-svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path class="manga-back-shaft" d="M19 12H5"/>
+                <path class="manga-back-chevron" d="M12 19l-7-7 7-7"/>
+              </svg>
             </button>
             <div class="manga-reader-book-title" title="${escapeHtml(bookTitle)}">${escapeHtml(bookTitle)}</div>
           </div>
 
           <!-- Mobile Compact Touch Actions Bar -->
           <div class="manga-mobile-actions-group">
-            <button type="button" class="tactile-btn tactile-btn-ghost tactile-btn-sm manga-mobile-btn ${isDouble ? 'is-active' : ''}" id="btn-mobile-spread-toggle" title="Toggle 1-Page / 2-Page View">
+            <button type="button" class="tactile-btn tactile-btn-ghost tactile-btn-sm manga-mobile-btn manga-mobile-zoom-chip" id="btn-mobile-zoom-reset" title="Reset Zoom to Fit" style="display: ${this.zoomMode === 'fit' && this.zoomScale === 1.0 ? 'none' : 'inline-flex'};">
+              <span id="label-mobile-zoom">${Math.round(this.zoomScale * 100)}%</span>
+            </button>
+
+            <button type="button" class="tactile-btn tactile-btn-ghost tactile-btn-sm manga-mobile-btn ${isDouble ? 'is-active' : ''}" id="btn-mobile-spread-toggle" title="Toggle 1-Page / 2-Page View" aria-label="Toggle Page Spread">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M21 5c-1.11-.35-2.33-.5-3.5-.5-1.95 0-4.05.4-5.5 1.5-1.45-1.1-3.55-1.5-5.5-1.5S2.45 4.9 1 6v14.65c0 .25.25.5.5.5.1 0 .15-.05.25-.05C3.1 20.45 5.05 20 6.5 20c1.95 0 4.05.4 5.5 1.5 1.35-.85 3.8-1.5 5.5-1.5 1.65 0 3.35.3 4.75 1.05.1.05.15.05.25.05.25 0 .5-.25.5-.5V6c-.6-.45-1.25-.75-2-1zm-1 13.5c-1.1-.35-2.3-.5-3.5-.5-1.7 0-4.15.65-5.5 1.5V8c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5v11.5z"/></svg>
-              <span>${isDouble ? '2-Page' : '1-Page'}</span>
+              <span class="manga-mobile-btn-tag">${isDouble ? '2P' : '1P'}</span>
             </button>
 
-            <button type="button" class="tactile-btn tactile-btn-ghost tactile-btn-sm manga-mobile-btn ${displayMode === 'show' ? 'tactile-btn-gold is-active' : ''}" id="btn-toggle-bubble-display" title="Speech Bubbles Display Mode (Show / Hidden / Detect)">
+            <button type="button" class="tactile-btn tactile-btn-ghost tactile-btn-sm manga-mobile-btn ${displayMode === 'show' ? 'tactile-btn-gold is-active' : ''}" id="btn-toggle-bubble-display" title="Speech Bubbles Display Mode (Show / Hidden / Detect)" aria-label="Toggle Speech Bubbles">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-2 12H6v-2h12v2zm0-3H6V9h12v2zm0-3H6V6h12v2z"/></svg>
-              <span id="label-bubble-display-mode">${displayMode === 'show' ? 'Bubbles: ON' : (displayMode === 'hidden' ? 'Bubbles: OFF' : 'Bubbles: DETECT')}</span>
+              <span class="manga-mobile-btn-tag" id="label-bubble-display-mode">${displayMode === 'show' ? 'ON' : (displayMode === 'hidden' ? 'OFF' : 'AUTO')}</span>
             </button>
 
-            <button type="button" class="tactile-btn tactile-btn-ghost tactile-btn-sm manga-mobile-btn ${this.activeTool === 'draw' || this.activeTool === 'eraser' ? 'tactile-btn-gold is-active' : ''}" id="btn-mobile-toggle-draw" title="Annotate / Drawing Toolbar">
+            <button type="button" class="tactile-btn tactile-btn-ghost tactile-btn-sm manga-mobile-btn ${this.activeTool === 'draw' || this.activeTool === 'eraser' ? 'tactile-btn-gold is-active' : ''}" id="btn-mobile-toggle-draw" title="Annotate / Drawing Toolbar" aria-label="Draw Annotations">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
-              <span>Draw</span>
             </button>
 
-            <button type="button" class="tactile-btn tactile-btn-ghost tactile-btn-sm manga-mobile-btn ${this.sidebarVisible ? 'is-active' : ''}" id="btn-toggle-study-sidebar-mobile" title="Toggle Study Inspector">
+            <button type="button" class="tactile-btn tactile-btn-ghost tactile-btn-sm manga-mobile-btn ${this.sidebarVisible ? 'is-active' : ''}" id="btn-toggle-study-sidebar-mobile" title="Toggle Study Inspector" aria-label="Toggle Study Inspector">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H14V5h5v14z"/></svg>
-              <span>Study</span>
             </button>
           </div>
 
@@ -2496,6 +2510,9 @@ export class MangaView {
 
     const btnToggleSidebarMobile = this.container.querySelector('#btn-toggle-study-sidebar-mobile');
     btnToggleSidebarMobile?.addEventListener('click', () => this.toggleSidebar());
+
+    const btnMobileZoomReset = this.container.querySelector('#btn-mobile-zoom-reset');
+    btnMobileZoomReset?.addEventListener('click', () => this.resetZoom());
 
     const btnAnnotPencil = this.container.querySelector('#btn-annot-pencil');
     btnAnnotPencil?.addEventListener('click', () => this.setActiveTool('draw'));
@@ -3344,7 +3361,7 @@ export class MangaView {
               <div class="text-warm-paper font-semibold mb-1">Pages Not in Cloud</div>
               <div>Your reading progress, bookmarks, and cover are synced, but book pages are not stored on the cloud server.</div>
               <div class="mt-2 text-warm-paper font-medium">To read on this device:</div>
-              <div class="mt-1">• <strong>Cloud Sync:</strong> On your PC, click <strong>Sync Cloud</strong> to upload pages to cloud storage.</div>
+              <div class="mt-1">• <strong>Cloud Sync:</strong> On your PC, click the header <strong>Sync</strong> button to upload pages to cloud storage.</div>
               <div class="mt-1">• <strong>Local File:</strong> Tap Select File to open the PDF/CBZ from disk.</div>
             ` : `
               <div class="text-warm-paper font-semibold mb-1">To view on this device:</div>
@@ -3736,14 +3753,14 @@ export class MangaView {
 
   zoomIn() {
     this.zoomMode = 'custom';
-    this.zoomScale = Math.min(3.0, Math.round((this.zoomScale + 0.15) * 100) / 100);
+    this.zoomScale = Math.min(4.0, Math.round((this.zoomScale + 0.15) * 100) / 100);
     this.applyZoom();
     this.updateCursorState();
   }
 
   zoomOut() {
     this.zoomMode = 'custom';
-    this.zoomScale = Math.max(0.4, Math.round((this.zoomScale - 0.15) * 100) / 100);
+    this.zoomScale = Math.max(0.5, Math.round((this.zoomScale - 0.15) * 100) / 100);
     this.applyZoom();
     this.updateCursorState();
   }
@@ -3761,37 +3778,75 @@ export class MangaView {
     this.updateCursorState();
   }
 
-  applyZoom() {
-    const canvas = this.container?.querySelector('#manga-canvas');
+  updateZoomDisplay() {
     const label = this.container?.querySelector('#label-zoom-percent');
+    const mobileChip = this.container?.querySelector('#btn-mobile-zoom-reset');
+    const mobileLabel = this.container?.querySelector('#label-mobile-zoom');
+    const isFit = this.zoomMode === 'fit' && Math.abs((this.zoomScale || 1.0) - 1.0) < 0.01;
+    const text = this.zoomMode === 'width'
+      ? 'Width'
+      : `${Math.round((this.zoomScale || 1.0) * 100)}%`;
+
+    if (label) label.textContent = text;
+    if (mobileLabel) mobileLabel.textContent = isFit ? '100%' : text;
+    if (mobileChip) mobileChip.style.display = isFit ? 'none' : 'inline-flex';
+  }
+
+  _computeFitCanvasSize(stage, canvas) {
+    const stageRect = stage ? stage.getBoundingClientRect() : null;
+    const availW = Math.max(240, (stageRect?.width || window.innerWidth || 360) - 16);
+    const availH = Math.max(240, (stageRect?.height || (window.innerHeight - 140)) - 24);
+    const natW = canvas.width || availW;
+    const natH = canvas.height || availH;
+    const ratio = Math.min(availW / natW, availH / natH);
+    return {
+      width: Math.max(120, Math.round(natW * ratio)),
+      height: Math.max(120, Math.round(natH * ratio))
+    };
+  }
+
+  applyZoom(focalAnchor = null) {
+    const canvas = this.container?.querySelector('#manga-canvas');
+    const wrapper = this.container?.querySelector('#manga-canvas-wrapper');
+    const stage = this.container?.querySelector('#manga-stage-card');
     if (!canvas) return;
 
+    const isZoomed = this.zoomMode === 'width' || (this.zoomMode === 'custom' && Math.abs((this.zoomScale || 1.0) - 1.0) >= 0.01);
+    if (wrapper) {
+      wrapper.classList.toggle('is-zoomed', isZoomed);
+    }
+
     if (this.zoomMode === 'width') {
-      const stage = this.container?.querySelector('#manga-stage-card');
-      const availWidth = stage ? (stage.clientWidth - 48) : window.innerWidth;
+      const availWidth = stage ? (stage.clientWidth - 24) : window.innerWidth;
       canvas.style.width = `${Math.max(300, availWidth)}px`;
       canvas.style.height = 'auto';
       canvas.style.maxWidth = 'none';
       canvas.style.maxHeight = 'none';
-      if (label) label.textContent = 'Width';
-    } else if (this.zoomMode === 'fit' && this.zoomScale === 1.0) {
+    } else if (!isZoomed) {
+      this.zoomMode = 'fit';
+      this.zoomScale = 1.0;
       canvas.style.width = 'auto';
       canvas.style.height = 'auto';
-      canvas.style.maxWidth = '100%';
-      canvas.style.maxHeight = 'calc(100vh - 180px)';
-      if (label) label.textContent = '100%';
+      canvas.style.maxWidth = '';
+      canvas.style.maxHeight = '';
     } else {
-      const stage = this.container?.querySelector('#manga-stage-card');
-      const stageH = stage ? (stage.clientHeight - 80) : (window.innerHeight - 180);
-      const baseH = Math.max(300, stageH);
-      const targetH = Math.round(baseH * this.zoomScale);
+      const fit = this._computeFitCanvasSize(stage, canvas);
+      const targetW = Math.round(fit.width * this.zoomScale);
+      const targetH = Math.round(fit.height * this.zoomScale);
+      canvas.style.width = `${targetW}px`;
       canvas.style.height = `${targetH}px`;
-      canvas.style.width = 'auto';
       canvas.style.maxWidth = 'none';
       canvas.style.maxHeight = 'none';
-      if (label) label.textContent = `${Math.round(this.zoomScale * 100)}%`;
     }
 
+    if (focalAnchor && stage && wrapper) {
+      const targetScrollLeft = Math.max(0, wrapper.offsetLeft + focalAnchor.fracX * wrapper.offsetWidth - focalAnchor.viewX);
+      const targetScrollTop = Math.max(0, wrapper.offsetTop + focalAnchor.fracY * wrapper.offsetHeight - focalAnchor.viewY);
+      stage.scrollLeft = targetScrollLeft;
+      stage.scrollTop = targetScrollTop;
+    }
+
+    this.updateZoomDisplay();
     this.renderBubbleOverlays();
   }
 
@@ -4236,20 +4291,35 @@ export class MangaView {
    * ------------------------------------------------------------------------- */
   handlePointerDown(e) {
     if (!this.currentImage) return;
-    if (e.target.closest('.manga-bubble-hitbox') || e.target.closest('button') || e.target.closest('input') || e.target.closest('.manga-annotation-toolbar') || e.target.closest('.manga-mobile-actions-group')) {
+    if (e.target.closest('button') || e.target.closest('input') || e.target.closest('textarea') || e.target.closest('.manga-annotation-toolbar') || e.target.closest('.manga-mobile-actions-group') || e.target.closest('.manga-floating-popover') || e.target.closest('.manga-study-sidebar')) {
       return;
     }
 
+    const hitBubble = e.target.closest('.manga-bubble-hitbox');
     this.pointerEventSupported = true;
     this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
     if (this.activePointers.size === 1) {
       this.interactionState = 'single-pointer';
+      if (hitBubble) {
+        this._pendingBubbleTap = {
+          el: hitBubble,
+          pointerId: e.pointerId,
+          startX: e.clientX,
+          startY: e.clientY
+        };
+        return;
+      }
+      this._pendingBubbleTap = null;
       try {
         e.target.setPointerCapture?.(e.pointerId);
       } catch (_) {}
       this.handleMouseDown(e);
-    } else if (this.activePointers.size === 2) {
+    } else if (this.activePointers.size >= 2) {
+      if (this._pendingBubbleTap) {
+        this._pendingBubbleTap = null;
+        this._suppressBubbleClickUntil = Date.now() + 450;
+      }
       this.interactionState = 'two-pointer';
       // When a second finger arrives, safely finish any in-progress drawing stroke so it is preserved!
       if (this.isDrawing) {
@@ -4264,13 +4334,33 @@ export class MangaView {
         this.isPanning = false;
         const wrapper = this.container?.querySelector('#manga-canvas-wrapper');
         wrapper?.classList.remove('is-grabbing');
-        if (typeof document !== 'undefined') document.body.style.cursor = 'default';
+        if (typeof document !== 'undefined') document.body.style.cursor = '';
       }
       const pts = Array.from(this.activePointers.values());
-      this.pinchInitialDistance = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      this.pinchInitialDistance = Math.max(12, Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y));
       this.pinchInitialZoom = this.zoomScale || 1.0;
-      this.pinchLastMidX = (pts[0].x + pts[1].x) / 2;
-      this.pinchLastMidY = (pts[0].y + pts[1].y) / 2;
+      const midX = (pts[0].x + pts[1].x) / 2;
+      const midY = (pts[0].y + pts[1].y) / 2;
+      this.pinchLastMidX = midX;
+      this.pinchLastMidY = midY;
+
+      const wrapper = this.container?.querySelector('#manga-canvas-wrapper');
+      const stage = this.container?.querySelector('#manga-stage-card');
+      if (wrapper && stage) {
+        const wrapRect = wrapper.getBoundingClientRect();
+        const stageRect = stage.getBoundingClientRect();
+        const fracX = wrapRect.width > 0 ? Math.max(0, Math.min(1, (midX - wrapRect.left) / wrapRect.width)) : 0.5;
+        const fracY = wrapRect.height > 0 ? Math.max(0, Math.min(1, (midY - wrapRect.top) / wrapRect.height)) : 0.5;
+        this._pinchFocal = {
+          fracX,
+          fracY,
+          viewX: midX - stageRect.left,
+          viewY: midY - stageRect.top
+        };
+        wrapper.style.transformOrigin = `${Math.round(fracX * 1000) / 10}% ${Math.round(fracY * 1000) / 10}%`;
+      } else {
+        this._pinchFocal = null;
+      }
     }
   }
 
@@ -4278,18 +4368,46 @@ export class MangaView {
     if (!this.activePointers.has(e.pointerId)) return;
     this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
-    if (this.interactionState === 'two-pointer' || this.activePointers.size === 2) {
+    if (this._pendingBubbleTap && this._pendingBubbleTap.pointerId === e.pointerId) {
+      const dist = Math.hypot(e.clientX - this._pendingBubbleTap.startX, e.clientY - this._pendingBubbleTap.startY);
+      if (dist > 10) {
+        // User started dragging/panning from inside a bubble rather than tapping it
+        const startX = this._pendingBubbleTap.startX;
+        const startY = this._pendingBubbleTap.startY;
+        this._pendingBubbleTap = null;
+        this._suppressBubbleClickUntil = Date.now() + 350;
+        const stage = this.container?.querySelector('#manga-stage-card');
+        const wrapper = this.container?.querySelector('#manga-canvas-wrapper');
+        if (stage && wrapper && (this.activeTool === 'move' || this.isSpacePressed)) {
+          this.isPanning = true;
+          this.panStartX = startX;
+          this.panStartY = startY;
+          this.panStartScrollLeft = stage.scrollLeft;
+          this.panStartScrollTop = stage.scrollTop;
+          wrapper.classList.add('is-grabbing');
+        }
+      }
+    }
+
+    if (this.interactionState === 'releasing') {
+      return;
+    }
+
+    if (this.interactionState === 'two-pointer' || this.activePointers.size >= 2) {
       this.handlePinchZoom(e);
       const pts = Array.from(this.activePointers.values());
       const midX = (pts[0].x + pts[1].x) / 2;
       const midY = (pts[0].y + pts[1].y) / 2;
-      if (this.pinchLastMidX !== undefined && this.pinchLastMidY !== undefined) {
+      const stage = this.container?.querySelector('#manga-stage-card');
+      if (this.pinchLastMidX !== undefined && this.pinchLastMidY !== undefined && stage) {
         const dMidX = midX - this.pinchLastMidX;
         const dMidY = midY - this.pinchLastMidY;
-        const stage = this.container?.querySelector('#manga-stage-card');
-        if (stage) {
-          stage.scrollLeft -= dMidX;
-          stage.scrollTop -= dMidY;
+        stage.scrollLeft -= dMidX;
+        stage.scrollTop -= dMidY;
+        if (this._pinchFocal) {
+          const stageRect = stage.getBoundingClientRect();
+          this._pinchFocal.viewX = midX - stageRect.left;
+          this._pinchFocal.viewY = midY - stageRect.top;
         }
       }
       this.pinchLastMidX = midX;
@@ -4310,16 +4428,43 @@ export class MangaView {
     this.activePointers.delete(e.pointerId);
 
     if (wasTwoPointer) {
+      this._suppressBubbleClickUntil = Date.now() + 350;
       if (this.pinchInitialDistance) {
         const wrapper = this.container?.querySelector('#manga-canvas-wrapper');
-        if (wrapper) wrapper.style.transform = '';
-        this.applyZoom();
+        if (wrapper) {
+          wrapper.style.transform = '';
+          wrapper.style.transformOrigin = '';
+        }
+        this.applyZoom(this._pinchFocal);
         this.pinchInitialDistance = null;
         this.pinchInitialZoom = null;
         this.pinchLastMidX = undefined;
         this.pinchLastMidY = undefined;
+        this._pinchFocal = null;
       }
+      if (this.activePointers.size > 0) {
+        this.interactionState = 'releasing';
+      } else {
+        this.interactionState = 'idle';
+      }
+      return;
+    }
+
+    if (this.interactionState === 'releasing') {
+      if (this.activePointers.size === 0) {
+        this.interactionState = 'idle';
+      }
+      return;
+    }
+
+    if (this._pendingBubbleTap && this._pendingBubbleTap.pointerId === e.pointerId) {
+      const tapTarget = this._pendingBubbleTap.el;
+      this._pendingBubbleTap = null;
       this.interactionState = 'idle';
+      if (tapTarget && typeof tapTarget._triggerInspect === 'function' && Date.now() > (this._suppressBubbleClickUntil || 0)) {
+        this._suppressBubbleClickUntil = Date.now() + 350;
+        tapTarget._triggerInspect();
+      }
       return;
     }
 
@@ -4340,7 +4485,7 @@ export class MangaView {
       this.isPanning = false;
       const wrapper = this.container?.querySelector('#manga-canvas-wrapper');
       wrapper?.classList.remove('is-grabbing');
-      if (typeof document !== 'undefined') document.body.style.cursor = 'default';
+      if (typeof document !== 'undefined') document.body.style.cursor = '';
     }
     if (this.isSelecting) {
       this.isSelecting = false;
@@ -4349,13 +4494,27 @@ export class MangaView {
     }
 
     this.activePointers.clear();
+    this._pendingBubbleTap = null;
+    if (this.pinchInitialDistance) {
+      const wrapper = this.container?.querySelector('#manga-canvas-wrapper');
+      if (wrapper) {
+        wrapper.style.transform = '';
+        wrapper.style.transformOrigin = '';
+      }
+      this.applyZoom(this._pinchFocal);
+    } else {
+      const wrapper = this.container?.querySelector('#manga-canvas-wrapper');
+      if (wrapper) {
+        wrapper.style.transform = '';
+        wrapper.style.transformOrigin = '';
+      }
+    }
     this.pinchInitialDistance = null;
     this.pinchInitialZoom = null;
     this.pinchLastMidX = undefined;
     this.pinchLastMidY = undefined;
+    this._pinchFocal = null;
     this.interactionState = 'idle';
-    const wrapper = this.container?.querySelector('#manga-canvas-wrapper');
-    if (wrapper) wrapper.style.transform = '';
   }
 
   handlePinchZoom(e) {
@@ -4366,6 +4525,7 @@ export class MangaView {
     if (currentDist > 10) {
       const factor = currentDist / this.pinchInitialDistance;
       const targetZoom = Math.max(0.5, Math.min(4.0, this.pinchInitialZoom * factor));
+      const appliedVisualScale = targetZoom / Math.max(0.5, this.pinchInitialZoom);
       if (targetZoom >= 0.96 && targetZoom <= 1.04) {
         this.zoomScale = 1.0;
         this.zoomMode = 'fit';
@@ -4375,8 +4535,7 @@ export class MangaView {
       }
       const wrapper = this.container?.querySelector('#manga-canvas-wrapper');
       if (wrapper) {
-        wrapper.style.transformOrigin = 'center center';
-        wrapper.style.transform = `scale(${factor})`;
+        wrapper.style.transform = `scale(${appliedVisualScale})`;
       }
       this.updateZoomDisplay();
     }
@@ -5365,6 +5524,8 @@ export class MangaView {
     if (sidebar) sidebar.style.display = 'flex';
     const btnSidebar = this.container?.querySelector('#btn-toggle-study-sidebar');
     if (btnSidebar) btnSidebar.classList.add('is-active');
+    const btnMobileSidebar = this.container?.querySelector('#btn-toggle-study-sidebar-mobile');
+    if (btnMobileSidebar) btnMobileSidebar.classList.add('is-active');
     if (!wasVisible) {
       const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (cb) => setTimeout(cb, 0);
       raf(() => {
@@ -5376,10 +5537,15 @@ export class MangaView {
   closeSidebar() {
     const wasVisible = this.sidebarVisible;
     this.sidebarVisible = false;
+    if (typeof window !== 'undefined' && window.innerWidth <= 768) {
+      this.inspectorMode = 'popover';
+    }
     const sidebar = this.container?.querySelector('#manga-study-sidebar');
     if (sidebar) sidebar.style.display = 'none';
     const btnSidebar = this.container?.querySelector('#btn-toggle-study-sidebar');
     if (btnSidebar) btnSidebar.classList.remove('is-active');
+    const btnMobileSidebar = this.container?.querySelector('#btn-toggle-study-sidebar-mobile');
+    if (btnMobileSidebar) btnMobileSidebar.classList.remove('is-active');
     if (wasVisible) {
       const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (cb) => setTimeout(cb, 0);
       raf(() => {
@@ -5696,6 +5862,7 @@ export class MangaView {
 
     if (!this._canvasResizeObserver && typeof ResizeObserver !== 'undefined') {
       this._canvasResizeObserver = new ResizeObserver(() => {
+        if (this.interactionState === 'two-pointer' || this.pinchInitialDistance) return;
         if (this.activeMode === 'reader' && this.detectedBubbles?.length > 0 && (this.currentBook?.bubbleDisplay || 'show') !== 'hidden') {
           this.renderBubbleOverlays(0);
         }
@@ -5739,6 +5906,8 @@ export class MangaView {
 
       const bubbleEl = document.createElement('div');
       bubbleEl.className = 'manga-bubble-hitbox';
+      bubbleEl.setAttribute('role', 'button');
+      bubbleEl.setAttribute('tabindex', '0');
       if (this.selectedBubbleIndex === idx) {
         bubbleEl.classList.add('is-selected');
       }
@@ -5753,8 +5922,7 @@ export class MangaView {
 
       bubbleEl.innerHTML = `<span class="manga-bubble-tag">${idx + 1}</span>`;
 
-      bubbleEl.addEventListener('click', (e) => {
-        e.stopPropagation();
+      const triggerInspect = () => {
         this.triggerHaptic('medium');
         this.selectedBubbleIndex = idx;
         const activeBubbleLabel = this.container?.querySelector('#manga-active-bubble-label');
@@ -5774,6 +5942,14 @@ export class MangaView {
         const cropX2 = (x2 / baseW) * canvas.width;
         const cropY2 = (y2 / baseH) * canvas.height;
         this.performOcrBoxSelection(cropX1, cropY1, cropX2, cropY2, anchor, bubble.text);
+      };
+      bubbleEl._triggerInspect = triggerInspect;
+
+      bubbleEl.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (Date.now() < (this._suppressBubbleClickUntil || 0)) return;
+        this._suppressBubbleClickUntil = Date.now() + 250;
+        triggerInspect();
       });
 
       fragment.appendChild(bubbleEl);
@@ -5815,26 +5991,33 @@ export class MangaView {
 
     this.popoverVisible = true;
     popover.style.display = 'flex';
+    popover.style.visibility = 'visible';
+    popover.style.opacity = '1';
 
     if (this._popoverUserMoved && popover.style.left && popover.style.top) {
       return;
     }
 
-    const popWidth = Math.min(350, window.innerWidth - 16);
-    const popHeight = Math.min(300, Math.round(window.innerHeight * 0.45));
+    const isMobile = typeof window !== 'undefined' && window.innerWidth <= 768;
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 390;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 844;
+    const popWidth = isMobile ? Math.min(420, vw - 16) : Math.min(350, vw - 16);
+    const popHeight = Math.min(300, Math.round(vh * 0.45));
     popover.style.width = `${popWidth}px`;
-    const isMobile = window.innerWidth <= 768;
-    let posX = isMobile
-      ? Math.max(8, Math.round((window.innerWidth - popWidth) / 2))
-      : Math.max(12, Math.min(window.innerWidth - popWidth - 12, anchor ? anchor.x : 50));
-    let posY = isMobile
-      ? Math.max(56, window.innerHeight - popHeight - 92)
-      : Math.max(50, Math.min(window.innerHeight - popHeight - 60, anchor ? anchor.y : 100));
 
-    popover.style.left = `${posX}px`;
-    popover.style.top = `${posY}px`;
-    popover.style.right = 'auto';
-    popover.style.bottom = 'auto';
+    if (isMobile) {
+      popover.style.left = `${Math.max(8, Math.round((vw - popWidth) / 2))}px`;
+      popover.style.top = 'auto';
+      popover.style.right = 'auto';
+      popover.style.bottom = '84px';
+    } else {
+      const posX = Math.max(12, Math.min(vw - popWidth - 12, anchor ? anchor.x : 50));
+      const posY = Math.max(50, Math.min(vh - popHeight - 60, anchor ? anchor.y : 100));
+      popover.style.left = `${posX}px`;
+      popover.style.top = `${posY}px`;
+      popover.style.right = 'auto';
+      popover.style.bottom = 'auto';
+    }
   }
 
   closePopover() {
@@ -6679,10 +6862,11 @@ export class MangaView {
     const label = this.container?.querySelector('#label-bubble-display-mode');
     const btn = this.container?.querySelector('#btn-toggle-bubble-display');
     if (label) {
-      label.textContent = mode === 'show' ? 'Bubbles: ON' : (mode === 'hidden' ? 'Bubbles: OFF' : 'Bubbles: DETECT');
+      label.textContent = mode === 'show' ? 'ON' : (mode === 'hidden' ? 'OFF' : 'AUTO');
     }
     if (btn) {
       btn.classList.toggle('is-active', mode === 'show');
+      btn.classList.toggle('tactile-btn-gold', mode === 'show');
       btn.title = `Bubble Mode: ${mode.toUpperCase()} (Click to toggle)`;
     }
   }
@@ -6774,6 +6958,22 @@ export class MangaView {
     }
 
     const method = (options.method || 'GET').toUpperCase();
+
+    if (isDesktop && typeof window.desktopAPI?.cloudApi?.request === 'function') {
+      const ipcRes = await window.desktopAPI.cloudApi.request({
+        path: endpoint,
+        method,
+        body: options.body,
+        headers: options.headers,
+        timeoutMs: options.timeout || options.timeoutMs || 25000
+      });
+      if (!ipcRes?.ok) {
+        const err = new Error(`Cloud request failed: ${ipcRes?.status || 500} ${ipcRes?.error || ''}`);
+        err.status = ipcRes?.status || 500;
+        throw err;
+      }
+      return ipcRes.data || { ok: true };
+    }
 
     const workerHost = (typeof window !== 'undefined' &&
       window.location &&
