@@ -227,6 +227,9 @@ export class AppRouter {
       this.currentTab = tabId;
       this.currentViewInstance = view;
       this.currentViewHost = host;
+      for (const h of this.viewHosts.values()) {
+        if (h && h !== host) h.hidden = true;
+      }
       host.hidden = false;
       if (view.keepAlive) {
         this.viewInstances.set(tabId, view);

@@ -525,6 +525,12 @@ export function Editor({
   const handlePenStateChange = (isDown: boolean) => {
     lastPenTimeRef.current = Date.now();
     activePenCountRef.current = isDown ? 1 : 0;
+    if (isDown) {
+      setShapesOpen(false);
+      setColorOpen(false);
+      setTemplateMenuOpen(false);
+      setViewMenuOpen(false);
+    }
   };
 
   const handleAutoPencilOnly = (pointerType?: string) => {
@@ -609,9 +615,8 @@ export function Editor({
     <div class="notes-editor-shell">
       <header class="notes-editor-topbar">
         <div class="notes-topbar-left">
-          <button type="button" class="tactile-btn tactile-btn-ghost tactile-btn-sm" onClick={onBack}>
+          <button type="button" class="tactile-btn tactile-btn-ghost tactile-btn-sm" onClick={onBack} aria-label="Back to library" title="Back to library">
             <BackChevronIcon size={14} />
-            <span>Library</span>
           </button>
           {editingTitle ? (
             <form

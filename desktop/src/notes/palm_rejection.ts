@@ -36,7 +36,7 @@ export function isPalmTouchList(touches: ArrayLike<TouchLike>): boolean {
 }
 
 export function isPenCoolingDown(lastPenTime: number, activePenCount = 0, now = Date.now()): boolean {
-  if (activePenCount > 0) return true;
+  if (activePenCount > 0 && (!lastPenTime || now - lastPenTime < 5000)) return true;
   if (!lastPenTime) return false;
   return now - lastPenTime < PEN_COOLDOWN_MS;
 }

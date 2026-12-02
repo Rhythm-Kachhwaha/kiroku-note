@@ -550,6 +550,7 @@ export function PageCanvas({
           onPointerMove={handlePointerMove as any}
           onPointerUp={handlePointerUp as any}
           onPointerCancel={handlePointerCancel as any}
+          onLostPointerCapture={handlePointerCancel as any}
         />
         <div class="notes-text-layer">
           {(pageData.textBoxes || []).map((tb) => (

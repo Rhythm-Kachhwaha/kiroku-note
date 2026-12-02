@@ -249,6 +249,17 @@ export function ScratchpadDrawer({
             activeStrokeRef.current = null;
             redraw(strokes, null);
           }}
+          onLostPointerCapture={(e: any) => {
+            if (!isDownRef.current || activePointerIdRef.current !== e.pointerId) return;
+            isDownRef.current = false;
+            activePointerIdRef.current = null;
+            if (activePointerTypeRef.current === 'pen') {
+              onPenStateChange?.(false);
+            }
+            activePointerTypeRef.current = '';
+            activeStrokeRef.current = null;
+            redraw(strokes, null);
+          }}
         />
       </div>
     </aside>

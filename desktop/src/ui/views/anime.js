@@ -601,7 +601,12 @@ export class AnimeView {
 
     if (totalProgress <= 0) return 0;
 
-    const totalSeasonEpisodes = (!isArray && seriesOrEps.total_episodes && seriesOrEps.total_episodes > 0)
+    const hasKnownTotal = !isArray && seriesOrEps.total_episodes && seriesOrEps.total_episodes > 0;
+    if (!hasKnownTotal && eps.length <= 1 && maxEpNum <= 1) {
+      return 0;
+    }
+
+    const totalSeasonEpisodes = hasKnownTotal
       ? seriesOrEps.total_episodes
       : Math.max(eps.length, maxEpNum, 1);
 
