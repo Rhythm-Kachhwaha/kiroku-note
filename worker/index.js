@@ -3520,6 +3520,94 @@ function _resolveOverlayWordState(expr, reading, knownMap, minedSet, fallbackSta
   return fallbackState || 'unseen';
 }
 
+app.get('/api/vocab/coverage', async (c, next) => {
+  if (!c.env?.TURSO_DATABASE_URL) return next();
+  const auth = await authenticateRequest(c);
+  if (!auth.authenticated || !auth.user?.sub) return next();
+  const userId = auth.user.sub;
+
+  const baseUrl = String(c.env?.RENDER_BACKEND_URL || 'https://kiroku-backend-h0lv.onrender.com').replace(/\/$/, '');
+  const fetchCachedRenderPath = async (pathWithQuery) => {
+    const cacheKey = new Request(`${baseUrl}${pathWithQuery}`, { method: 'GET' });
+    const cache = typeof caches !== 'undefined' ? caches.default : null;
+    if (cache) {
+      const hit = await cache.match(cacheKey).catch(() => null);
+      if (hit && hit.ok) return hit.json().catch(() => null);
+    }
+    const resp = await fetch(`${baseUrl}${pathWithQuery}`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!resp.ok) return null;
+    const data = await resp.json().catch(() => null);
+    if (cache && data) {
+      await cache.put(
+        cacheKey,
+        new Response(JSON.stringify(data), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300' },
+        })
+      ).catch(() => {});
+    }
+    return data;
+  };
+
+  const [covData, invData, overlay] = await Promise.all([
+    fetchCachedRenderPath('/api/vocab/coverage').catch(() => null),
+    fetchCachedRenderPath('/api/vocab/inventory?include_reference=true&jlpt_level=N1&cumulative=true&limit=5000&offset=0').catch(() => null),
+    _getUserVocabOverlay(c, userId).catch(() => ({ knownMap: new Map(), minedSet: new Set() })),
+  ]);
+
+  if (!covData || typeof covData !== 'object') return next();
+  const levels = covData.levels && typeof covData.levels === 'object' ? covData.levels : {};
+  const { knownMap, minedSet } = overlay;
+
+  // Map expression/reading -> highest JLPT level from reference inventory
+  const wordLevelMap = new Map();
+  if (Array.isArray(invData?.items)) {
+    for (const item of invData.items) {
+      const lvl = String(item?.jlpt_level || '').toUpperCase();
+      if (!['N5', 'N4', 'N3', 'N2', 'N1'].includes(lvl)) continue;
+      const expr = String(item?.expression || item?.word || '').trim();
+      const reading = String(item?.reading || '').trim();
+      if (expr && !wordLevelMap.has(expr)) wordLevelMap.set(expr, lvl);
+      if (reading && !wordLevelMap.has(reading)) wordLevelMap.set(reading, lvl);
+    }
+  }
+
+  for (const lvl of ['N5', 'N4', 'N3', 'N2', 'N1']) {
+    if (!levels[lvl]) levels[lvl] = { level: lvl, total: 0, known: 0, mined: 0 };
+    levels[lvl].known = 0;
+    levels[lvl].mined = 0;
+  }
+
+  const countedWords = new Set();
+  let totalKnown = 0;
+  let totalMined = 0;
+
+  for (const [w, st] of knownMap.entries()) {
+    if (st !== 'known' || countedWords.has(w)) continue;
+    countedWords.add(w);
+    totalKnown++;
+    const lvl = wordLevelMap.get(w);
+    if (lvl && levels[lvl]) levels[lvl].known++;
+  }
+
+  for (const w of minedSet) {
+    if (countedWords.has(w)) continue;
+    countedWords.add(w);
+    totalMined++;
+    const lvl = wordLevelMap.get(w);
+    if (lvl && levels[lvl]) levels[lvl].mined++;
+  }
+
+  covData.levels = levels;
+  covData.total_known = Math.max(Number(covData.total_known || 0), totalKnown);
+  covData.total_mined = Math.max(Number(covData.total_mined || 0), totalMined);
+  return c.json(covData);
+});
+
 app.get('/api/vocab/inventory', async (c, next) => {
   if (!c.env?.NEON_SQL_URL && !c.env?.TURSO_DATABASE_URL) return next();
   const auth = await authenticateRequest(c);
@@ -3798,22 +3886,68 @@ app.get('/api/grammar/stats', async (c, next) => {
   if (!c.env?.TURSO_DATABASE_URL) return next();
   const auth = await authenticateRequest(c);
   if (!auth.authenticated || !auth.user?.sub) return next();
-  const [renderResp, grMap] = await Promise.all([
+  const baseUrl = String(c.env?.RENDER_BACKEND_URL || 'https://kiroku-backend-h0lv.onrender.com').replace(/\/$/, '');
+  const fetchSyllabus = async () => {
+    const syllabusUrl = `${baseUrl}/api/grammar/syllabus?limit=1000&offset=0`;
+    const cache = typeof caches !== 'undefined' ? caches.default : null;
+    const cacheReq = new Request(syllabusUrl, { method: 'GET' });
+    if (cache) {
+      const hit = await cache.match(cacheReq).catch(() => null);
+      if (hit && hit.ok) return hit.json().catch(() => null);
+    }
+    const resp = await fetch(syllabusUrl, { method: 'GET', headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
+    if (!resp.ok) return null;
+    const json = await resp.json().catch(() => null);
+    if (cache && json) {
+      await cache.put(cacheReq, new Response(JSON.stringify(json), { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300' } })).catch(() => {});
+    }
+    return json;
+  };
+  const [renderResp, grMap, syllabusData] = await Promise.all([
     _fetchRenderJsonCached(c, 300),
     _getGrammarReviewMap(c, auth.user.sub).catch(() => new Map()),
+    fetchSyllabus().catch(() => null),
   ]);
   if (!renderResp.ok) return renderResp;
   const data = await renderResp.json().catch(() => null);
   if (!data || typeof data !== 'object') return next();
   if (grMap.size > 0) {
+    const levelByKey = new Map();
+    const sylItems = Array.isArray(syllabusData?.points) ? syllabusData.points : (Array.isArray(syllabusData?.items) ? syllabusData.items : []);
+    for (const pt of sylItems) {
+      const key = String(pt?.pattern_key || pt?.id || '').trim();
+      const lvl = String(pt?.level || pt?.jlpt_level || '').toUpperCase();
+      if (key && ['N5', 'N4', 'N3', 'N2', 'N1'].includes(lvl)) {
+        levelByKey.set(key, lvl);
+      }
+    }
     let mastered = 0;
     let learning = 0;
-    for (const g of grMap.values()) {
-      if (g.mastery_level >= 80) mastered++;
-      else if (g.mastery_level > 0 || g.consecutive_correct > 0) learning++;
+    const knownByLevel = { N5: 0, N4: 0, N3: 0, N2: 0, N1: 0 };
+    const learningByLevel = { N5: 0, N4: 0, N3: 0, N2: 0, N1: 0 };
+    for (const [pid, g] of grMap.entries()) {
+      const lvl = levelByKey.get(String(pid || '').trim());
+      if (g.mastery_level >= 80) {
+        mastered++;
+        if (lvl) knownByLevel[lvl]++;
+      } else if (g.mastery_level > 0 || g.consecutive_correct > 0) {
+        learning++;
+        if (lvl) learningByLevel[lvl]++;
+      }
     }
     data.mastered = Math.max(Number(data.mastered || 0), mastered);
     data.learning = Math.max(Number(data.learning || 0), learning);
+    if (data.coverage && typeof data.coverage === 'object') {
+      for (const lvl of ['N5', 'N4', 'N3', 'N2', 'N1']) {
+        if (data.coverage[lvl]) {
+          data.coverage[lvl].known = Math.max(Number(data.coverage[lvl].known || 0), knownByLevel[lvl]);
+        }
+        if (data.counts_by_level?.[lvl]) {
+          data.counts_by_level[lvl].known = Math.max(Number(data.counts_by_level[lvl].known || 0), knownByLevel[lvl]);
+          data.counts_by_level[lvl].learning = Math.max(Number(data.counts_by_level[lvl].learning || 0), learningByLevel[lvl]);
+        }
+      }
+    }
   }
   return c.json(data);
 });

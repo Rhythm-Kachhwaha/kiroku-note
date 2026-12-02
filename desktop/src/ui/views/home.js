@@ -562,11 +562,12 @@ export class HomeView {
       const proxy = await this.getBackendProxy();
       if (!proxy || typeof proxy.request !== 'function') return;
 
-      const [vocabRes, kanjiBrowseList, knownWordsRes, grammarRes] = await Promise.allSettled([
+      const [vocabRes, kanjiBrowseList, knownWordsRes, grammarRes, kanjiSeenRes] = await Promise.allSettled([
         proxy.request('/api/vocab/coverage'),
         Promise.all(levels.map((lvl) => proxy.request('/api/kanji/browse', { query: { level: lvl, limit: 2500 } }))),
         proxy.request('/api/known-words'),
-        proxy.request('/api/grammar/stats')
+        proxy.request('/api/grammar/stats'),
+        proxy.request('/api/kanji/seen')
       ]);
 
       if (vocabRes.status === 'fulfilled' && vocabRes.value) {
@@ -612,6 +613,9 @@ export class HomeView {
             if (w) knownSet.add(w);
           }
         }
+        const seenKanjiMap = (kanjiSeenRes.status === 'fulfilled' && kanjiSeenRes.value?.seen_kanji)
+          ? kanjiSeenRes.value.seen_kanji
+          : {};
         const seenChars = new Set();
         let kanjiTotal = 0;
         let kanjiKnown = 0;
@@ -623,7 +627,7 @@ export class HomeView {
             const ch = item?.character;
             if (ch && !seenChars.has(ch)) {
               seenChars.add(ch);
-              if (knownSet.has(ch)) {
+              if (knownSet.has(ch) || Number(seenKanjiMap[ch] || 0) >= 2) {
                 kanjiKnown += 1;
               }
             }
