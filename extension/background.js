@@ -1733,6 +1733,24 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           return lookupData;
         };
 
+        // 0. Bounded LRU lookup cache (max 150 entries, 5-min TTL)
+        const lookupCache = (globalThis.__kirokuLookupCache ||= new Map());
+        const cacheKey = text;
+        const cachedEntry = lookupCache.get(cacheKey);
+        if (cachedEntry && (Date.now() - cachedEntry.ts) < 300000) {
+          lookupCache.delete(cacheKey);
+          lookupCache.set(cacheKey, cachedEntry);
+          sendResponse({ ok: true, data: cachedEntry.data, source: cachedEntry.source });
+          return;
+        }
+        const cacheLookupResult = (data, source) => {
+          if (lookupCache.size >= 150) {
+            const oldestKey = lookupCache.keys().next().value;
+            if (oldestKey !== undefined) lookupCache.delete(oldestKey);
+          }
+          lookupCache.set(cacheKey, { data, source, ts: Date.now() });
+        };
+
         // 1. Try local backend first (skip if recently offline)
         if (!(globalThis.__kirokuLocalOfflineUntil > Date.now())) {
           try {
@@ -1744,11 +1762,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             });
             if (resp.ok) {
               const data = await checkAndMarkAlreadySaved(await resp.json());
+              cacheLookupResult(data, "local");
               sendResponse({ ok: true, data, source: "local" });
               return;
             }
           } catch (_) {
-            globalThis.__kirokuLocalOfflineUntil = Date.now() + 15000;
+            globalThis.__kirokuLocalOfflineUntil = Date.now() + 60000;
           }
         }
 
@@ -1769,6 +1788,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             const data = await captureResp.json();
             if (data && (data.meaning || (Array.isArray(data.entries) && data.entries.length > 0))) {
               await checkAndMarkAlreadySaved(data, true);
+              cacheLookupResult(data, "cloud");
               sendResponse({ ok: true, data, source: "cloud" });
               return;
             }
@@ -1784,6 +1804,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           });
           if (cloudResp.ok) {
             const data = await checkAndMarkAlreadySaved(await cloudResp.json(), true);
+            cacheLookupResult(data, "cloud");
             sendResponse({ ok: true, data, source: "cloud" });
             return;
           }
