@@ -3475,7 +3475,7 @@ function _resolveOverlayWordState(expr, reading, knownMap, minedSet, fallbackSta
 }
 
 app.get('/api/vocab/inventory', async (c, next) => {
-  if (!c.env?.TURSO_DATABASE_URL) return next();
+  if (!c.env?.NEON_SQL_URL && !c.env?.TURSO_DATABASE_URL) return next();
   const auth = await authenticateRequest(c);
   if (!auth.authenticated || !auth.user?.sub) return next();
   const userId = auth.user.sub;
@@ -3503,7 +3503,7 @@ app.get('/api/vocab/inventory', async (c, next) => {
 });
 
 app.get('/api/vocab-practice/transitive-pairs', async (c, next) => {
-  if (!c.env?.TURSO_DATABASE_URL) return next();
+  if (!c.env?.NEON_SQL_URL && !c.env?.TURSO_DATABASE_URL) return next();
   const auth = await authenticateRequest(c);
   if (!auth.authenticated || !auth.user?.sub) return next();
   const userId = auth.user.sub;
@@ -3557,7 +3557,7 @@ app.get('/api/vocab-practice/transitive-pairs', async (c, next) => {
 });
 
 app.get('/api/vocab-practice/keigo', async (c, next) => {
-  if (!c.env?.TURSO_DATABASE_URL) return next();
+  if (!c.env?.NEON_SQL_URL && !c.env?.TURSO_DATABASE_URL) return next();
   const auth = await authenticateRequest(c);
   if (!auth.authenticated || !auth.user?.sub) return next();
   const userId = auth.user.sub;
@@ -3614,7 +3614,7 @@ app.get('/api/vocab-practice/keigo', async (c, next) => {
 });
 
 app.get('/api/vocab-practice/gap-breakdown', async (c, next) => {
-  if (!c.env?.TURSO_DATABASE_URL) return next();
+  if (!c.env?.NEON_SQL_URL && !c.env?.TURSO_DATABASE_URL) return next();
   const auth = await authenticateRequest(c);
   if (!auth.authenticated || !auth.user?.sub) return next();
   const userId = auth.user.sub;
