@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { exportNotebookToPdfBytes, shareOrDownloadPdf } from '../pdf_export';
 import { PAGE_HEIGHT, PAGE_WIDTH } from '../ink';
 import { persistNotebook, persistPage, removeNotebookPageLocal } from '../sync';
@@ -159,6 +159,7 @@ export function Editor({
   const pageDimsRef = useRef<Map<number, { width: number; height: number }>>(new Map());
   const jumpingUntilRef = useRef<number>(0);
   const pinchStartRef = useRef<{ dist: number; zoom: number; midX: number; midY: number } | null>(null);
+  const pendingZoomScrollRef = useRef<{ scrollLeft: number; scrollTop: number } | null>(null);
   const singlePanRef = useRef<{ x: number; y: number } | null>(null);
   const lastPenTimeRef = useRef<number>(0);
   const activePenCountRef = useRef<number>(0);
@@ -166,6 +167,16 @@ export function Editor({
   zoomRef.current = zoom;
   const pencilOnlyRef = useRef<boolean>(pencilOnly);
   pencilOnlyRef.current = pencilOnly;
+
+  useLayoutEffect(() => {
+    const el = stageScrollRef.current;
+    const pending = pendingZoomScrollRef.current;
+    if (el && pending) {
+      el.scrollLeft = pending.scrollLeft;
+      el.scrollTop = pending.scrollTop;
+      pendingZoomScrollRef.current = null;
+    }
+  }, [zoom]);
 
   useEffect(() => {
     const el = stageScrollRef.current;
@@ -221,12 +232,24 @@ export function Editor({
         const dy = e.touches[0].clientY - e.touches[1].clientY;
         const dist = Math.hypot(dx, dy);
         const ratio = dist / pinchStartRef.current.dist;
+        const prevZoom = zoomRef.current;
         const nextZoom = Math.max(0.5, Math.min(2.5, +(pinchStartRef.current.zoom * ratio).toFixed(2)));
-        setZoom(nextZoom);
         const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
         const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
-        el.scrollLeft -= midX - pinchStartRef.current.midX;
-        el.scrollTop -= midY - pinchStartRef.current.midY;
+        if (nextZoom !== prevZoom) {
+          const rect = el.getBoundingClientRect();
+          const contentX = el.scrollLeft + (pinchStartRef.current.midX - rect.left);
+          const contentY = el.scrollTop + (pinchStartRef.current.midY - rect.top);
+          const scaleFactor = nextZoom / prevZoom;
+          pendingZoomScrollRef.current = {
+            scrollLeft: Math.max(0, contentX * scaleFactor - (midX - rect.left)),
+            scrollTop: Math.max(0, contentY * scaleFactor - (midY - rect.top))
+          };
+          setZoom(nextZoom);
+        } else {
+          el.scrollLeft -= midX - pinchStartRef.current.midX;
+          el.scrollTop -= midY - pinchStartRef.current.midY;
+        }
         pinchStartRef.current.midX = midX;
         pinchStartRef.current.midY = midY;
         return;
