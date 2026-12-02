@@ -341,14 +341,16 @@ export class ApiClient {
 
   async syncAllPendingCards() {
     return this.request('/api/cards/sync-all', {
-      method: 'POST'
+      method: 'POST',
+      timeout: 120000
     });
   }
 
   async bulkSyncCards(cardIds) {
     return this.request('/api/cards/bulk-sync', {
       method: 'POST',
-      body: { card_ids: cardIds }
+      body: { card_ids: cardIds },
+      timeout: 60000
     });
   }
 
@@ -356,6 +358,13 @@ export class ApiClient {
     return this.request('/api/cards/bulk', {
       method: 'DELETE',
       body: { card_ids: cardIds }
+    });
+  }
+
+  async bulkUpdateDeck(cardIds, deckName) {
+    return this.request('/api/cards/bulk-deck', {
+      method: 'POST',
+      body: { card_ids: cardIds, deck_name: deckName }
     });
   }
 
