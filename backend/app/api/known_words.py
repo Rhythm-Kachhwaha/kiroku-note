@@ -150,6 +150,25 @@ def set_word_state(request: SetWordStateRequest) -> WordStateItemResponse:
             detail=str(exc),
         ) from exc
 
+    try:
+        import datetime
+        from app.db.connection import db_session
+
+        target_word = (record.expression or request.expression or "").strip()
+        if target_word:
+            now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+            with db_session() as conn:
+                if request.state == "known":
+                    conn.execute(
+                        "INSERT INTO known_words (word, created_at) VALUES (?, ?) ON CONFLICT(word) DO NOTHING",
+                        (target_word, now),
+                    )
+                else:
+                    conn.execute("DELETE FROM known_words WHERE word = ?", (target_word,))
+                conn.commit()
+    except Exception:
+        pass
+
     _reload_annotator_cache()
     return WordStateItemResponse(**asdict(record))
 

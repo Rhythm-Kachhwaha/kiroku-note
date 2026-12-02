@@ -1645,27 +1645,88 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           return;
         }
         const resolvedState = (status === "unknown" ? "unseen" : status) || "learning";
+        let localOk = false;
+        let localData = {};
         try {
           const resp = await safeFetch("http://127.0.0.1:21828/api/word-states/set", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ expression: word, state: resolvedState })
           }, 2500);
-          const data = await resp.json().catch(() => ({}));
-          sendResponse({ ok: resp.ok, data });
-          return;
+          localData = await resp.json().catch(() => ({}));
+          localOk = Boolean(resp?.ok);
         } catch (_) {}
+
         const token = await getStoredCloudToken().catch(() => null);
-        const cloudHeaders = { "Content-Type": "application/json" };
-        if (token) cloudHeaders["Authorization"] = `Bearer ${token}`;
-        const cloudResp = await safeFetch("https://kiroku-note.rhythmkach.workers.dev/api/vocab/inventory/bulk-state", {
-          method: "POST",
-          credentials: "include",
-          headers: cloudHeaders,
-          body: JSON.stringify({ expressions: [word], state: resolvedState })
-        }, 4000);
-        const cloudData = await cloudResp.json().catch(() => ({}));
-        sendResponse({ ok: cloudResp.ok, data: cloudData });
+        if (token) {
+          const cloudHeaders = {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${token}`
+          };
+          const cloudPromise = safeFetch(`${CLOUD_WORKER_URL}/api/vocab/inventory/bulk-state`, {
+            method: "POST",
+            credentials: "include",
+            headers: cloudHeaders,
+            body: JSON.stringify({ expressions: [word], state: resolvedState })
+          }, 4000);
+          if (localOk) {
+            cloudPromise.catch(() => {});
+            sendResponse({ ok: true, data: localData });
+            return;
+          }
+          const cloudResp = await cloudPromise;
+          const cloudData = await cloudResp.json().catch(() => ({}));
+          sendResponse({ ok: cloudResp.ok, data: cloudData });
+          return;
+        }
+        sendResponse({ ok: localOk, data: localData });
+      } catch (_) {
+        sendResponse({ ok: false });
+      }
+    })();
+    return true;
+  }
+  if (message?.type === "MARK_GRAMMAR_KNOWN") {
+    (async () => {
+      try {
+        const patternKey = String(message.patternKey || "").trim();
+        if (!patternKey) {
+          sendResponse({ ok: false });
+          return;
+        }
+        const status = String(message.status || "mastered").trim().toLowerCase();
+        const encoded = encodeURIComponent(patternKey);
+        let localOk = false;
+        try {
+          const resp = await safeFetch(`http://127.0.0.1:21828/api/grammar/points/${encoded}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ status })
+          }, 2500);
+          localOk = Boolean(resp?.ok);
+        } catch (_) {}
+
+        const token = await getStoredCloudToken().catch(() => null);
+        if (token) {
+          const cloudPromise = safeFetch(`${CLOUD_WORKER_URL}/api/grammar/points/${encoded}`, {
+            method: "PATCH",
+            credentials: "include",
+            headers: {
+              "Content-Type": "application/json",
+              "Authorization": `Bearer ${token}`
+            },
+            body: JSON.stringify({ status })
+          }, 4000);
+          if (localOk) {
+            cloudPromise.catch(() => {});
+            sendResponse({ ok: true });
+            return;
+          }
+          const cloudResp = await cloudPromise;
+          sendResponse({ ok: Boolean(cloudResp?.ok) });
+          return;
+        }
+        sendResponse({ ok: localOk });
       } catch (_) {
         sendResponse({ ok: false });
       }

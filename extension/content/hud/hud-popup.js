@@ -1701,6 +1701,11 @@
                 chrome.storage.local.set({ kiroku_dumped_grammar: list });
               });
             }
+            if (typeof chrome !== "undefined" && chrome.runtime?.sendMessage && pkey) {
+              chrome.runtime.sendMessage({ type: "MARK_GRAMMAR_KNOWN", patternKey: pkey, status: "mastered" }, () => {
+                void chrome.runtime.lastError;
+              });
+            }
           } catch (_) {}
         });
       });

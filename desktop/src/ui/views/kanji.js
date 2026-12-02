@@ -758,7 +758,11 @@ export class KanjiView {
             this.knownWordsSet.add(char);
             charEl.classList.add('is-known');
             charEl.title = `${char} (Marked known · Click to unmark)`;
-            apiClient.markKnownWord(char).catch((err) => {
+            apiClient.markKnownWord(char).then(() => {
+              apiClient.syncUserProgress?.({
+                kanji_practices: [{ kanji_char: char, mastery_flags: 1, accuracy_percent: 100 }]
+              }).catch(() => {});
+            }).catch((err) => {
               console.error('[Kanji] Failed to mark known kanji:', err);
               this.knownWordsSet.delete(char);
               charEl.classList.remove('is-known');

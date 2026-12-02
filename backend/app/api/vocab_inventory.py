@@ -503,17 +503,40 @@ def bulk_set_word_state(request: BulkSetWordStateRequest) -> dict[str, Any]:
 
     service = WordStateService()
     updated_count = 0
+    clean_expressions: list[str] = []
 
     for expr in request.expressions:
         clean_expr = expr.strip()
         if not clean_expr:
             continue
+        clean_expressions.append(clean_expr)
         try:
             service.set_user_word_state(
                 state=clean_state,
                 expression=clean_expr,
             )
             updated_count += 1
+        except Exception:
+            pass
+
+    if clean_expressions:
+        try:
+            import datetime
+            from app.db.connection import db_session
+
+            now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+            with db_session() as conn:
+                if clean_state == "known":
+                    conn.executemany(
+                        "INSERT INTO known_words (word, created_at) VALUES (?, ?) ON CONFLICT(word) DO NOTHING",
+                        [(w, now) for w in clean_expressions],
+                    )
+                else:
+                    conn.executemany(
+                        "DELETE FROM known_words WHERE word = ?",
+                        [(w,) for w in clean_expressions],
+                    )
+                conn.commit()
         except Exception:
             pass
 

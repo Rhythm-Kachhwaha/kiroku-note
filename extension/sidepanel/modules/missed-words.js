@@ -233,11 +233,11 @@ async function markWordAsKnown(word) {
       signal: AbortSignal.timeout(2000)
     });
   } catch (_) {}
-  if ((!res || !res.ok) && typeof getStoredCloudToken === "function" && typeof CLOUD_WORKER_URL !== "undefined") {
+  if (typeof getStoredCloudToken === "function" && typeof CLOUD_WORKER_URL !== "undefined") {
     try {
       const token = await getStoredCloudToken();
       if (token) {
-        res = await fetch(`${CLOUD_WORKER_URL}/api/known-words/mark`, {
+        const cloudRes = await fetch(`${CLOUD_WORKER_URL}/api/known-words/mark`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -246,6 +246,7 @@ async function markWordAsKnown(word) {
           body: JSON.stringify({ word: targetWord }),
           signal: AbortSignal.timeout(4000)
         });
+        if (!res || !res.ok) res = cloudRes;
       }
     } catch (err) {
       console.warn(`Error marking word "${targetWord}" as known in cloud:`, err);

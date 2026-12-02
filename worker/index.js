@@ -3455,22 +3455,30 @@ app.get('/api/user/progress/pull', async (c, next) => {
   } : null;
 
   const grammarMap = new Map();
-  for (const rowList of [txRes?.[3]?.rows || [], txRes?.[4]?.rows || []]) {
-    for (const r of rowList) {
-      const pid = String(_cellVal(r[0], '') || '').trim();
-      if (!pid) continue;
-      const ml = Number(_cellVal(r[1], 0) || 0);
-      const cc = Number(_cellVal(r[2], 0) || 0);
-      const ls = Number(_cellVal(r[3], 0) || 0);
-      const prev = grammarMap.get(pid);
-      if (!prev || ml > prev.mastery_level || cc > prev.consecutive_correct) {
-        grammarMap.set(pid, {
-          point_id: pid,
-          mastery_level: Math.max(prev?.mastery_level || 0, ml),
-          consecutive_correct: Math.max(prev?.consecutive_correct || 0, cc),
-          last_studied_at: Math.max(prev?.last_studied_at || 0, ls),
-        });
-      }
+  for (const r of (txRes?.[3]?.rows || [])) {
+    const pid = String(_cellVal(r[0], '') || '').trim();
+    if (!pid) continue;
+    grammarMap.set(pid, {
+      point_id: pid,
+      mastery_level: Number(_cellVal(r[1], 0) || 0),
+      consecutive_correct: Number(_cellVal(r[2], 0) || 0),
+      last_studied_at: Number(_cellVal(r[3], 0) || 0),
+    });
+  }
+  for (const r of (txRes?.[4]?.rows || [])) {
+    const pid = String(_cellVal(r[0], '') || '').trim();
+    if (!pid) continue;
+    const ml = Number(_cellVal(r[1], 0) || 0);
+    const cc = Number(_cellVal(r[2], 0) || 0);
+    const ls = Number(_cellVal(r[3], 0) || 0);
+    const prev = grammarMap.get(pid);
+    if (!prev || ls >= prev.last_studied_at) {
+      grammarMap.set(pid, {
+        point_id: pid,
+        mastery_level: ml,
+        consecutive_correct: Math.max(prev?.consecutive_correct || 0, cc),
+        last_studied_at: Math.max(prev?.last_studied_at || 0, ls),
+      });
     }
   }
   const grammarProgress = Array.from(grammarMap.values());
@@ -4001,7 +4009,9 @@ app.patch('/api/grammar/points/:patternKey', async (c, next) => {
   const status = String(body?.status || 'learning').trim().toLowerCase();
   const rawScore = status === 'ignored'
     ? -1
-    : Number(body?.mastery_score ?? (status === 'mastered' || status === 'known' ? 1.0 : 0.5));
+    : (status === 'new' || status === 'unseen')
+      ? Number(body?.mastery_score ?? 0)
+      : Number(body?.mastery_score ?? (status === 'mastered' || status === 'known' ? 1.0 : 0.5));
   const masteryLevel = rawScore < 0 ? -1 : (rawScore <= 1.0 ? Math.round(rawScore * 100) : Math.round(rawScore));
   const drillCount = Number(body?.drill_count || 1);
   const nowTs = Date.now();
@@ -4021,7 +4031,7 @@ app.patch('/api/grammar/points/:patternKey', async (c, next) => {
       INSERT INTO user_grammar_progress (user_id, point_id, mastery_level, consecutive_correct, last_studied_at)
       VALUES (?, ?, ?, ?, ?)
       ON CONFLICT (user_id, point_id) DO UPDATE SET
-        mastery_level = MAX(user_grammar_progress.mastery_level, excluded.mastery_level),
+        mastery_level = excluded.mastery_level,
         consecutive_correct = MAX(user_grammar_progress.consecutive_correct, excluded.consecutive_correct),
         last_studied_at = excluded.last_studied_at
     `, [auth.user.sub, patternKey, masteryLevel, drillCount, nowTs]).catch(() => null));

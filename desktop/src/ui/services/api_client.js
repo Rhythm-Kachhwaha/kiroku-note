@@ -487,17 +487,41 @@ export class ApiClient {
     return this.request('/api/known-words');
   }
 
+  _syncKnownWordsToCloud(path, method, body = null) {
+    try {
+      if (typeof window === 'undefined' || !window.desktopAPI?.api?.request) return;
+      const token = (typeof window.kirokuCloudAuth?.getToken === 'function' && window.kirokuCloudAuth.getToken()) ||
+        (typeof localStorage !== 'undefined' && (localStorage.getItem('kiroku_cloud_token') || localStorage.getItem('kiroku_auth_token'))) ||
+        '';
+      if (!token || typeof fetch !== 'function') return;
+      const workerUrl = (typeof localStorage !== 'undefined' && localStorage.getItem('kiroku_worker_url')) || 'https://kiroku-note.rhythmkach.workers.dev';
+      const opts = {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        }
+      };
+      if (body !== null) opts.body = JSON.stringify(body);
+      fetch(`${workerUrl.replace(/\/+$/, '')}${path}`, opts).catch(() => {});
+    } catch (_) {}
+  }
+
   async markKnownWord(word) {
-    return this.request('/api/known-words/mark', {
+    const res = await this.request('/api/known-words/mark', {
       method: 'POST',
       body: { word }
     });
+    this._syncKnownWordsToCloud('/api/known-words/mark', 'POST', { word });
+    return res;
   }
 
   async unmarkKnownWord(word) {
-    return this.request(`/api/known-words/mark/${encodeURIComponent(word)}`, {
+    const res = await this.request(`/api/known-words/mark/${encodeURIComponent(word)}`, {
       method: 'DELETE'
     });
+    this._syncKnownWordsToCloud(`/api/known-words/mark/${encodeURIComponent(word)}`, 'DELETE');
+    return res;
   }
 
   // Vocab Inventory
@@ -527,10 +551,12 @@ export class ApiClient {
   }
 
   async bulkSetWordStates(expressions, state) {
-    return this.request('/api/vocab/inventory/bulk-state', {
+    const res = await this.request('/api/vocab/inventory/bulk-state', {
       method: 'POST',
       body: { expressions, state }
     });
+    this._syncKnownWordsToCloud('/api/vocab/inventory/bulk-state', 'POST', { expressions, state });
+    return res;
   }
 
   async createWordSet(payload) {
@@ -562,10 +588,12 @@ export class ApiClient {
   }
 
   async updateGrammarPoint(patternKey, data) {
-    return this.request(`/api/grammar/points/${encodeURIComponent(patternKey)}`, {
+    const res = await this.request(`/api/grammar/points/${encodeURIComponent(patternKey)}`, {
       method: 'PATCH',
       body: data
     });
+    this._syncKnownWordsToCloud(`/api/grammar/points/${encodeURIComponent(patternKey)}`, 'PATCH', data);
+    return res;
   }
 
   async getGrammarEncounters(patternKey) {
@@ -795,10 +823,12 @@ export class ApiClient {
 
   // Smart Cloud Progress Sync (Turso pure references)
   async syncUserProgress(batchPayload = {}) {
-    return this.request('/api/user/progress/sync', {
+    const res = await this.request('/api/user/progress/sync', {
       method: 'POST',
       body: batchPayload
     });
+    this._syncKnownWordsToCloud('/api/user/progress/sync', 'POST', batchPayload);
+    return res;
   }
 
   async getUserProgressSummary() {

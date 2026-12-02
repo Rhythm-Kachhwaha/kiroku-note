@@ -198,6 +198,13 @@ def mark_known_word(request: MarkKnownWordRequest) -> MarkKnownWordResponse:
         )
         conn.commit()
 
+    try:
+        from app.services.word_state_service import WordStateService
+
+        WordStateService().set_user_word_state(state="known", expression=word)
+    except Exception:
+        pass
+
     annotator = get_subtitle_annotator_service()
     annotator.add_mined_word(word)
     annotator.reload_mined_words()
@@ -222,6 +229,13 @@ def unmark_known_word(word: str) -> MarkKnownWordResponse:
     with db_session() as conn:
         conn.execute("DELETE FROM known_words WHERE word = ?", (clean_word,))
         conn.commit()
+
+    try:
+        from app.services.word_state_service import WordStateService
+
+        WordStateService().set_user_word_state(state="unseen", expression=clean_word)
+    except Exception:
+        pass
 
     annotator = get_subtitle_annotator_service()
     annotator.reload_mined_words()

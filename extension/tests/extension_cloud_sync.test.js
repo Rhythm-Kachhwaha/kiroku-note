@@ -263,4 +263,54 @@ describe("Extension Cloud Sync & Offline Queueing", () => {
       globalThis.fetch = originalFetch;
     }
   });
+
+  test("SET_WORD_STATUS syncs to cloud even when local /api/word-states/set succeeds", async () => {
+    mockStorage = { kiroku_auth_token: "tok-word-sync" };
+    const calls = [];
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      calls.push({ url: String(url), method: init?.method, headers: init?.headers || {}, body: init?.body });
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    };
+    try {
+      const listener = messageListeners[0];
+      const resp = await new Promise((resolve) => {
+        listener({ type: "SET_WORD_STATUS", word: "猫", status: "known" }, {}, resolve);
+      });
+      await new Promise((r) => setTimeout(r, 10));
+      assert.strictEqual(resp.ok, true);
+      assert.ok(calls.some((c) => c.url.includes("127.0.0.1:21828/api/word-states/set")));
+      const cloudCall = calls.find((c) => c.url.includes("/api/vocab/inventory/bulk-state"));
+      assert.ok(cloudCall, "Expected cloud bulk-state sync call");
+      assert.strictEqual(cloudCall.headers.Authorization, "Bearer tok-word-sync");
+      assert.deepStrictEqual(JSON.parse(cloudCall.body), { expressions: ["猫"], state: "known" });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  test("MARK_GRAMMAR_KNOWN syncs to both local and cloud /api/grammar/points/:key", async () => {
+    mockStorage = { kiroku_auth_token: "tok-grammar-sync" };
+    const calls = [];
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      calls.push({ url: String(url), method: init?.method, headers: init?.headers || {}, body: init?.body });
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    };
+    try {
+      const listener = messageListeners[0];
+      const resp = await new Promise((resolve) => {
+        listener({ type: "MARK_GRAMMAR_KNOWN", patternKey: "てしまう", status: "mastered" }, {}, resolve);
+      });
+      await new Promise((r) => setTimeout(r, 10));
+      assert.strictEqual(resp.ok, true);
+      assert.ok(calls.some((c) => c.url.includes("127.0.0.1:21828/api/grammar/points/")));
+      const cloudCall = calls.find((c) => c.url.includes("workers.dev/api/grammar/points/"));
+      assert.ok(cloudCall, "Expected cloud grammar PATCH call");
+      assert.strictEqual(cloudCall.method, "PATCH");
+      assert.strictEqual(cloudCall.headers.Authorization, "Bearer tok-grammar-sync");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });
