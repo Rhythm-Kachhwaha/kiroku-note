@@ -102,7 +102,6 @@ test('router keeps opted-in views alive and remounts other views', async () => {
     };
     router.activeTab = null;
     router.currentView = null;
-    router.cachedViews.clear();
 
     await router.navigateToTab('home', false);
     await router.navigateToTab('vocab', false);
