@@ -1027,8 +1027,8 @@
   gap: 0.5rem;
 }
 
-/* Responsive adjustments for Mobile & PWA */
-@media (max-width: 768px) {
+/* Responsive adjustments for Tablet Portrait, Mobile & PWA */
+@media (max-width: 1024px) {
   .kanji-list-row {
     display: flex;
     flex-direction: column;

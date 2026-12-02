@@ -789,6 +789,18 @@ body.manga-fullscreen-active #view-container {
   color: var(--pure-black);
 }
 
+.manga-sidebar-cream-card .manga-def-text {
+  font-weight: 600;
+  font-size: 0.95rem;
+  line-height: 1.45;
+}
+
+.manga-sidebar-cream-card .manga-jlpt-badge {
+  background: rgba(20, 19, 17, 0.08);
+  border: 1px solid rgba(20, 19, 17, 0.25);
+  color: var(--pure-black);
+}
+
 .manga-sidebar-cream-card .manga-hero-word-reading {
   color: var(--vermilion);
 }
