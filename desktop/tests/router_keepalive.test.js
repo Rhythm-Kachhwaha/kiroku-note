@@ -24,6 +24,8 @@ class FakeHost {
 
   setAttribute() {}
   getAttribute() { return null; }
+  addEventListener() {}
+  removeEventListener() {}
   querySelector() { return new FakeHost(); }
   querySelectorAll() { return []; }
 }
