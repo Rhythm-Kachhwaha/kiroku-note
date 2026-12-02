@@ -264,6 +264,8 @@ function NotesRoot({ apiClient }: NotesHostContext) {
       setActivePages(pages);
       setActivePdfBuffer(pdfBuf);
       setActiveNotebook(nb);
+    } catch (err: any) {
+      setImportError(err?.message || 'Failed to open notebook.');
     } finally {
       setLoadingState(null);
     }

@@ -88,6 +88,12 @@ export function PageCanvas({
   const lassoPointsRef = useRef<InkPoint[]>([]);
   const lassoMoveStartRef = useRef<InkPoint | null>(null);
   const ocrRectRef = useRef<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
+  const stickyDragCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => () => {
+    stickyDragCleanupRef.current?.();
+    stickyDragCleanupRef.current = null;
+  }, []);
   const strokeErasedRef = useRef<NotePage | null>(null);
   const isPointerDownRef = useRef(false);
   const activePointerIdRef = useRef<number | null>(null);
@@ -455,8 +461,10 @@ export function PageCanvas({
       redrawInk(pageData);
       const x = Math.max(0, Math.round(Math.min(r.x1, r.x2)));
       const y = Math.max(0, Math.round(Math.min(r.y1, r.y2)));
-      const w = Math.round(Math.abs(r.x2 - r.x1));
-      const h = Math.round(Math.abs(r.y2 - r.y1));
+      const bgW = bgCanvasRef.current?.width ?? 0;
+      const bgH = bgCanvasRef.current?.height ?? 0;
+      const w = Math.min(Math.round(Math.abs(r.x2 - r.x1)), Math.max(0, bgW - x));
+      const h = Math.min(Math.round(Math.abs(r.y2 - r.y1)), Math.max(0, bgH - y));
       if (w >= 12 && h >= 12 && bgCanvasRef.current && inkCanvasRef.current) {
         const crop = document.createElement('canvas');
         crop.width = w;
@@ -532,9 +540,16 @@ export function PageCanvas({
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
+      stickyDragCleanupRef.current = null;
       onCommitPage(latestPage);
     };
 
+    stickyDragCleanupRef.current?.();
+    stickyDragCleanupRef.current = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);

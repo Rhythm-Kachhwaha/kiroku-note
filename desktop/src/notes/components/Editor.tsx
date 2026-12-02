@@ -689,17 +689,25 @@ export function Editor({
     await persistPage(apiClient, stamped);
   };
 
+  const pendingScrollPageRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const target = pendingScrollPageRef.current;
+    if (target == null) return;
+    const el = sheetRefs.current.get(target);
+    if (!el) return;
+    pendingScrollPageRef.current = null;
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setCurrentPageNum(target);
+  }, [totalPages]);
+
   const handleAddPage = async () => {
     if (notebook.hasPdf) return;
     const nextCount = totalPages + 1;
     const updatedNb: Notebook = { ...notebook, pageCount: nextCount, updatedAt: Date.now() };
     await persistNotebook(apiClient, updatedNb);
+    pendingScrollPageRef.current = nextCount;
     onNotebookUpdated(updatedNb);
-    requestAnimationFrame(() => {
-      const el = sheetRefs.current.get(nextCount);
-      el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      setCurrentPageNum(nextCount);
-    });
   };
 
   const handleDeletePage = async (pageNum: number) => {
@@ -768,7 +776,7 @@ export function Editor({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedIds, currentPageNum, pagesMap, redoMap]);
+  }, [selectedIds, currentPageNum, pagesMap, undoMap, redoMap]);
 
   const togglePencilOnly = () => {
     setPencilOnly((prev) => {

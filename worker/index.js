@@ -941,8 +941,11 @@ app.post('/api/user/notes/notebooks', async (c) => {
   const body = await c.req.json().catch(() => ({}));
   const notebookId = String(body?.id || body?.notebook_id || '').trim();
   if (!notebookId) return c.json({ error: 'notebook_id required' }, 400);
-  const rawTs = Number(body?.updated_at || body?.updatedAt || Date.now());
+  const rawTsInput = Number(body?.updated_at ?? body?.updatedAt ?? Date.now());
+  const rawTs = Number.isFinite(rawTsInput) ? rawTsInput : Date.now();
   const updatedAtMs = rawTs > 0 && rawTs < 1e12 ? rawTs * 1000 : Math.floor(rawTs);
+  const rawPageCount = Number(body?.pageCount ?? body?.page_count ?? 1);
+  const pageCount = Number.isFinite(rawPageCount) ? Math.max(1, Math.floor(rawPageCount)) : 1;
   const folderIdRaw = body?.folderId !== undefined ? body.folderId : body?.folder_id;
   const folderId = folderIdRaw ? String(folderIdRaw) : null;
   await initTursoSchema(c);
@@ -965,7 +968,7 @@ app.post('/api/user/notes/notebooks', async (c) => {
     notebookId,
     String(body?.title || 'Untitled Note'),
     String(body?.template || 'lined'),
-    Math.max(1, Number(body?.pageCount || body?.page_count || 1)),
+    pageCount,
     folderId,
     body?.hasPdf || body?.has_pdf ? 1 : 0,
     String(body?.pdfFilename || body?.pdf_filename || ''),
@@ -1035,18 +1038,30 @@ app.post('/api/user/notes/:notebook_id/pages', async (c) => {
   const userId = auth.user.sub;
   const notebookId = c.req.param('notebook_id');
   const body = await c.req.json().catch(() => ({}));
-  const pageNumber = Math.max(1, Number(body?.pageNum || body?.page_number || 1));
+  const rawPageNum = Number(body?.pageNum ?? body?.page_number ?? 1);
+  const pageNumber = Number.isFinite(rawPageNum) ? Math.max(1, Math.floor(rawPageNum)) : 1;
   const template = String(body?.template || 'lined');
-  const dataJson = typeof body?.data_json === 'string'
-    ? body.data_json
-    : JSON.stringify({
+  let dataJson;
+  if (typeof body?.data_json === 'string') {
+    try {
+      JSON.parse(body.data_json);
+      dataJson = body.data_json;
+    } catch {
+      return c.json({ error: 'Invalid data_json' }, 400);
+    }
+  } else {
+    dataJson = JSON.stringify({
       strokes: Array.isArray(body?.strokes) ? body.strokes : [],
       textBoxes: Array.isArray(body?.textBoxes) ? body.textBoxes : [],
       stickyNotes: Array.isArray(body?.stickyNotes) ? body.stickyNotes : [],
       bookmarked: Boolean(body?.bookmarked)
     });
-  const rawTs = Number(body?.updated_at || body?.updatedAt || Date.now());
+  }
+  const rawTsInput = Number(body?.updated_at ?? body?.updatedAt ?? Date.now());
+  const rawTs = Number.isFinite(rawTsInput) ? rawTsInput : Date.now();
   const updatedAtMs = rawTs > 0 && rawTs < 1e12 ? rawTs * 1000 : Math.floor(rawTs);
+  const rawPageCount = Number(body?.pageCount ?? body?.page_count ?? 1);
+  const pageCount = Number.isFinite(rawPageCount) ? Math.max(1, Math.floor(rawPageCount)) : 1;
   await initTursoSchema(c);
   await queryTurso(c, `
     INSERT INTO user_notes_pages (user_id, notebook_id, page_number, template, data_json, updated_at)
@@ -1065,7 +1080,8 @@ app.delete('/api/user/notes/:notebook_id/pages/:page_number', async (c) => {
   if (!auth.authenticated || !auth.user?.sub) return c.json({ error: 'Unauthorized' }, 401);
   const userId = auth.user.sub;
   const notebookId = c.req.param('notebook_id');
-  const pageNumber = Math.max(1, Number(c.req.param('page_number') || 1));
+  const rawPageNum = Number(c.req.param('page_number') ?? 1);
+  const pageNumber = Number.isFinite(rawPageNum) ? Math.max(1, Math.floor(rawPageNum)) : 1;
   await initTursoSchema(c);
   await queryTurso(c, `
     DELETE FROM user_notes_pages
@@ -1105,8 +1121,11 @@ app.post('/api/user/notes/folders', async (c) => {
   if (!folderId) return c.json({ error: 'folder_id required' }, 400);
   const parentIdRaw = body?.parentId !== undefined ? body.parentId : body?.parent_id;
   const parentId = parentIdRaw ? String(parentIdRaw) : null;
-  const rawTs = Number(body?.updated_at || body?.updatedAt || Date.now());
+  const rawTsInput = Number(body?.updated_at ?? body?.updatedAt ?? Date.now());
+  const rawTs = Number.isFinite(rawTsInput) ? rawTsInput : Date.now();
   const updatedAtMs = rawTs > 0 && rawTs < 1e12 ? rawTs * 1000 : Math.floor(rawTs);
+  const rawPageCount = Number(body?.pageCount ?? body?.page_count ?? 1);
+  const pageCount = Number.isFinite(rawPageCount) ? Math.max(1, Math.floor(rawPageCount)) : 1;
   await initTursoSchema(c);
   await queryTurso(c, `
     INSERT INTO user_notes_folders (user_id, folder_id, name, parent_id, color, updated_at)
@@ -1138,7 +1157,8 @@ app.delete('/api/user/notes/folders/:folder_id', async (c) => {
     SELECT parent_id FROM user_notes_folders WHERE user_id = ? AND folder_id = ?
   `, [userId, folderId]);
   const parentCell = curRes?.rows?.[0]?.[0];
-  const fallbackParent = (parentCell?.value ?? parentCell) ? String(parentCell?.value ?? parentCell) : null;
+  const rawParent = (parentCell?.value ?? parentCell) ? String(parentCell?.value ?? parentCell) : null;
+  const fallbackParent = rawParent && rawParent !== folderId ? rawParent : null;
   await executeTursoTransaction(c, [
     { sql: `UPDATE user_notes_folders SET parent_id = ? WHERE user_id = ? AND parent_id = ?`, args: [fallbackParent, userId, folderId] },
     { sql: `UPDATE user_notes_notebooks SET folder_id = ? WHERE user_id = ? AND folder_id = ?`, args: [fallbackParent, userId, folderId] },
