@@ -855,6 +855,41 @@
   gap: 0.65rem;
 }
 
+.mining-script-toggle {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--tactile-stroke);
+  border-radius: var(--radius-full);
+  overflow: hidden;
+  background-color: var(--surface-container-low);
+  position: relative;
+  z-index: 2;
+}
+
+.mining-script-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-japanese);
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1;
+  padding: 0.3rem 0.65rem;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.mining-script-btn:hover {
+  color: var(--warm-paper);
+}
+
+.mining-script-btn.is-active {
+  background-color: var(--gold);
+  color: var(--pure-black);
+}
+
 .mining-form-title {
   font-size: 1.15rem;
   font-weight: 700;
@@ -898,13 +933,15 @@
   color: var(--warm-paper);
 }
 
-.anki-sync-pill {
-  display: flex;
+.anki-sync-pill,
+.anki-sync-status-pill {
+  display: inline-flex;
   align-items: center;
   gap: 0.4rem;
   font-family: var(--font-mono);
   font-size: 0.72rem;
-  padding: 0.2rem 0.6rem;
+  line-height: 1.25;
+  padding: 0.25rem 0.65rem;
   border-radius: var(--radius-full);
   background-color: var(--surface-container-low);
   border: 1px solid var(--tactile-stroke);

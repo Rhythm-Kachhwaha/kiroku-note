@@ -112,6 +112,27 @@ def lookup_dictionary(response: Response, term: str = "", keyword: str = ""):
     service = CardService(yomitan_service=dict_svc)
     try:
         captured = service.capture_term(q)
+        raw_examples = getattr(captured, "examples", []) or []
+        serialized_examples = [
+            e.model_dump() if hasattr(e, "model_dump") else dict(e)
+            for e in raw_examples
+            if isinstance(e, dict) or hasattr(e, "model_dump")
+        ]
+        ex_ja = str(getattr(captured, "example_sentence", "") or "")
+        ex_en = str(getattr(captured, "example_translation", "") or "")
+        if not ex_ja and serialized_examples:
+            first_ex = serialized_examples[0]
+            ex_ja = str(first_ex.get("japanese") or first_ex.get("ja") or "")
+            ex_en = str(first_ex.get("english") or first_ex.get("en") or first_ex.get("translation") or "")
+        if not ex_ja:
+            try:
+                from app.services.jlpt_reference import JlptReferenceService
+
+                ex_ja, ex_en = JlptReferenceService().get_example_for_word(
+                    captured.expression or q
+                )
+            except Exception:
+                pass
         result = {
             "query": q,
             "entries": [e.model_dump() for e in getattr(captured, "entries", [])],
@@ -119,6 +140,9 @@ def lookup_dictionary(response: Response, term: str = "", keyword: str = ""):
             "meaning": captured.meaning,
             "reading": captured.reading,
             "expression": captured.expression,
+            "example_sentence": ex_ja,
+            "example_translation": ex_en,
+            "examples": serialized_examples,
         }
     except Exception:
         fallback = _fallback_capture(q)

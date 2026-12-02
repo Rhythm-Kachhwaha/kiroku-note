@@ -464,6 +464,10 @@ export class VocabMainView {
                 <form class="card-mining-form tactile-card" id="card-mining-form">
                   <div class="mining-form-header">
                     <div class="mining-title-group">
+                      <div class="mining-script-toggle" id="mining-script-toggle" role="group" aria-label="Card expression script">
+                        <button type="button" class="mining-script-btn is-active" data-script="kanji" id="btn-script-kanji" title="Save as Kanji">漢</button>
+                        <button type="button" class="mining-script-btn" data-script="kana" id="btn-script-kana" title="Save as Kana">あ</button>
+                      </div>
                       <span class="mining-unsaved-badge font-sans" id="mining-unsaved-badge" style="display: none;" title="Unsaved changes in this card">
                         <span class="unsaved-dot"></span>
                         <span>Unsaved</span>
@@ -1020,6 +1024,19 @@ export class VocabMainView {
     // Audio button removed per user request
 
     // Known word toggle button
+    const btnKanji = document.getElementById('btn-script-kanji');
+    const btnKana = document.getElementById('btn-script-kana');
+    if (btnKanji && btnKana) {
+      this.miningScriptMode = this.miningScriptMode || 'kanji';
+      const setScriptMode = (mode) => {
+        this.miningScriptMode = mode === 'kana' ? 'kana' : 'kanji';
+        btnKanji.classList.toggle('is-active', this.miningScriptMode === 'kanji');
+        btnKana.classList.toggle('is-active', this.miningScriptMode === 'kana');
+      };
+      btnKanji.addEventListener('click', () => setScriptMode('kanji'));
+      btnKana.addEventListener('click', () => setScriptMode('kana'));
+    }
+
     const btnKnown = document.getElementById('btn-toggle-known');
     if (btnKnown) {
       btnKnown.addEventListener('click', async () => {
@@ -1790,8 +1807,8 @@ export class VocabMainView {
     if (inputReading) inputReading.value = reading;
     if (inputMeaning) inputMeaning.value = sanitizeGloss(term.meaning || term.gloss || '');
     if (inputHint) inputHint.value = term.hint || '';
-    if (inputSentence) inputSentence.value = term.example_sentence || term.sentence || '';
-    if (inputTranslation) inputTranslation.value = term.example_translation || term.sentence_translation || '';
+    if (inputSentence) inputSentence.value = term.example_sentence || term.sentence || term.example || (term.examples && term.examples[0]?.ja) || '';
+    if (inputTranslation) inputTranslation.value = term.example_translation || term.sentence_translation || term.translation || (term.examples && term.examples[0]?.en) || '';
     if (inputNotes) inputNotes.value = term.notes || '';
 
     // Freshly loaded dictionary term is pristine
@@ -1809,10 +1826,13 @@ export class VocabMainView {
       return;
     }
 
-    const expr = document.getElementById('input-expression')?.value?.trim() || '';
+    const rawExpr = document.getElementById('input-expression')?.value?.trim() || '';
+    const rawReading = document.getElementById('input-reading')?.value?.trim() || rawExpr;
+    const useKana = this.miningScriptMode === 'kana' && Boolean(rawReading);
+    const expr = useKana ? rawReading : rawExpr;
     const cardPayload = {
       expression: expr,
-      reading: document.getElementById('input-reading')?.value?.trim() || expr,
+      reading: rawReading,
       meaning: document.getElementById('input-meaning')?.value?.trim() || '',
       hint: document.getElementById('input-hint')?.value?.trim() || '',
       example_sentence: document.getElementById('input-sentence')?.value?.trim() || '',
