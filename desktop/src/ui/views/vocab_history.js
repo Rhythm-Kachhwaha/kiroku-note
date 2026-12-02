@@ -417,14 +417,55 @@ export class VocabHistoryView {
       btnSyncAll.addEventListener('click', async () => {
         if (btnSyncAll.disabled) return;
         btnSyncAll.disabled = true;
+        const originalHtml = btnSyncAll.innerHTML;
         this._suppressDataChangeCount += 2;
+        const setBtnProgress = (text) => {
+          btnSyncAll.innerHTML = `
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" style="animation: spin 1s linear infinite;">
+              <path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74C4.46 8.97 4 10.43 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/>
+            </svg>
+            <span>${escapeHtml(text)}</span>
+          `;
+        };
+        setBtnProgress('Checking pending...');
         try {
-          await apiClient.syncAllPendingCards();
+          const pendingRes = await apiClient.getCards({ sync_status: 'pending', limit: 200, offset: 0 });
+          const pendingCards = Array.isArray(pendingRes) ? pendingRes : (pendingRes?.cards || pendingRes?.items || []);
+          const pendingIds = pendingCards.map((c) => c.id).filter(Boolean);
+
+          if (pendingIds.length === 0) {
+            setBtnProgress('All synced');
+            await this.loadData();
+            setTimeout(() => {
+              if (btnSyncAll && document.body.contains(btnSyncAll)) btnSyncAll.innerHTML = originalHtml;
+            }, 1500);
+            return;
+          }
+
+          let done = 0;
+          let syncedCount = 0;
+          let failedCount = 0;
+          const chunkSize = 10;
+          for (let i = 0; i < pendingIds.length; i += chunkSize) {
+            const chunk = pendingIds.slice(i, i + chunkSize);
+            setBtnProgress(`Syncing ${done}/${pendingIds.length}...`);
+            const res = await apiClient.bulkSyncCards(chunk);
+            done += chunk.length;
+            syncedCount += Number(res?.synced ?? res?.synced_count ?? chunk.length);
+            failedCount += Number(res?.failed ?? res?.failed_count ?? 0);
+          }
+
+          setBtnProgress(failedCount > 0 ? `Done (${failedCount} failed)` : `Synced ${syncedCount}`);
           await this.loadData();
           window.dispatchEvent(new CustomEvent('kiroku:data-changed'));
+          setTimeout(() => {
+            if (btnSyncAll && document.body.contains(btnSyncAll)) btnSyncAll.innerHTML = originalHtml;
+          }, 2200);
         } catch (err) {
           this.showError(`Sync all failed: ${err.message}`);
+          btnSyncAll.innerHTML = originalHtml;
         } finally {
+          this._suppressDataChangeCount = Math.max(0, this._suppressDataChangeCount - 2);
           btnSyncAll.disabled = false;
         }
       });

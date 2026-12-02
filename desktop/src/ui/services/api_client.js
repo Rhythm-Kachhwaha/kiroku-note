@@ -341,14 +341,16 @@ export class ApiClient {
 
   async syncAllPendingCards() {
     return this.request('/api/cards/sync-all', {
-      method: 'POST'
+      method: 'POST',
+      timeout: 120000
     });
   }
 
   async bulkSyncCards(cardIds) {
     return this.request('/api/cards/bulk-sync', {
       method: 'POST',
-      body: { card_ids: cardIds }
+      body: { card_ids: cardIds },
+      timeout: 60000
     });
   }
 
