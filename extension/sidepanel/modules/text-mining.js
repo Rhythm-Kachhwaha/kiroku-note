@@ -205,13 +205,21 @@ async function saveCard() {
       if (minedTerm) {
         animeSessionLoggerInstance.recordWordMined(minedTerm);
       }
+      const minedMsg = {
+        type: "KIROKU_WORD_MINED",
+        lemma: body.expression || savedWord || expr,
+        surface: savedWord || expr
+      };
       if (typeof lastCaptureSource !== "undefined" && lastCaptureSource?.tabId && typeof chrome !== "undefined" && chrome.tabs?.sendMessage) {
         try {
-          chrome.tabs.sendMessage(lastCaptureSource.tabId, {
-            type: "KIROKU_WORD_MINED",
-            lemma: body.expression || savedWord || expr,
-            surface: savedWord || expr
-          }).catch(() => {});
+          chrome.tabs.sendMessage(lastCaptureSource.tabId, minedMsg).catch(() => {});
+        } catch (_) {}
+      } else if (typeof chrome !== "undefined" && chrome.tabs?.query && chrome.tabs?.sendMessage) {
+        try {
+          chrome.tabs.query({ active: true, lastFocusedWindow: true }, (tabs) => {
+            const tabId = tabs?.[0]?.id;
+            if (tabId) chrome.tabs.sendMessage(tabId, minedMsg).catch(() => {});
+          });
         } catch (_) {}
       }
     }

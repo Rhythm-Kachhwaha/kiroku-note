@@ -46,7 +46,7 @@ test('LinkClipHandler: Handles headless / no media gracefully', async () => {
   assert.equal(result.reqId, 'req-empty');
   assert.equal(result.image_b64, null);
   assert.equal(result.audio_b64, null);
-  assert.equal(result.ok, true);
+  assert.equal(result.ok, false);
 });
 
 test('LinkMineService: Successful clip capture and card creation', async () => {
@@ -104,6 +104,7 @@ test('LinkMineService: Successful clip capture and card creation', async () => {
     expression: '猫',
     reading: 'ねこ',
     meaning: 'cat',
+    deckName: 'TestDeck',
     cue: { s: 5.0, e: 8.0, text: '猫が好きです。' },
     session: { title: 'Anime Ep 1', site: 'netflix' }
   });
@@ -156,6 +157,7 @@ test('LinkMineService: Clip timeout persists card without media', async () => {
     expression: '犬',
     reading: 'いぬ',
     meaning: 'dog',
+    deckName: 'TestDeck',
     cue: { s: 10, e: 12, text: '大きな犬です。' }
   });
 
@@ -188,7 +190,7 @@ test('LinkMineService: API failure returns error with retry function', async () 
     apiClient: mockApi
   });
 
-  const res1 = await service.mineWord({ expression: '本' });
+  const res1 = await service.mineWord({ expression: '本', deckName: 'TestDeck' });
   assert.equal(res1.ok, false);
   assert.ok(res1.error.includes('Database temporarily locked'));
   assert.equal(typeof res1.retry, 'function');

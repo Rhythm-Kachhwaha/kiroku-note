@@ -4237,6 +4237,7 @@
       if (!loggerClass) return null;
 
       if (!this.sessionLogger) {
+        this.initSessionLoggerPending = true;
         this.sessionLogger = new loggerClass({
           backendUrl: "http://127.0.0.1:21828",
           site: meta?.site || "generic",
@@ -4248,8 +4249,23 @@
           mediaType: meta?.mediaType || "anime",
           sourceUrl: meta?.sourceUrl || ""
         });
+        if (meta?.cueHash && typeof this.sessionLogger.restoreEpisodeProgress === "function") {
+          await this.sessionLogger.restoreEpisodeProgress(meta.cueHash).catch(() => {});
+        }
       } else if (meta) {
         this.sessionLogger.setEpisodeInfo(meta);
+      }
+
+      if (this._pendingSubtitleSync && this.sessionLogger.wordsMined >= 1 && typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
+        const pendingPayload = {
+          ...this._pendingSubtitleSync,
+          mined_words: Array.from(this.sessionLogger.minedWordsSet || [])
+        };
+        this._pendingSubtitleSync = null;
+        chrome.runtime.sendMessage({
+          type: "EPISODE_SYNC_SUBTITLES",
+          payload: pendingPayload
+        }).catch(() => {});
       }
 
       if (this.activeVideo && !this.activeVideo.paused && !this.activeVideo.ended) {

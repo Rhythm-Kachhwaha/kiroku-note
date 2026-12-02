@@ -134,8 +134,8 @@ async function queueAnimeOutboxLocally(item) {
             last_position_ms: Math.max(outbox[existingPosIdx].payload?.last_position_ms || 0, normalizedItem.payload?.last_position_ms || 0)
           };
           outbox[existingPosIdx].attempts = 0;
-          outbox[existingPosIdx].cloud_acked = false;
-          outbox[existingPosIdx].local_acked = false;
+          outbox[existingPosIdx].cloud_acked = Boolean(normalizedItem.cloud_acked);
+          outbox[existingPosIdx].local_acked = Boolean(normalizedItem.local_acked);
           outbox[existingPosIdx].updated_at = Date.now();
           await chrome.storage.local.set({ kiroku_anime_outbox: outbox });
           return true;

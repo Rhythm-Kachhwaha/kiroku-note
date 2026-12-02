@@ -54,11 +54,10 @@ test('Anime Router: AppRouter registers anime route and tabOrder', () => {
   const content = fs.readFileSync(routerPath, 'utf8');
 
   // Verify route registration
-  assert.match(content, /import\s*\{\s*AnimeView\s*\}\s*from\s*['"]\.\/views\/anime\.js['"]/);
-  assert.match(content, /'anime':\s*AnimeView/);
+  assert.match(content, /'anime':\s*\(\)\s*=>\s*import\(['"]\.\/views\/anime\.js['"]\)\.then\(m\s*=>\s*m\.AnimeView\)/);
 
   // Verify tab order in router has anime before study
-  assert.match(content, /tabOrder\s*=\s*\[[^\]]*'test',\s*'anime',\s*'study'[^\]]*\]/);
+  assert.match(content, /tabOrder\s*=\s*\[[^\]]*'notes',\s*'anime',\s*'study'[^\]]*\]/);
 });
 
 test('Anime CSS: anime.css uses strictly tokens and no raw hex', () => {
