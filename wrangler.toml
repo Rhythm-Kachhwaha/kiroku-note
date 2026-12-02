@@ -1,0 +1,25 @@
+name = "kiroku-note"
+main = "worker/index.js"
+compatibility_date = "2024-01-01"
+compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+
+[vars]
+ENVIRONMENT = "production"
+NEON_SQL_URL = "https://ep-withered-cake-ar7rbuli.c-4.us-west-2.aws.neon.tech/sql"
+RENDER_BACKEND_URL = "https://kiroku-backend-h0lv.onrender.com"
+
+[triggers]
+crons = ["*/10 * * * *", "0 3 * * *"]
+
+# [[kv_namespaces]]
+# binding = "USER_TOKENS_KV"
+# id = "kiroku_user_tokens_kv_id"
+
+# [[r2_buckets]]
+# binding = "R2_ASSETS"
+# bucket_name = "kiroku-assets"

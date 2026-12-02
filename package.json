@@ -1,0 +1,18 @@
+{
+  "name": "kiroku-note",
+  "version": "2.1.0",
+  "private": true,
+  "description": "Kiroku Note - Local-First Japanese Mining Companion",
+  "scripts": {
+    "test": "python tools/run_all_tests.py",
+    "test:backend": "python -m pytest -c backend/pytest.ini backend/tests -m \"not network and not perf\" -q",
+    "test:ext": "node --test extension/tests/*.test.js",
+    "test:desktop": "node --test --test-concurrency=1 desktop/tests/*.test.js desktop/tests/smoke_test.js",
+    "dev:desktop": "npm.cmd --prefix desktop run dev",
+    "build:pwa": "node tools/build_pwa.js"
+  },
+  "dependencies": {
+    "hono": "^4.13.18",
+    "onnxruntime-web": "^1.31.1"
+  }
+}

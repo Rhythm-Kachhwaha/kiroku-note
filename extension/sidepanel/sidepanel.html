@@ -1,0 +1,1003 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Kiroku Note</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' http://127.0.0.1:21828 data: blob:; media-src 'self' http://127.0.0.1:21828 data: blob:; connect-src http://127.0.0.1:21828; script-src 'self';">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/shell.css">
+  <link rel="stylesheet" href="css/video.css">
+  <link rel="stylesheet" href="css/text-card.css">
+  <link rel="stylesheet" href="css/dictionaries.css">
+  <link rel="stylesheet" href="css/misc.css">
+  <link rel="stylesheet" href="css/layout.css">
+  <link rel="stylesheet" href="css/ask.css">
+  <link rel="stylesheet" href="css/brutalist.css">
+</head>
+<body>
+  <main class="panel sidepanel-container" role="region" aria-label="Kiroku Unified Side Panel">
+    
+    <!-- REGION: Header & Navigation -->
+    <!-- Concept 6 Header: Wordmark + SVG OCR + Mode Tabs + JP Toggle + Settings Gear -->
+    <header class="panel-header" id="panel-header">
+      <div class="brand-section">
+        <span class="brand-wordmark" aria-label="KIROKU ノート">
+          <span class="brand-word-kiroku hero-word-kiroku">KIROKU</span>
+          <span class="brand-word-note hero-word-note">ノート</span>
+        </span>
+        
+        <!-- Minimal Discreet OCR Icon (Clean SVG Crop/Viewfinder Icon - Zero Emojis) -->
+        <button type="button" id="ocr-capture-btn" class="btn-ocr-icon btn-ocr" title="Capture Japanese text from screen via OCR (Alt+O)" aria-label="OCR Capture">
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2 5V3a1 1 0 0 1 1-1h2M11 2h2a1 1 0 0 1 1 1v2M14 11v2a1 1 0 0 1-1 1h-2M5 14H3a1 1 0 0 1-1-1v-2"/>
+            <circle cx="8" cy="8" r="2"/>
+          </svg>
+        </button>
+      </div>
+
+      <!-- Right Navigation Group -->
+      <div class="header-right-nav">
+        <!-- Mode Tabs -->
+        <nav class="mode-nav-tabs mining-nav-tabs" role="tablist" aria-label="Primary Navigation">
+          <button type="button" id="tab-btn-text" class="mode-tab-btn tab-btn active" role="tab" aria-selected="true" aria-controls="text-mining-view">Text</button>
+          <button type="button" id="tab-btn-video" class="mode-tab-btn tab-btn" role="tab" aria-selected="false" aria-controls="video-mining-view">Video</button>
+          <button type="button" id="tab-btn-quickadd" class="mode-tab-btn tab-btn" role="tab" aria-selected="false" aria-controls="quickadd-mining-view" hidden data-retired="1">Quick</button>
+          <button type="button" id="tab-btn-ask" class="mode-tab-btn tab-btn" role="tab" aria-selected="false" aria-controls="ask-mining-view" hidden data-retired="1">Ask</button>
+          <button type="button" id="tab-btn-history" class="mode-tab-btn tab-btn" role="tab" aria-selected="false" aria-controls="history-section" hidden data-retired="1">History</button>
+          <!-- tab-btn-settings kept in DOM for JS compat but hidden; gear button is used instead -->
+          <button type="button" id="tab-btn-settings" role="tab" aria-selected="false" aria-controls="layout-settings-popover" style="display:none;" aria-hidden="true"></button>
+        </nav>
+
+
+        <!-- Japanese Writing Mode Toggle [JP] (Located conveniently at top) -->
+        <button type="button" id="btn-editor-jp-mode" class="btn-jp-mode btn-editor-jp-mode" title="Toggle Japanese input assistance (Romaji → Kana)" aria-pressed="false">
+          <span class="jp-mode-tag">JP</span>
+        </button>
+
+        <!-- Settings Gear Button -->
+        <button type="button" id="btn-layout-settings" class="btn-settings-gear btn-layout-settings" title="Settings" aria-label="Settings" aria-expanded="false" aria-controls="layout-settings-popover">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor">
+            <path d="M6.5 1.5a.5.5 0 0 1 .5-.5h2a.5.5 0 0 1 .5.5v1.07a5.52 5.52 0 0 1 1.25.52l.76-.76a.5.5 0 0 1 .71 0l1.41 1.41a.5.5 0 0 1 0 .71l-.76.76c.22.39.4.81.52 1.25h1.07a.5.5 0 0 1 .5.5v2a.5.5 0 0 1-.5.5h-1.07a5.52 5.52 0 0 1-.52 1.25l.76.76a.5.5 0 0 1 0 .71l-1.41 1.41a.5.5 0 0 1-.71 0l-.76-.76a5.52 5.52 0 0 1-1.25.52v1.07a.5.5 0 0 1-.5.5H7a.5.5 0 0 1-.5-.5v-1.07a5.52 5.52 0 0 1-1.25-.52l-.76.76a.5.5 0 0 1-.71 0L2.37 12.4a.5.5 0 0 1 0-.71l.76-.76a5.52 5.52 0 0 1-.52-1.25H1.5a.5.5 0 0 1-.5-.5V7a.5.5 0 0 1 .5-.5h1.07c.12-.44.3-.86.52-1.25l-.76-.76a.5.5 0 0 1 0-.71l1.41-1.41a.5.5 0 0 1 .71 0l.76.76c.39-.22.81-.4 1.25-.52V1.5zM8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Central Backend Error Banner -->
+    <div id="backend-error-banner" class="backend-error-banner" role="alert" aria-live="assertive" hidden style="display:none;">
+      <span id="backend-error-banner-message" class="backend-error-banner-message"></span>
+      <button type="button" id="backend-error-banner-action" class="btn-banner-action" hidden></button>
+    </div>
+
+    <!-- First-Run Quick Setup Guide -->
+    <section id="first-run-guide" class="first-run-guide" aria-label="Quick Setup Guide" hidden>
+      <div class="first-run-header">
+        <h3 class="first-run-title">Quick Setup Guide</h3>
+        <button type="button" id="btn-dismiss-first-run" class="btn-dismiss-first-run" title="Dismiss guide" aria-label="Dismiss setup guide">&times;</button>
+      </div>
+      <ol class="first-run-steps">
+        <li><strong>Backend:</strong> Start backend service (<code>python run_backend.py</code> on port 21828)</li>
+        <li><strong>Yomitan:</strong> Install Yomitan extension and import your Japanese dictionaries</li>
+        <li><strong>Anki:</strong> Open Anki with <em>AnkiConnect</em> installed (port 8765)</li>
+        <li><strong>Start Mining:</strong> Click <em>Start</em> to begin capturing words</li>
+      </ol>
+    </section>
+
+    <!-- =========================================================
+         TAB 1: TEXT MINING VIEW (Quiet status bar)
+         ========================================================= -->
+    <div id="text-mining-view" class="mining-tab-view" role="tabpanel" aria-labelledby="tab-btn-text">
+      <!-- Clipboard Auto-Detection Suggestion Bar -->
+      <div id="clipboard-suggestion-bar" class="clipboard-suggestion-bar" hidden>
+        <div class="clipboard-suggestion-main">
+          <span class="clipboard-suggestion-prefix">Clipboard:</span>
+          <span id="clipboard-suggestion-text" class="clipboard-suggestion-text"></span>
+        </div>
+        <div class="clipboard-suggestion-actions">
+          <button type="button" id="btn-clipboard-capture" class="btn-clipboard-action btn-clipboard-capture">Capture</button>
+          <button type="button" id="btn-clipboard-dismiss" class="btn-clipboard-action btn-clipboard-dismiss" aria-label="Dismiss clipboard suggestion">✕</button>
+        </div>
+      </div>
+      <!-- Live Mining Status Bar (Quiet, Subtle Dot - No Screaming Green) -->
+      <div id="mining-status-bar" class="mining-status-bar mining-bar">
+        <div class="mining-status-left" id="mining-status-left" title="Click to pause or resume text mining">
+          <button id="mining-toggle" type="button" aria-pressed="false" class="btn-mining" title="Toggle mining mode">Start</button>
+        </div>
+        <span id="save-badge" class="badge" hidden></span>
+      </div>
+      <p id="capture-status" class="status" hidden></p>
+      <section id="text-grammar-section" class="grammar-breakdown-section" hidden aria-label="Grammar in this sentence">
+        <button type="button" id="text-grammar-toggle" class="grammar-section-toggle" aria-expanded="false">
+          <span>Grammar in this sentence</span><span id="text-grammar-count" class="grammar-count"></span>
+        </button>
+        <div id="text-grammar-content" class="grammar-breakdown-content" hidden></div>
+      </section>
+    </div>
+
+        <!-- =========================================================
+         TAB 2: VIDEO MINING VIEW
+         ========================================================= -->
+    <div id="video-mining-view" class="mining-tab-view" role="tabpanel" aria-labelledby="tab-btn-video" hidden>
+      <section id="video-mining-section" class="video-mining-panel" aria-label="Video Mining Controls">
+        <div class="video-toolbar">
+          <div class="video-action-buttons">
+            <button type="button" id="load-subtitles-btn" class="btn-subtitles">Load Subtitles (.srt, .vtt, .ass)</button>
+            <button type="button" id="btn-select-subtitles-folder" class="btn-subtitles-folder" title="Select subtitle folder to pick subtitles from every time">Folder</button>
+            <button type="button" id="btn-search-subtitles" class="btn-search-subtitles" title="Search Japanese subtitles via Jimaku">Search</button>
+            <button type="button" id="clear-subtitles-btn" class="btn-clear-subtitles" title="Clear loaded subtitles">Clear</button>
+            <input type="file" id="subtitles-file-input" accept=".srt,.vtt,.ass,.ssa" hidden>
+            <input type="file" id="subtitles-dir-input" webkitdirectory directory hidden>
+          </div>
+          <span id="subtitles-file-status" class="subtitles-status-pill">No subtitles</span>
+        </div>
+
+        <!-- Subtitle Folder Quick Selector -->
+        <div id="subtitle-folder-bar" class="subtitle-folder-bar" hidden>
+          <label id="folder-name-label" for="folder-subtitles-select" class="folder-name-label">Folder:</label>
+          <select id="folder-subtitles-select" class="folder-subtitles-select">
+            <option value="">— Select subtitle file —</option>
+          </select>
+        </div>
+      </section>
+    </div>
+
+    <!-- =========================================================
+         TAB 3: QUICK ADD VIEW (Spacious, Auto-Select on Click)
+         ========================================================= -->
+    <div id="quickadd-mining-view" class="mining-tab-view" role="tabpanel" aria-labelledby="tab-btn-quickadd" hidden>
+      <div class="quickadd-container">
+        <div class="quickadd-header-row">
+          <div class="quickadd-header-left">
+            <span class="quickadd-help-text" id="quickadd-help-text">Type romaji — no IME needed.</span>
+            <span id="quickadd-session-count" class="session-counter" style="display:none;" hidden aria-hidden="true"></span>
+            <span id="quickadd-save-badge" class="badge" hidden></span>
+          </div>
+          <div class="quickadd-kana-mode-group qa-kana-toggle" role="radiogroup" aria-label="Input search mode">
+            <button type="button" id="quickadd-mode-hiragana" class="quickadd-mode-btn qa-kana-btn active" role="radio" aria-checked="true" title="Japanese / Kana mode (あ)">あ</button>
+            <button type="button" id="quickadd-mode-english" class="quickadd-mode-btn qa-kana-btn" role="radio" aria-checked="false" title="English meaning search mode (EN)">EN</button>
+          </div>
+        </div>
+        <div class="quickadd-input-row qa-input-box">
+          <div class="quickadd-input-wrapper" style="width:100%;">
+            <input
+              type="text"
+              id="quickadd-input"
+              class="quickadd-input qa-input-field"
+              placeholder="Type romaji or Japanese… (e.g. nomu)"
+              autocomplete="off"
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
+              aria-label="Quick Add word input"
+              aria-autocomplete="list"
+              aria-controls="quickadd-suggestions-list"
+              aria-expanded="false"
+            >
+            <button type="button" id="quickadd-clear-btn" class="quickadd-clear-btn" title="Clear input" aria-label="Clear input" hidden>&times;</button>
+          </div>
+        </div>
+        <div id="quickadd-suggestions-container" class="quickadd-suggestions-container qa-candidates-container" hidden>
+          <div class="quickadd-suggestions-header">SUGGESTIONS</div>
+          <ul id="quickadd-suggestions-list" class="quickadd-suggestions-list" role="listbox" aria-label="Quick Add suggestions"></ul>
+          <div class="quickadd-footer-hint">Click a candidate to immediately load into Card Editor</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- =========================================================
+         TAB 4: ASK (AI ASSISTANT TAB)
+         ========================================================= -->
+    <div id="ask-mining-view" class="mining-tab-view" role="tabpanel" aria-labelledby="tab-btn-ask" hidden>
+      
+      <!-- 1. Ask status and conversation action -->
+      <div class="ask-status-bar">
+        <div class="ask-status-indicator" title="AI service availability">
+          <span class="ask-status-dot online" id="ask-status-dot" aria-hidden="true"></span>
+          <span class="ask-provider-name" id="ask-provider-name">Online</span>
+        </div>
+        <div class="ask-top-actions">
+          <button type="button" class="btn-ask-reset" id="btn-ask-new-chat" title="Clear current conversation history">
+            <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="8" y1="2" x2="8" y2="14"/>
+              <line x1="2" y1="8" x2="14" y2="8"/>
+            </svg>
+            <span>New Chat</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 2. Active Context Detection Banner (Auto-detects active Video Subtitle or Webpage Selection) -->
+      <div class="ask-context-banner" id="ask-context-banner" hidden>
+        <div class="ask-context-header">
+          <span class="context-type-badge" id="context-type-badge">Detected Context</span>
+          <span class="context-source-badge" id="context-source-badge"></span>
+          <button type="button" class="btn-ask-context-dismiss" id="btn-dismiss-context" title="Dismiss context" aria-label="Dismiss context">&times;</button>
+        </div>
+        <div class="ask-context-text" id="ask-context-text"></div>
+        <div class="ask-context-actions">
+          <button type="button" class="btn-ask-context-action" id="btn-ctx-insert" title="Add to input text box without sending">Add to Input</button>
+          <button type="button" class="btn-ask-context-action" id="btn-ctx-solve" data-task="answer_question">Solve &amp; Explain MCQ</button>
+          <button type="button" class="btn-ask-context-action" id="btn-ctx-grammar" data-task="explain_grammar">Grammar Breakdown</button>
+          <button type="button" class="btn-ask-context-action" id="btn-ctx-translate" data-task="translate">Translate</button>
+        </div>
+      </div>
+
+      <!-- 3. Scrollable Conversation Stream -->
+      <div class="ask-chat-stream" id="ask-chat-stream">
+        <div class="ask-empty-state" id="ask-empty-state">
+          <div class="ask-empty-title">Ask about Japanese</div>
+          <div class="ask-empty-subtitle">Select text on page, use video subtitles, or paste an MCQ to get step-by-step explanations.</div>
+        </div>
+      </div>
+      <div id="ask-notes-composer" class="ask-notes-composer" hidden role="dialog" aria-labelledby="ask-notes-title">
+        <div class="ask-notes-composer-panel">
+          <div class="ask-notes-composer-header">
+            <strong id="ask-notes-title">Add explanation to card</strong>
+            <span id="ask-notes-counter" aria-live="polite">0/600</span>
+          </div>
+          <textarea id="ask-notes-preview" rows="8" aria-label="Editable note preview"></textarea>
+          <div class="ask-notes-composer-actions">
+            <button type="button" class="btn-chat-action" id="ask-notes-insert">Add as Notes</button>
+            <button type="button" class="btn-chat-action" id="ask-hint-insert">Add as Hint</button>
+            <button type="button" class="btn-chat-action" id="ask-notes-cancel">Cancel</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Quick Task Prompt Chips (Preserved for compatibility) -->
+      <div class="ask-prompt-chips-wrap" id="ask-prompt-chips-wrap" style="display:none;" aria-hidden="true">
+        <button type="button" class="prompt-chip active" data-task="answer_question">Answer MCQ / JLPT</button>
+        <button type="button" class="prompt-chip" data-task="explain_grammar">Explain Grammar</button>
+        <button type="button" class="prompt-chip" data-task="explain_sense">Sense in Context</button>
+        <button type="button" class="prompt-chip" data-task="translate">Translate</button>
+        <button type="button" class="prompt-chip" data-task="mnemonic">Mnemonic Hook</button>
+      </div>
+
+      <!-- 5. Composer Area (Textarea + Send) -->
+      <div class="ask-composer-container">
+        <div class="ask-mode-toolbar" id="ask-mode-toolbar">
+          <div class="ask-response-mode-wrap" id="ask-response-mode-toggle" role="group" aria-label="Response Length">
+            <button type="button" class="ask-mode-pill active" id="btn-mode-short" data-mode="short" title="Concise answer without filler">Short</button>
+            <button type="button" class="ask-mode-pill" id="btn-mode-detailed" data-mode="detailed" title="Detailed explanation and breakdown">Detailed</button>
+          </div>
+        </div>
+        <div class="ask-input-shell">
+        <div class="ask-mode-picker" id="ask-mode-picker" role="listbox" aria-label="Ask mode" hidden>
+          <button type="button" class="ask-mode-option" role="option" aria-selected="false" data-task="answer_question">Answer MCQ / JLPT</button>
+          <button type="button" class="ask-mode-option" role="option" aria-selected="false" data-task="explain_grammar">Explain Grammar</button>
+          <button type="button" class="ask-mode-option" role="option" aria-selected="false" data-task="explain_sense">Sense in Context</button>
+          <button type="button" class="ask-mode-option" role="option" aria-selected="false" data-task="translate">Translate</button>
+          <button type="button" class="ask-mode-option" role="option" aria-selected="false" data-task="mnemonic">Mnemonic Hook</button>
+          <button type="button" class="ask-mode-option" role="option" aria-selected="false" data-task="chat">Ask / Chat</button>
+        </div>
+        <textarea id="ask-input-box" class="ask-input-box" placeholder="Type a question..." rows="2" aria-label="Ask input" aria-controls="ask-mode-picker" aria-expanded="false" autocomplete="off"></textarea>
+        <span class="ask-char-count" id="ask-char-count" aria-live="polite"></span>
+        <button type="button" class="btn-ask-submit" id="btn-ask-submit" aria-label="Send question" title="Send question"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg></button>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- =========================================================
+         CARD WORKSPACE: HERO + CARD EDITOR + PREVIEW + DICTIONARY
+         ========================================================= -->
+
+    <!-- REGION: Card Editor Section -->
+    <section id="card-editor-section" class="card-editor-section" aria-label="Card Editor">
+      <!-- 1-line collapsed chip for Video tab auto-collapse -->
+      <div id="video-collapsed-card-chip" class="video-collapsed-card-chip" style="display:none;" role="button" tabindex="0" aria-label="Expand Card Editor">
+        <div class="chip-main">
+          <span class="chip-word" id="collapsed-chip-word"></span>
+          <span class="chip-reading" id="collapsed-chip-reading"></span>
+          <span class="chip-divider" aria-hidden="true">•</span>
+          <span class="chip-status" id="collapsed-chip-status">Saved (pending)</span>
+        </div>
+        <button type="button" class="btn-chip-expand" id="btn-expand-collapsed-chip" aria-label="Expand Card Workspace">
+          <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="4 6 8 10 12 6"></polyline>
+          </svg>
+        </button>
+      </div>
+
+      <div class="section-header card-workspace-header" style="display:none;">
+        <h2 class="section-title">EDIT</h2>
+      </div>
+
+      <form id="card-editor" class="card-editor">
+        <input type="hidden" id="field-card-id" name="id">
+        <input type="hidden" id="field-deck-name" name="deck_name" value="Default">
+        <input type="hidden" id="field-model-name" name="model_name" value="">
+        <input type="hidden" id="field-source-text" name="source_text">
+        <input type="hidden" id="field-deinflected-text" name="deinflected_text">
+
+        <!-- Floating Candidate Suggestions Popup -->
+        <div id="editor-suggestions-container" class="editor-candidate-popup" hidden>
+          <ul id="editor-suggestions-list" class="editor-candidate-list" role="listbox" aria-label="Candidate suggestions"></ul>
+        </div>
+
+        <!-- Reorderable Card Layout Container -->
+        <div id="card-layout-container" class="card-layout-container">
+
+          <!-- 1. Centered Focus Word Showcase (Generous Breathing Room) -->
+          <section id="captured-word-section" class="word-showcase-card captured-word-hero" aria-label="Captured Japanese Word">
+            <div id="reading" class="word-reading-lead hero-reading"></div>
+            <div class="hero-expression-row">
+              <h1 id="expression" class="word-main-term hero-expression">—</h1>
+              <button type="button" id="btn-tts-play" class="btn-tts" aria-label="Play pronunciation" title="Play pronunciation" hidden style="display: none !important;"></button>
+            </div>
+            <div id="word-meanings-summary" class="word-meanings-summary" hidden></div>
+            <div class="word-badges-row" id="word-badges-row">
+              <span id="showcase-jlpt-badge" class="kn-badge jlpt" hidden></span>
+              <span id="showcase-pos-badge" class="kn-badge" hidden></span>
+              <span id="showcase-pitch-badge" class="kn-badge pitch" hidden></span>
+            </div>
+            <!-- 1-Click Card Front Toggle (Kanji vs. Kana) -->
+            <div id="front-toggle-row" class="front-toggle-row" hidden>
+              <span class="front-toggle-label">Front:</span>
+              <div class="front-toggle-pill-group" role="group" aria-label="Card Front Form">
+                <button type="button" id="btn-front-kanji" class="btn-front-toggle active" aria-pressed="true" title="Use Kanji as card front" aria-label="Use Kanji as card front">漢</button>
+                <button type="button" id="btn-front-kana" class="btn-front-toggle" aria-pressed="false" title="Use Kana as card front" aria-label="Use Kana as card front">あ</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- 2. Card Actions -->
+          <div class="primary-actions-row editor-actions-bottom">
+            <button type="submit" id="save-card-btn" class="btn-act-save btn-save" title="Save card to local database (Alt+Enter)">
+              <span>Save</span>
+            </button>
+            <button type="button" id="btn-ask-from-text" class="btn-text-ask">Ask</button>
+          </div>
+
+          <!-- 3. Borderless Deck & Card Type Dropdowns (Unobtrusive & Subtle) -->
+          <div id="card-settings-section" class="deck-selector-borderless card-settings-section" data-layout-section="settings">
+            <div class="form-group deck-selector-group">
+              <label for="field-deck-select" class="deck-borderless-label">Deck:</label>
+              <select id="field-deck-select" name="deck_select" class="deck-select-subtle" aria-label="Target Deck">
+                <option value="Default">Default</option>
+              </select>
+            </div>
+            <div class="form-group model-selector-group">
+              <label for="field-model-select" class="deck-borderless-label">Type:</label>
+              <select id="field-model-select" name="model_select" class="deck-select-subtle" aria-label="Card Note Type">
+                <option value="Basic">Basic</option>
+              </select>
+            </div>
+            <span id="anki-sync-status" class="sync-status-label" hidden></span>
+            <div id="card-target-destination" class="card-target-destination" hidden>
+              <span id="dest-deck-val">Default</span>
+              <span id="dest-model-val">Basic</span>
+            </div>
+          </div>
+
+          <!-- 4. Card Editor Fields (Clean & Editable) -->
+          <div id="card-fields-section" class="editor-fields-box card-fields-section" data-layout-section="fields">
+            <div class="form-row-duo form-row-compact">
+              <div class="field-group form-group flex-1">
+                <label for="field-expression" class="field-label">Expression</label>
+                <input type="text" id="field-expression" name="expression" required autocomplete="off" class="field-input jp japanese-input">
+              </div>
+              <div class="field-group form-group flex-1">
+                <label for="field-reading" class="field-label">Reading</label>
+                <input type="text" id="field-reading" name="reading" autocomplete="off" class="field-input jp japanese-input">
+              </div>
+            </div>
+
+            <div class="form-group meaning-form-group">
+              <label for="field-meaning" class="field-label meaning-label">Meaning</label>
+              <textarea id="field-meaning" name="meaning" rows="2" class="meaning-textarea" placeholder="Enter meaning or definition…"></textarea>
+            </div>
+
+            <div class="field-group form-group">
+              <label for="field-example-sentence" class="field-label">Sentence Context</label>
+              <textarea id="field-example-sentence" name="example_sentence" rows="2" class="field-input sentence japanese-input" placeholder="Sentence context…"></textarea>
+            </div>
+          </div>
+
+          <!-- 6. Native Collapsible Optional Fields -->
+          <div id="card-optional-section" class="card-optional-section" data-layout-section="optional">
+            <details id="optional-details" class="optional-details">
+              <summary class="optional-summary" id="optional-summary-toggle">
+                <button type="button" id="toggle-optional" class="btn-toggle-optional" aria-expanded="false" aria-controls="optional-fields">+ Optional fields</button>
+              </summary>
+              <div id="optional-fields" class="optional-fields optional-content-box">
+                <div class="field-group form-group">
+                  <label for="field-example-translation" class="field-label">Sentence Translation</label>
+                  <textarea id="field-example-translation" name="example_translation" rows="2" class="field-input" placeholder="Sentence translation…"></textarea>
+                </div>
+                <div class="form-row-duo">
+                  <div class="field-group form-group">
+                    <label for="field-hint" class="field-label">Hint</label>
+                    <input type="text" id="field-hint" name="hint" class="field-input" placeholder="e.g. liquid" autocomplete="off">
+                  </div>
+                  <div class="field-group form-group">
+                    <label for="field-tags" class="field-label">Tags</label>
+                    <input type="text" id="field-tags" name="tags" class="field-input" placeholder="e.g. n4, verbs" autocomplete="off">
+                  </div>
+                </div>
+                <div class="field-group form-group">
+                  <label for="field-notes" class="field-label">Notes</label>
+                  <textarea id="field-notes" name="notes" rows="2" class="field-input" placeholder="Personal mnemonic or notes"></textarea>
+                </div>
+                <div class="form-row-duo">
+                  <div class="field-group form-group">
+                    <label for="field-image" class="field-label">Image</label>
+                    <input type="text" id="field-image" name="image" class="field-input" placeholder="URL or path" autocomplete="off">
+                  </div>
+                  <div class="field-group form-group">
+                    <label for="field-audio" class="field-label">Audio</label>
+                    <input type="text" id="field-audio" name="audio" class="field-input" placeholder="URL or path" autocomplete="off">
+                  </div>
+                </div>
+              </div>
+            </details>
+          </div>
+
+          <!-- 7. Media Previews Section (Hidden from flow, media pipeline intact) -->
+          <details id="media-preview-collapsible" class="media-preview-collapsible" data-layout-section="media" hidden style="display: none !important;">
+            <summary class="media-collapsible-summary">
+              <span class="media-summary-label">
+                <span class="media-summary-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></span>
+                <span>Captured Media</span>
+              </span>
+              <span id="media-summary-badge" class="media-summary-badge">None</span>
+            </summary>
+            <div id="media-preview-container" class="media-preview-container">
+              <div id="image-preview-container" class="media-preview-card">
+                <div class="media-preview-header">
+                  <span class="media-type-badge">IMAGE</span>
+                  <div class="media-preview-actions">
+                    <button type="button" id="btn-clear-image" class="btn-media-action btn-media-clear" title="Remove image" aria-label="Remove image" hidden>&times;</button>
+                  </div>
+                </div>
+                <div class="media-thumbnail-wrapper">
+                  <div id="image-empty-placeholder" class="media-empty-placeholder">
+                    <span class="media-placeholder-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></span>
+                    <span class="media-placeholder-text">No frame captured</span>
+                  </div>
+                  <img id="image-preview" class="media-thumbnail" alt="Captured video frame" src="" hidden style="display: none;">
+                </div>
+              </div>
+
+              <div id="audio-preview-container" class="media-preview-card">
+                <div class="media-preview-header">
+                  <div class="media-header-left">
+                    <span class="media-type-badge">AUDIO</span>
+                    <span id="audio-status-badge" class="media-status-pill" hidden>Ready</span>
+                  </div>
+                  <div class="media-preview-actions">
+                    <button type="button" id="btn-replay-audio" class="btn-media-action btn-media-replay" title="Replay audio" aria-label="Replay audio" hidden>↺ Replay</button>
+                    <button type="button" id="btn-clear-audio" class="btn-media-action btn-media-clear" title="Remove audio" aria-label="Remove audio" hidden>&times;</button>
+                  </div>
+                </div>
+                <div class="media-audio-wrapper">
+                  <div id="audio-empty-placeholder" class="media-empty-placeholder">
+                    <span class="media-placeholder-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg></span>
+                    <span id="audio-placeholder-text" class="media-placeholder-text">No audio clip</span>
+                  </div>
+                  <audio id="audio-preview" class="media-audio-player" controls preload="metadata" src="" hidden></audio>
+                </div>
+              </div>
+            </div>
+          </details>
+
+        </div>
+      </form>
+    </section>
+
+    <!-- =========================================================
+         TAB 4: HISTORY VIEW (Dedicated Top Tab)
+         ========================================================= -->
+    <!-- REGION: History Section -->
+    <section id="history-section" class="mining-tab-view history-section" role="tabpanel" aria-labelledby="tab-btn-history" hidden aria-label="Mining History &amp; Card Library">
+      <div class="section-header history-header">
+        <div class="history-header-left">
+          <button type="button" id="history-collapse-btn" class="history-collapse-btn" title="Expand or collapse history" aria-expanded="true" aria-controls="history-content-container" style="display:none;">
+            <span class="history-collapse-arrow" aria-hidden="true">▾</span>
+          </button>
+          <h2 class="section-title history-title">HISTORY</h2>
+        </div>
+        <div class="history-header-actions">
+          <div class="history-sync-progress-group" id="history-sync-progress-group" title="Sync progress">
+            <div class="history-progress-track">
+              <div id="history-progress-bar" class="history-progress-bar" style="width: 0%;"></div>
+            </div>
+            <span id="history-sync-label" class="history-sync-label">0 / 0 synced</span>
+          </div>
+          <span id="history-count" class="history-count">0 cards</span>
+          <button type="button" id="btn-sync-all" class="btn-sync-all btn-act-anki" title="Sync all eligible cards to Anki" aria-label="Sync all eligible cards to Anki">
+            <span>Sync All</span>
+          </button>
+          <button type="button" id="btn-sync-cloud-all" class="btn-sync-cloud-all btn-act-anki" title="Sync all eligible cloud cards to Anki" aria-label="Sync all eligible cloud cards to Anki" style="display:none;">
+            <span>Sync Cloud Cards</span>
+          </button>
+          <button type="button" id="btn-export-cards" class="btn-export-cards btn-secondary" title="Export CSV" aria-label="Export CSV">
+            <span>CSV</span>
+          </button>
+        </div>
+      </div>
+
+      <div id="history-content-container" class="history-content-container" hidden>
+        <!-- Mining Stats Dashboard (T3-F) -->
+        <details id="history-stats-details" class="history-stats-details">
+          <summary id="history-stats-summary" class="history-stats-summary">Stats ▸</summary>
+          <div id="history-stats-content" class="history-stats-content">
+            <div class="stats-loading">Loading stats…</div>
+          </div>
+        </details>
+
+        <div id="sync-all-status" class="sync-all-status" role="status" aria-live="polite" hidden></div>
+
+        <!-- Live Sync Progress Modal (T3-J) -->
+        <div id="sync-progress-modal" class="sync-progress-modal" role="dialog" aria-modal="false" aria-label="Sync All Progress" hidden>
+          <div class="sync-progress-modal-header">
+            <div class="sync-progress-modal-title-row">
+              <span class="sync-progress-modal-icon" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.5 2v6h-6M2.5 22v-6h6M2 11.5a10 10 0 0 1 18.8-4.3M22 12.5a10 10 0 0 1-18.8 4.3"/></svg></span>
+              <h3 class="sync-progress-modal-title">Sync All to Anki</h3>
+            </div>
+            <button type="button" id="btn-close-sync-modal" class="btn-close-modal" title="Close sync progress" aria-label="Close sync progress">&times;</button>
+          </div>
+          <div class="sync-progress-modal-body">
+            <div id="sync-progress-summary" class="sync-progress-summary">Preparing sync…</div>
+            <div class="sync-modal-progress-track">
+              <div id="sync-modal-progress-bar" class="sync-modal-progress-bar" style="width: 0%;"></div>
+            </div>
+            <ul id="sync-progress-list" class="sync-progress-list" aria-label="Itemized sync results"></ul>
+          </div>
+          <div class="sync-progress-modal-footer">
+            <button type="button" id="btn-dismiss-sync-modal" class="btn-secondary btn-dismiss-sync-modal" hidden>Close</button>
+          </div>
+        </div>
+
+        <!-- History Source Subnav (All, Local Mined, Cloud Queue) -->
+        <div class="history-source-subnav" role="tablist" aria-label="History source filter" style="display:flex; gap:6px; margin: 4px 0 8px 0; padding: 0 2px;">
+          <button type="button" id="history-source-all" class="history-source-btn active" role="tab" aria-selected="true">All</button>
+          <button type="button" id="history-source-local" class="history-source-btn" role="tab" aria-selected="false">Local</button>
+          <button type="button" id="history-source-cloud" class="history-source-btn" role="tab" aria-selected="false" style="display: inline-flex; align-items: center;">
+            <svg class="icon-cloud" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px;" aria-hidden="true"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>
+            <span>Cloud</span>
+            <span id="history-cloud-count-badge" style="margin-left: 4px; font-size: 10px; padding: 1px 5px; background: var(--nb-vermilion, #D94B38); color: #F0ECE3; font-weight: 800; display: none;">0</span>
+          </button>
+          <button type="button" id="btn-refresh-cloud-queue" class="btn-refresh-cloud" title="Sync cloud queue and Anki data" aria-label="Sync cloud queue and Anki data" style="display: none; align-items: center; gap: 4px; margin-left: auto;">
+            <svg class="icon-refresh" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.5 2v6h-6M2.5 22v-6h6M2 11.5a10 10 0 0 1 18.8-4.3M22 12.5a10 10 0 0 1-18.8 4.3"/></svg>
+            <span id="btn-refresh-cloud-label">Sync</span>
+          </button>
+        </div>
+
+        <div class="history-toolbar">
+          <div class="history-search-group" style="flex:1;">
+            <input
+              type="search"
+              id="history-search-input"
+              class="history-search-input"
+              placeholder="Search cards…"
+              autocomplete="off"
+              aria-label="Search cards"
+            >
+          </div>
+          <div class="history-filter-row">
+            <select id="history-deck-filter" class="history-filter-select deck-select-subtle" aria-label="Filter by deck">
+              <option value="all">All decks</option>
+            </select>
+            <select id="history-sync-filter" class="history-filter-select deck-select-subtle" aria-label="Filter by sync status">
+              <option value="all">All statuses</option>
+              <option value="pending">Pending</option>
+              <option value="syncing">Syncing</option>
+              <option value="synced">Synced</option>
+              <option value="failed">Failed</option>
+            </select>
+            <select id="history-sort-select" class="history-filter-select deck-select-subtle" aria-label="Sort cards">
+              <option value="date-desc">Date mined ↓</option>
+              <option value="date-asc">Date mined ↑</option>
+              <option value="jlpt">JLPT level</option>
+              <option value="deck">Deck name</option>
+              <option value="status">Sync status</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Floating / Sticky Bulk Action Bar (T4-A) -->
+        <div id="bulk-action-bar" class="bulk-action-bar" role="toolbar" aria-label="Bulk actions" hidden>
+          <div class="bulk-action-left">
+            <input type="checkbox" id="bulk-select-all-cb" class="bulk-select-all-cb" title="Select or deselect all cards" aria-label="Select or deselect all cards">
+            <span id="bulk-selected-count" class="bulk-selected-count">0 selected</span>
+          </div>
+          <div class="bulk-action-buttons">
+            <button type="button" id="btn-bulk-sync" class="btn-bulk-action btn-bulk-sync btn-act-anki" title="Sync selected cards to Anki" aria-label="Sync selected cards to Anki">
+              <span>Sync</span>
+            </button>
+            <div class="bulk-deck-assign-group">
+              <select id="bulk-deck-select" class="bulk-deck-select deck-select-subtle" aria-label="Move selected cards to deck">
+                <option value="" disabled selected>Move to deck…</option>
+              </select>
+            </div>
+            <button type="button" id="btn-bulk-delete" class="btn-bulk-action btn-bulk-delete" title="Delete selected cards" aria-label="Delete selected cards">
+              <span>Delete</span>
+            </button>
+            <button type="button" id="btn-bulk-cancel" class="btn-bulk-action btn-bulk-cancel" title="Clear selection" aria-label="Clear selection">&times;</button>
+          </div>
+        </div>
+
+        <div id="history-list-container" class="history-list-container" role="region" aria-label="Saved cards list">
+          <div id="history-empty" class="history-empty" hidden>No saved cards.</div>
+          <div id="history-cards-list" class="history-cards-list history-items-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         TAB 5: SETTINGS VIEW (Orange Headings + Full Features, No "Done" Button)
+         ========================================================= -->
+    <!-- REGION: Settings Popover -->
+    <div id="layout-settings-popover" class="mining-tab-view layout-settings-popover" role="tabpanel" aria-labelledby="tab-btn-settings" hidden>
+      <div class="card-settings-header layout-settings-header">
+        <div class="card-settings-title-row layout-settings-title-row">
+          <span class="card-settings-icon layout-settings-icon" aria-hidden="true">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor">
+              <path d="M6.5 1.5a.5.5 0 0 1 .5-.5h2a.5.5 0 0 1 .5.5v1.07a5.52 5.52 0 0 1 1.25.52l.76-.76a.5.5 0 0 1 .71 0l1.41 1.41a.5.5 0 0 1 0 .71l-.76.76c.22.39.4.81.52 1.25h1.07a.5.5 0 0 1 .5.5v2a.5.5 0 0 1-.5.5h-1.07a5.52 5.52 0 0 1-.52 1.25l.76.76a.5.5 0 0 1 0 .71l-1.41 1.41a.5.5 0 0 1-.71 0l-.76-.76a5.52 5.52 0 0 1-1.25.52v1.07a.5.5 0 0 1-.5.5H7a.5.5 0 0 1-.5-.5v-1.07a5.52 5.52 0 0 1-1.25-.52l-.76.76a.5.5 0 0 1-.71 0L2.37 12.4a.5.5 0 0 1 0-.71l.76-.76a5.52 5.52 0 0 1-.52-1.25H1.5a.5.5 0 0 1-.5-.5V7a.5.5 0 0 1 .5-.5h1.07c.12-.44.3-.86.52-1.25l-.76-.76a.5.5 0 0 1 0-.71l1.41-1.41a.5.5 0 0 1 .71 0l.76.76c.39-.22.81-.4 1.25-.52V1.5zM8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/>
+            </svg>
+          </span>
+          <h3 class="card-settings-title layout-settings-title">Settings</h3>
+        </div>
+        <!-- X close button hidden — tab nav replaces it -->
+        <button type="button" id="btn-close-layout-settings" class="btn-close-card-settings btn-close-layout-settings" title="Close settings" aria-label="Close settings" style="display:none;" aria-hidden="true">&times;</button>
+      </div>
+
+      <div class="card-settings-body settings-content-body">
+
+        <!-- Account & Cloud Sync Section -->
+        <div class="card-settings-group settings-group" id="account-settings-group">
+          <span class="settings-group-title">Account &amp; Cloud Sync</span>
+          <div class="settings-row" id="auth-status-row">
+            <span class="settings-label">Status</span>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <span id="auth-status-text" class="auth-status-badge" style="font-family:'JetBrains Mono',monospace; font-size:11px; font-weight:800; color:#8e8a81;">Not Signed In</span>
+              <div id="auth-login-actions" style="display:inline-flex;">
+                <button type="button" id="btn-cloud-login-google" class="btn-secondary-action auth-icon-btn" title="Sign in with Google" aria-label="Sign in with Google" style="padding:4px 8px; display:inline-flex; align-items:center; justify-content:center; cursor:pointer;">
+                  <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                    <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+                    <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+                    <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/>
+                    <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/>
+                  </svg>
+                </button>
+              </div>
+              <div id="auth-logout-actions" style="display:none;">
+                <button type="button" id="btn-cloud-logout" class="btn-secondary-action auth-icon-btn" title="Sign Out" aria-label="Sign Out" style="padding:4px 8px; display:inline-flex; align-items:center; justify-content:center; cursor:pointer;">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square">
+                    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+                    <polyline points="16 17 21 12 16 7"></polyline>
+                    <line x1="21" y1="12" x2="9" y2="12"></line>
+                  </svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- General Section -->
+        <div class="card-settings-group settings-group">
+          <span class="settings-group-title">General</span>
+          <div class="settings-row">
+            <label for="field-font-select" class="settings-label">Japanese Font</label>
+            <select id="field-font-select" name="font_select" class="deck-select-subtle settings-select">
+              <option value="Noto Sans JP">Noto Sans Japanese</option>
+              <option value="Noto Serif JP">Noto Serif Japanese</option>
+              <option value="system-ui">System Default</option>
+            </select>
+          </div>
+
+          <details id="grammar-settings-group" class="card-settings-group settings-group">
+            <summary class="settings-group-title">Grammar Settings</summary>
+            <div class="settings-row"><label for="setting-grammar-enabled" class="settings-label">Grammar Enabled</label><input id="setting-grammar-enabled" type="checkbox" checked></div>
+            <div class="settings-row"><label for="setting-grammar-text-mode" class="settings-label">Text Tab Mode</label><select id="setting-grammar-text-mode" class="settings-select"><option value="auto">Auto-expand</option><option value="on-demand" selected>On-demand</option><option value="off">Off</option></select></div>
+            <div class="settings-row"><label for="setting-grammar-video-strip" class="settings-label">Video Subtitle Strip</label><input id="setting-grammar-video-strip" type="checkbox" checked></div>
+            <div class="settings-row"><label for="setting-grammar-ahead" class="settings-label">Analyze-ahead Cue Count</label><input id="setting-grammar-ahead" class="settings-number" type="number" min="1" max="10" value="5"></div>
+            <div class="settings-row"><label for="setting-grammar-below-level" class="settings-label">Show Below-Level Points</label><input id="setting-grammar-below-level" type="checkbox" checked></div>
+            <div class="settings-row"><label for="setting-grammar-particles" class="settings-label" title="Bare particles are hidden by default; compound particles remain visible.">Show Basic Particles</label><input id="setting-grammar-particles" type="checkbox"></div>
+            <div class="settings-row"><label for="setting-grammar-front-style" class="settings-label">Card Front Style</label><select id="setting-grammar-front-style" class="settings-select"><option value="sentence" selected>Sentence in Context</option><option value="pattern">Pattern First</option></select></div>
+            <div class="settings-row"><label for="setting-grammar-dictionary" class="settings-label">Designated Grammar Dictionary</label><input id="setting-grammar-dictionary" class="settings-input" type="text" list="grammar-dictionary-options" autocomplete="off"><datalist id="grammar-dictionary-options"></datalist></div>
+            <div class="settings-row"><button type="button" id="btn-test-grammar-setup" class="btn-secondary-action">Test Grammar Setup</button><span id="grammar-setup-status" class="grammar-setup-status" role="status"></span></div>
+          </details>
+          <div class="settings-row">
+            <span class="settings-label">Show JLPT Badge</span>
+            <label class="switch-control setting-checkbox-label">
+              <input type="checkbox" id="setting-show-jlpt" class="setting-checkbox switch-input" checked>
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+          <div class="settings-row">
+            <span class="settings-label">Show Verb Type</span>
+            <label class="switch-control setting-checkbox-label">
+              <input type="checkbox" id="setting-show-verb-type" class="setting-checkbox switch-input" checked>
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+          <div class="settings-row">
+            <span class="settings-label">Show History</span>
+            <label class="switch-control setting-checkbox-label">
+              <input type="checkbox" id="setting-show-history" class="setting-checkbox switch-input" checked>
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Keyboard Shortcuts Reference -->
+        <details id="shortcuts-settings-group" class="card-settings-group settings-group shortcuts-settings-details">
+          <summary class="settings-group-title shortcuts-settings-summary">Keyboard Shortcuts</summary>
+          <div class="shortcuts-content">
+            <div class="shortcuts-category">
+              <span class="shortcuts-category-title">Global &amp; Page Capture</span>
+              <div class="shortcuts-row">
+                <span class="shortcuts-desc">Open Kiroku Note side panel</span>
+                <span class="shortcuts-keys"><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd></span>
+              </div>
+              <div class="shortcuts-row">
+                <span class="shortcuts-desc">Start OCR crop / viewfinder</span>
+                <span class="shortcuts-keys"><kbd>Alt</kbd>+<kbd>O</kbd></span>
+              </div>
+              <div class="shortcuts-row">
+                <span class="shortcuts-desc">Analyze sentence for grammar</span>
+                <span class="shortcuts-keys"><kbd>Alt</kbd>+<kbd>G</kbd></span>
+              </div>
+              <div class="shortcuts-row">
+                <span class="shortcuts-desc">Cancel OCR crop / dismiss dialogs</span>
+                <span class="shortcuts-keys"><kbd>Esc</kbd></span>
+              </div>
+            </div>
+
+            <div class="shortcuts-category">
+              <span class="shortcuts-category-title">Card Editor &amp; Mining</span>
+              <div class="shortcuts-row">
+                <span class="shortcuts-desc">Save card to SQLite</span>
+                <span class="shortcuts-keys"><kbd>Ctrl</kbd>/<kbd>Cmd</kbd>+<kbd class="kbd-key">Enter</kbd></span>
+              </div>
+              <div class="shortcuts-row">
+                <span class="shortcuts-desc">Smart Save (Save &amp; Sync to Anki)</span>
+                <span class="shortcuts-keys"><kbd>Alt</kbd>+<kbd class="kbd-key">Enter</kbd></span>
+              </div>
+              <div class="shortcuts-row">
+                <span class="shortcuts-desc">Focus Expression / Word field</span>
+                <span class="shortcuts-keys"><kbd>Ctrl</kbd>/<kbd>Cmd</kbd>+<kbd>K</kbd></span>
+              </div>
+              <div class="shortcuts-row">
+                <span class="shortcuts-desc">Focus Meaning field</span>
+                <span class="shortcuts-keys"><kbd>Ctrl</kbd>/<kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd></span>
+              </div>
+              <div class="shortcuts-row">
+                <span class="shortcuts-desc">Close Settings / collapse optional fields</span>
+                <span class="shortcuts-keys"><kbd>Esc</kbd></span>
+              </div>
+            </div>
+
+            <div class="shortcuts-category">
+              <span class="shortcuts-category-title">Video &amp; Subtitles</span>
+              <div class="shortcuts-row">
+                <span class="shortcuts-desc">Previous / Next subtitle cue</span>
+                <span class="shortcuts-keys"><kbd>A</kbd> / <kbd>D</kbd></span>
+              </div>
+              <div class="shortcuts-row">
+                <span class="shortcuts-desc">Replay current subtitle cue</span>
+                <span class="shortcuts-keys"><kbd>S</kbd></span>
+              </div>
+              <div class="shortcuts-row">
+                <span class="shortcuts-desc">Play / Pause video</span>
+                <span class="shortcuts-keys"><kbd>Space</kbd></span>
+              </div>
+              <div class="shortcuts-row">
+                <span class="shortcuts-desc">Adjust subtitle offset (-100ms / +100ms)</span>
+                <span class="shortcuts-keys"><kbd>[</kbd> / <kbd>]</kbd></span>
+              </div>
+              <div class="shortcuts-row">
+                <span class="shortcuts-desc">Reset subtitle offset to 0ms</span>
+                <span class="shortcuts-keys"><kbd>\</kbd></span>
+              </div>
+            </div>
+
+            <div class="shortcuts-category">
+              <span class="shortcuts-category-title">Quick Add &amp; Ask Tab</span>
+              <div class="shortcuts-row">
+                <span class="shortcuts-desc">Switch Quick Add mode (Kana / English)</span>
+                <span class="shortcuts-keys"><kbd>F6</kbd> / <kbd>F7</kbd></span>
+              </div>
+              <div class="shortcuts-row">
+                <span class="shortcuts-desc">Navigate candidates / Ask modes</span>
+                <span class="shortcuts-keys"><kbd>&uarr;</kbd> / <kbd>&darr;</kbd></span>
+              </div>
+              <div class="shortcuts-row">
+                <span class="shortcuts-desc">Select candidate / Send Ask query</span>
+                <span class="shortcuts-keys"><kbd class="kbd-key">Enter</kbd></span>
+              </div>
+            </div>
+          </div>
+        </details>
+
+        <!-- Card Template Settings (Front / Back Side) -->
+        <div class="card-settings-group settings-group">
+          <span class="settings-group-title">Card Templates</span>
+          <div class="settings-row">
+            <span class="settings-label">Front: Show Reading</span>
+            <label class="switch-control setting-checkbox-label">
+              <input type="checkbox" id="setting-front-reading" class="setting-checkbox switch-input">
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+          <div class="settings-row">
+            <span class="settings-label">Front: Show Meaning</span>
+            <label class="switch-control setting-checkbox-label">
+              <input type="checkbox" id="setting-front-meaning" class="setting-checkbox switch-input">
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+          <div class="settings-row">
+            <span class="settings-label">Front: Show Kanji Reading</span>
+            <label class="switch-control setting-checkbox-label">
+              <input type="checkbox" id="setting-front-kanji-reading" class="setting-checkbox switch-input">
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+          <div class="settings-row">
+            <span class="settings-label">Front: Show Hint</span>
+            <label class="switch-control setting-checkbox-label">
+              <input type="checkbox" id="setting-front-hint" class="setting-checkbox switch-input">
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+          <div class="settings-row">
+            <span class="settings-label">Back: Show Reading</span>
+            <label class="switch-control setting-checkbox-label">
+              <input type="checkbox" id="setting-back-reading" class="setting-checkbox switch-input" checked>
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+          <div class="settings-row">
+            <span class="settings-label">Back: Show Meaning</span>
+            <label class="switch-control setting-checkbox-label">
+              <input type="checkbox" id="setting-back-meaning" class="setting-checkbox switch-input" checked>
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+          <div class="settings-row">
+            <span class="settings-label">Back: Show Hint</span>
+            <label class="switch-control setting-checkbox-label">
+              <input type="checkbox" id="setting-back-hint" class="setting-checkbox switch-input" checked>
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+          <div class="settings-row">
+            <label for="setting-furigana-mode" class="settings-label">Furigana</label>
+            <select id="setting-furigana-mode" class="deck-select-subtle settings-select">
+              <option value="all">All kanji</option>
+              <option value="advanced_only">Advanced-only (N3+)</option>
+              <option value="none">None</option>
+            </select>
+          </div>
+          <div class="settings-row deck-template-save-row" style="margin-top: 8px;">
+            <button type="button" id="btn-save-deck-template" class="btn-save-deck-template btn-secondary" title="Save current settings as default for this deck">
+              Save as default for this deck
+            </button>
+            <span id="deck-template-status" class="deck-template-status" hidden>Saved!</span>
+          </div>
+        </div>
+
+        <!-- Yomitan Dictionaries -->
+        <div class="card-settings-group dict-settings-group settings-group">
+          <div class="dict-settings-header-row" style="display:flex; justify-content:space-between; align-items:center;">
+            <span class="settings-group-title">Dictionary (Yomitan)</span>
+            <button type="button" id="btn-refresh-dict-list" class="btn-refresh-dict-list" title="Scan Yomitan for available dictionaries">↻ Refresh</button>
+          </div>
+          <div class="settings-subtext">Choose which dictionary sources appear in Reference View.</div>
+          <div class="dict-selection-toolbar">
+            <button type="button" id="btn-dict-select-all" class="btn-dict-quick-select">Select All</button>
+            <button type="button" id="btn-dict-clear-all" class="btn-dict-quick-select">Clear All</button>
+            <span id="dict-selected-count-label" class="dict-selected-count">Selected: 0</span>
+          </div>
+          <div id="dict-selection-list-container" class="dict-selection-list-container">
+            <div id="dict-selection-empty" class="dict-selection-empty" hidden>No dictionaries discovered yet. Look up words or click Refresh.</div>
+            <div id="dict-selection-items" class="dict-selection-items" role="group" aria-label="Available Yomitan dictionaries"></div>
+          </div>
+        </div>
+
+
+        <!-- Section Order Details (Maintains customizable layout capability) -->
+        <details class="settings-section-order-details">
+          <summary class="settings-order-summary">Section Layout Order</summary>
+          <div id="layout-sections-list" class="layout-sections-list" role="list" aria-label="Card sections order"></div>
+          <div class="layout-settings-footer">
+            <button type="button" id="btn-reset-layout" class="btn-reset-layout">Reset to Default</button>
+          </div>
+        </details>
+
+      </div>
+    </div>
+
+    <!-- Shared modal stays outside tab panels so it can open from Settings. -->
+    <!-- REGION: Jimaku Search Modal -->
+    <div id="jimaku-search-modal" class="jimaku-modal" role="dialog" aria-modal="true" aria-label="Search Japanese Subtitles" hidden>
+      <div class="jimaku-modal-header">
+        <div class="jimaku-modal-title-row">
+          <span class="jimaku-icon" aria-hidden="true">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="5"/><path d="M11 11l4 4"/></svg>
+          </span>
+          <h3 class="jimaku-modal-title">Search Subtitles (Jimaku)</h3>
+        </div>
+        <button type="button" id="btn-close-jimaku-modal" class="btn-close-modal" title="Close subtitle search" aria-label="Close subtitle search">&times;</button>
+      </div>
+      <div class="jimaku-api-key-section">
+        <label for="jimaku-api-key-input" class="jimaku-label">API Key <span class="jimaku-hint">(stored locally)</span></label>
+        <div class="jimaku-key-row">
+          <input type="password" id="jimaku-api-key-input" class="jimaku-input" placeholder="Enter Jimaku API Key…" autocomplete="off">
+          <button type="button" id="btn-save-jimaku-key" class="btn-jimaku-action">Save</button>
+        </div>
+        <span id="jimaku-key-status" class="jimaku-status-note"></span>
+      </div>
+      <div class="jimaku-download-path-section">
+        <label for="jimaku-download-folder-input" class="jimaku-label">Download Subfolder / Destination</label>
+        <div class="jimaku-folder-row">
+          <input type="text" id="jimaku-download-folder-input" class="jimaku-input" placeholder="e.g. KirokuSubtitles or Subtitles" value="KirokuSubtitles" autocomplete="off">
+        </div>
+        <div class="jimaku-options-row">
+          <label class="toggle-control" for="toggle-save-subtitle-disk">
+            <input type="checkbox" id="toggle-save-subtitle-disk" class="toggle-checkbox" checked>
+            <span class="toggle-label">Auto-save downloaded subtitles to folder</span>
+          </label>
+        </div>
+      </div>
+      <div class="jimaku-search-section">
+        <label for="jimaku-search-input" class="jimaku-label">Anime / Media Title</label>
+        <div class="jimaku-search-row">
+          <input type="text" id="jimaku-search-input" class="jimaku-input" placeholder="e.g. Frieren, 葬送のフリーレン…" autocomplete="off">
+          <button type="button" id="btn-jimaku-search" class="btn-jimaku-primary">Search</button>
+        </div>
+      </div>
+      <div id="jimaku-status-message" class="jimaku-status-message" hidden></div>
+      <div id="jimaku-results-container" class="jimaku-results-container" hidden>
+        <div class="jimaku-results-header">Search Results:</div>
+        <div id="jimaku-results-list" class="jimaku-results-list" role="list"></div>
+      </div>
+      <div id="jimaku-files-container" class="jimaku-files-container" hidden>
+        <div class="jimaku-files-header-row">
+          <span id="jimaku-selected-entry-title" class="jimaku-entry-title"></span>
+          <button type="button" id="btn-back-to-results" class="btn-jimaku-back">← Back</button>
+        </div>
+        <div id="jimaku-files-list" class="jimaku-files-list" role="list"></div>
+      </div>
+    </div>
+
+    <!-- 5-Second Undo Toast on History Deletion (T3-C) -->
+    <div id="undo-toast" class="undo-toast" role="status" aria-live="polite" hidden>
+      <span id="undo-toast-message" class="undo-toast-message"></span>
+      <button type="button" id="btn-undo-delete" class="btn-undo-delete">Undo</button>
+    </div>
+
+  </main>
+  <script src="../lib/subtitle-parser.js"></script>
+  <script src="../lib/subtitle-provider.js"></script>
+  <script src="../lib/jimaku-provider.js"></script>
+  <script src="../lib/ocr-cropper.js"></script>
+  <script src="../lib/wanakana.js"></script>
+  <script src="../lib/yomitan-reference-renderer.js"></script>
+  <script src="modules/core.js"></script>
+  <script src="modules/dictionaries.js"></script>
+  <script src="modules/card-preview.js"></script>
+  <script src="modules/card-editor.js"></script>
+  <script src="modules/text-mining.js"></script>
+  <script src="modules/history.js"></script>
+  <script src="modules/video-messaging.js"></script>
+  <script src="modules/subtitle-source.js"></script>
+  <script src="modules/jimaku.js"></script>
+  <script src="modules/annotation.js"></script>
+  <script src="modules/missed-words.js"></script>
+  <script src="modules/cue-search.js"></script>
+  <script src="modules/video-hero.js"></script>
+  <script src="modules/messaging.js"></script>
+  <script src="modules/layout.js"></script>
+  <script src="modules/ask.js"></script>
+  <!-- Anime Workspace (G5) -->
+  <script src="anime/transcript.js"></script>
+  <script src="anime/episode-map.js"></script>
+  <script src="anime/session.js"></script>
+  <script src="sidepanel.js"></script>
+</body>
+</html>

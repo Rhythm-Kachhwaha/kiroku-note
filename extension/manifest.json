@@ -1,0 +1,127 @@
+{
+  "manifest_version": 3,
+  "name": "Kiroku Note",
+  "version": "2.1.0",
+  "description": "Local-first Japanese vocabulary mining.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsuZvv489mSlMrfNRls8Up++e/YBVMinBx4d7fRQJRZuqYhyH91EZTs3YDV9GR6/h6DJBEWxR6pyRYANl0YUAZhSfEYdfYZc09UnP0E5296PNedrB6FQ/vENjWHtkfkNmIWSmdKReSHcHtC3QlsZ/Z0nEDfGnQgRjgaNQ98vID449dQHJ2nZFWx/tbhJYpNPADjreW1IZ7Ohf/1Grez10HuKOJHaqlwpXww1uur98OkuqY9j+PBXDRDWMWlLBa6I5XWV4HQ/IGh6hneBCm00lD7DLGQug54nEMMUiqSVAQm/29fidiu+uNjnbc8xsX3P45pmErootDLfS92AMkVIgqQIDAQAB",
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    },
+    "default_title": "Open Kiroku Note",
+    "default_popup": "action/popup.html"
+  },
+  "permissions": [
+    "sidePanel",
+    "activeTab",
+    "scripting",
+    "tabs",
+    "clipboardRead",
+    "storage",
+    "alarms",
+    "identity"
+  ],
+  "commands": {
+    "open-side-panel": {
+      "suggested_key": {
+        "default": "Alt+Shift+K"
+      },
+      "description": "Open Kiroku Note side panel"
+    }
+  },
+  "host_permissions": [
+    "http://127.0.0.1:21828/*",
+    "*://*.youtube.com/*",
+    "*://*.netflix.com/*",
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "side_panel": {
+    "default_path": "sidepanel/sidepanel.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content/capture-utils.js",
+        "content/hud/hud-popup.js",
+        "content/toast.js",
+        "content/content.js",
+        "content/reader/page_parser.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true,
+      "match_about_blank": true
+    },
+    {
+      "matches": [
+        "*://*.youtube.com/*"
+      ],
+      "js": [
+        "content/adapters/youtube-adapter.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "*://*.netflix.com/*"
+      ],
+      "js": [
+        "content/adapters/netflix-adapter.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "*://*.youtube.com/*"
+      ],
+      "js": [
+        "content/adapters/youtube-bridge.js"
+      ],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content/fullscreen-hook.js"
+      ],
+      "world": "MAIN",
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_about_blank": true
+    }
+  ],
+  "externally_connectable": {
+    "matches": [
+      "https://kiroku-note.rhythmkach.workers.dev/*",
+      "https://*.workers.dev/*",
+      "https://*.kiroku.app/*"
+    ]
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "auth.html",
+        "auth.js"
+      ],
+      "matches": [
+        "https://kiroku-note.rhythmkach.workers.dev/*",
+        "https://accounts.google.com/*"
+      ]
+    }
+  ]
+}
