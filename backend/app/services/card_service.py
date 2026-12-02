@@ -539,19 +539,35 @@ class CardService:
                 except Exception as err:
                     logger.debug("Lazy kanji lookup failed on sync for '%s': %s", card.expression, err)
 
+        example_sentence = card.example_sentence
+        example_translation = card.example_translation
+        examples = card.examples
+        if not example_sentence and not examples and card.expression and hasattr(self.yomitan, "identify") and hasattr(self.yomitan, "enrich"):
+            try:
+                term = self.yomitan.identify(card.expression)
+                enriched = self.yomitan.enrich(term)
+                if enriched and getattr(enriched, "examples", None):
+                    examples = enriched.examples
+                    first_ex = examples[0] if isinstance(examples, list) and examples else None
+                    if isinstance(first_ex, dict):
+                        example_sentence = str(first_ex.get("japanese") or first_ex.get("ja") or first_ex.get("sentence") or "").strip()
+                        example_translation = str(first_ex.get("english") or first_ex.get("en") or first_ex.get("translation") or "").strip()
+            except Exception as ex_err:
+                logger.debug("Lazy example lookup failed on sync for '%s': %s", card.expression, ex_err)
+
         return {
             "expression": card.expression,
             "reading": card.reading,
             "meaning": card.meaning,
             "hint": card.hint,
-            "example_sentence": card.example_sentence,
-            "example_translation": card.example_translation,
+            "example_sentence": example_sentence,
+            "example_translation": example_translation,
             "image": clean_image_file or card.image,
             "audio": clean_audio_file or card.audio,
             "tags": card.tags,
             "notes": card.notes,
             "entries": card.entries,
-            "examples": card.examples,
+            "examples": examples,
             "kanji_entries": kanji_entries,
             "card_settings": card.card_settings,
             "jlpt_level": card_jlpt,
@@ -668,9 +684,10 @@ class CardService:
         self.repository.mark_syncing(card_id)
 
         try:
+            target_deck = self._resolve_target_deck(card.deck_name)
             # 1. Duplicate check in Anki: first in target deck, then in any deck
             existing_note_id = self.anki.find_existing_note(
-                deck_name=card.deck_name,
+                deck_name=target_deck,
                 expression=card.expression,
                 reading=card.reading,
             )
@@ -728,7 +745,7 @@ class CardService:
             explicit_model = card.model_name.strip() if card.model_name and card.model_name.strip() else None
 
             new_note_id = self.anki.add_note(
-                deck_name=card.deck_name,
+                deck_name=target_deck,
                 card_data=card_data,
                 tags=tags_list,
                 model_name=explicit_model,
