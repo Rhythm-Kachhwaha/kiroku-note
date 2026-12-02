@@ -487,24 +487,61 @@ export class ApiClient {
     return this.request('/api/known-words');
   }
 
-  _syncKnownWordsToCloud(path, method, body = null) {
+  async _getCloudAuthToken() {
     try {
-      if (typeof window === 'undefined' || !window.desktopAPI?.api?.request) return;
-      const token = (typeof window.kirokuCloudAuth?.getToken === 'function' && window.kirokuCloudAuth.getToken()) ||
-        (typeof localStorage !== 'undefined' && (localStorage.getItem('kiroku_cloud_token') || localStorage.getItem('kiroku_auth_token'))) ||
-        '';
-      if (!token || typeof fetch !== 'function') return;
-      const workerUrl = (typeof localStorage !== 'undefined' && localStorage.getItem('kiroku_worker_url')) || 'https://kiroku-note.rhythmkach.workers.dev';
-      const opts = {
-        method,
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
+      if (typeof window !== 'undefined' && window.desktopAPI?.auth?.getSession) {
+        const session = await window.desktopAPI.auth.getSession().catch(() => null);
+        if (session?.token) return String(session.token).trim();
+      }
+      if (typeof window !== 'undefined' && typeof window.kirokuCloudAuth?.getToken === 'function') {
+        const t = window.kirokuCloudAuth.getToken();
+        if (t) return String(t).trim();
+      }
+      if (typeof localStorage !== 'undefined') {
+        let saved = (
+          localStorage.getItem('kiroku_auth_token') ||
+          localStorage.getItem('kiroku_cloud_token') ||
+          localStorage.getItem('token') ||
+          ''
+        ).replace(/^"|"$/g, '').trim();
+        if (saved) return saved;
+        for (const key of ['kiroku_auth_session', 'kiroku:auth-user']) {
+          const raw = localStorage.getItem(key);
+          if (raw) {
+            try {
+              const parsed = JSON.parse(raw);
+              if (parsed?.token) return String(parsed.token).trim();
+            } catch (_) {}
+          }
         }
-      };
-      if (body !== null) opts.body = JSON.stringify(body);
-      fetch(`${workerUrl.replace(/\/+$/, '')}${path}`, opts).catch(() => {});
+      }
+      if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+        const data = await chrome.storage.local.get(['kiroku_auth_token', 'kiroku.cloud.auth_token']).catch(() => ({}));
+        const t = data?.kiroku_auth_token || data?.['kiroku.cloud.auth_token'];
+        if (t) return String(t).trim();
+      }
     } catch (_) {}
+    return '';
+  }
+
+  _syncKnownWordsToCloud(path, method, body = null) {
+    (async () => {
+      try {
+        if (typeof window === 'undefined' || !window.desktopAPI?.api?.request) return;
+        const token = await this._getCloudAuthToken();
+        if (!token || typeof fetch !== 'function') return;
+        const workerUrl = (typeof localStorage !== 'undefined' && localStorage.getItem('kiroku_worker_url')) || 'https://kiroku-note.rhythmkach.workers.dev';
+        const opts = {
+          method,
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`
+          }
+        };
+        if (body !== null) opts.body = JSON.stringify(body);
+        await fetch(`${workerUrl.replace(/\/+$/, '')}${path}`, opts);
+      } catch (_) {}
+    })();
   }
 
   async markKnownWord(word) {
