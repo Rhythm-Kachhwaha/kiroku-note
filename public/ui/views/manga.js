@@ -456,12 +456,30 @@ export class MangaView {
       this._resizeRafId = null;
       if (this.activeMode !== 'reader' || !this.container) return;
       if (this.interactionState === 'two-pointer' || this.pinchInitialDistance) return;
-      if (this.zoomMode === 'width' || this.zoomMode === 'custom') {
+      if (this.zoomMode === 'width' || this.zoomMode === 'custom' || this.zoomMode === 'fit') {
         this.applyZoom();
       } else if (this.detectedBubbles.length > 0) {
         this.renderBubbleOverlays();
       }
     });
+  }
+
+  _clampCanvasDimensions(width, height, maxArea = 12000000, maxDim = 4096) {
+    const w = Math.max(1, Number(width) || 1);
+    const h = Math.max(1, Number(height) || 1);
+    let scale = 1;
+    if (w > maxDim || h > maxDim) {
+      scale = Math.min(scale, maxDim / w, maxDim / h);
+    }
+    const area = (w * scale) * (h * scale);
+    if (area > maxArea) {
+      scale *= Math.sqrt(maxArea / area);
+    }
+    return {
+      width: Math.max(1, Math.floor(w * scale)),
+      height: Math.max(1, Math.floor(h * scale)),
+      scale
+    };
   }
 
   _cancelActivePdfRenders() {
@@ -835,6 +853,13 @@ export class MangaView {
     this.checkSharedMangaPayload();
     this.fetchCloudBooks().catch(() => {});
     if (this.activeMode === 'reader' && this.currentBook) {
+      const viewContainer = this.container?.closest('#view-container') || document.getElementById('view-container');
+      if (viewContainer) {
+        viewContainer.classList.add('manga-reader-active');
+      }
+      if (typeof document !== 'undefined' && document.body) {
+        document.body.classList.add('manga-reader-active');
+      }
       this.renderCurrentPage();
     }
   }
@@ -3258,8 +3283,14 @@ export class MangaView {
       }
       if (book.type === 'pdf') {
         await this.initPdfFromBuffer(book, buffer);
+        if (!this.pdfDoc) {
+          throw new Error('Could not initialize PDF document');
+        }
       } else if (book.type === 'cbz') {
         await this.initCbzFromBuffer(book, buffer);
+        if (!Array.isArray(this.cbzImageEntries) || this.cbzImageEntries.length === 0) {
+          throw new Error('No readable pages found in CBZ archive');
+        }
       } else if (book.type === 'image') {
         this._imageBuffer = buffer;
         book.pageCount = 1;
@@ -3288,6 +3319,9 @@ export class MangaView {
       this.render();
     } catch (err) {
       console.error('[MangaView] Failed to load book:', err);
+      this.activeMode = 'library';
+      this.currentBook = null;
+      this.showToast(`Failed to open "${book.title || 'volume'}": ${err?.message || 'Unable to render pages'}`);
     } finally {
       this.hideLoading();
     }
@@ -3500,32 +3534,32 @@ export class MangaView {
   async initPdfFromBuffer(book, arrayBuffer) {
     await this.ensurePdfJsLoaded();
     if (typeof window.pdfjsLib === 'undefined') {
-      console.warn('[MangaView] pdf.js not loaded on window.');
-      return;
+      throw new Error('PDF viewer engine unavailable.');
     }
     ensurePdfWorker();
+    const useWorker = typeof window !== 'undefined' && window.location?.protocol !== 'file:';
+    const dataCopy = arrayBuffer.slice ? arrayBuffer.slice(0) : new Uint8Array(arrayBuffer).buffer;
     try {
-      const dataCopy = arrayBuffer.slice ? arrayBuffer.slice(0) : new Uint8Array(arrayBuffer).buffer;
-      try {
-        const loadingTask = window.pdfjsLib.getDocument({
-          data: dataCopy,
-          cMapUrl: '/ui/vendor/cmaps/',
-          cMapPacked: true
-        });
-        this.pdfDoc = await loadingTask.promise;
-      } catch (workerErr) {
-        console.warn('[MangaView] Worker load failed, trying fallback without worker:', workerErr);
-        const fallbackCopy = arrayBuffer.slice ? arrayBuffer.slice(0) : new Uint8Array(arrayBuffer).buffer;
-        const fallbackTask = window.pdfjsLib.getDocument({
-          data: fallbackCopy,
-          disableWorker: true
-        });
-        this.pdfDoc = await fallbackTask.promise;
-      }
-      book.pageCount = this.pdfDoc.numPages;
-    } catch (err) {
-      console.error('[MangaView] Failed to load PDF:', err);
+      const loadingTask = window.pdfjsLib.getDocument({
+        data: dataCopy,
+        disableAutoFetch: true,
+        disableStream: true,
+        disableWorker: !useWorker
+      });
+      this.pdfDoc = await loadingTask.promise;
+    } catch (workerErr) {
+      if (!useWorker) throw workerErr;
+      console.warn('[MangaView] Worker load failed, trying fallback without worker:', workerErr);
+      const fallbackCopy = arrayBuffer.slice ? arrayBuffer.slice(0) : new Uint8Array(arrayBuffer).buffer;
+      const fallbackTask = window.pdfjsLib.getDocument({
+        data: fallbackCopy,
+        disableAutoFetch: true,
+        disableStream: true,
+        disableWorker: true
+      });
+      this.pdfDoc = await fallbackTask.promise;
     }
+    book.pageCount = this.pdfDoc.numPages;
   }
 
   async ensureJSZipLoaded() {
@@ -3555,31 +3589,26 @@ export class MangaView {
   async initCbzFromBuffer(book, arrayBuffer) {
     await this.ensureJSZipLoaded();
     if (typeof window.JSZip === 'undefined') {
-      console.warn('[MangaView] JSZip not loaded on window.');
-      return;
+      throw new Error('Archive viewer engine (JSZip) unavailable.');
     }
-    try {
-      const zip = new window.JSZip();
-      this.cbzZip = await zip.loadAsync(arrayBuffer);
+    const zip = new window.JSZip();
+    this.cbzZip = await zip.loadAsync(arrayBuffer);
 
-      const validExts = ['.jpg', '.jpeg', '.png', '.webp', '.avif', '.gif'];
-      const imageEntries = [];
+    const validExts = ['.jpg', '.jpeg', '.png', '.webp', '.avif', '.gif'];
+    const imageEntries = [];
 
-      this.cbzZip.forEach((relativePath, zipEntry) => {
-        if (!zipEntry.dir) {
-          const lower = relativePath.toLowerCase();
-          if (validExts.some(ext => lower.endsWith(ext))) {
-            imageEntries.push(zipEntry);
-          }
+    this.cbzZip.forEach((relativePath, zipEntry) => {
+      if (!zipEntry.dir) {
+        const lower = relativePath.toLowerCase();
+        if (validExts.some(ext => lower.endsWith(ext))) {
+          imageEntries.push(zipEntry);
         }
-      });
+      }
+    });
 
-      imageEntries.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
-      this.cbzImageEntries = imageEntries;
-      book.pageCount = Math.max(1, imageEntries.length);
-    } catch (err) {
-      console.error('[MangaView] Failed to load CBZ:', err);
-    }
+    imageEntries.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+    this.cbzImageEntries = imageEntries;
+    book.pageCount = Math.max(1, imageEntries.length);
   }
 
   async generateCrispCover(book, force = false) {
@@ -3948,10 +3977,14 @@ export class MangaView {
         // Single Page
         const page = await this.pdfDoc.getPage(pageNumber);
         if (isStale()) return;
-        const viewport = page.getViewport({ scale: 2.0 });
-        canvas.width = viewport.width;
-        canvas.height = viewport.height;
+        const baseVp = page.getViewport({ scale: 1.0 });
+        const clamped = this._clampCanvasDimensions(baseVp.width * 2.0, baseVp.height * 2.0);
+        const renderScale = 2.0 * clamped.scale;
+        const viewport = page.getViewport({ scale: renderScale });
+        canvas.width = Math.max(1, Math.round(viewport.width));
+        canvas.height = Math.max(1, Math.round(viewport.height));
         const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('Canvas 2D context unavailable');
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         const renderTask = page.render({ canvasContext: ctx, viewport });
         if (isMainCanvas) this._activePdfRenderTasks.push(renderTask);
@@ -3967,23 +4000,32 @@ export class MangaView {
         const leftPage = await this.pdfDoc.getPage(pageNumber + 1);
         if (isStale()) return;
 
-        const vpR = rightPage.getViewport({ scale: 2.0 });
-        const vpL = leftPage.getViewport({ scale: 2.0 });
+        const baseVpR = rightPage.getViewport({ scale: 1.0 });
+        const baseVpL = leftPage.getViewport({ scale: 1.0 });
+        const rawW = (baseVpR.width + baseVpL.width) * 2.0;
+        const rawH = Math.max(baseVpR.height, baseVpL.height) * 2.0;
+        const clamped = this._clampCanvasDimensions(rawW, rawH);
+        const renderScale = 2.0 * clamped.scale;
 
-        const totalWidth = vpR.width + vpL.width;
-        const maxHeight = Math.max(vpR.height, vpL.height);
+        const vpR = rightPage.getViewport({ scale: renderScale });
+        const vpL = leftPage.getViewport({ scale: renderScale });
+
+        const totalWidth = Math.max(1, Math.round(vpR.width + vpL.width));
+        const maxHeight = Math.max(1, Math.round(Math.max(vpR.height, vpL.height)));
 
         const offCanvasL = document.createElement('canvas');
-        offCanvasL.width = vpL.width;
-        offCanvasL.height = vpL.height;
+        offCanvasL.width = Math.max(1, Math.round(vpL.width));
+        offCanvasL.height = Math.max(1, Math.round(vpL.height));
         const offCtxL = offCanvasL.getContext('2d');
+        if (!offCtxL) throw new Error('Canvas 2D context unavailable');
         const taskL = leftPage.render({ canvasContext: offCtxL, viewport: vpL });
         if (isMainCanvas) this._activePdfRenderTasks.push(taskL);
 
         const offCanvasR = document.createElement('canvas');
-        offCanvasR.width = vpR.width;
-        offCanvasR.height = vpR.height;
+        offCanvasR.width = Math.max(1, Math.round(vpR.width));
+        offCanvasR.height = Math.max(1, Math.round(vpR.height));
         const offCtxR = offCanvasR.getContext('2d');
+        if (!offCtxR) throw new Error('Canvas 2D context unavailable');
         const taskR = rightPage.render({ canvasContext: offCtxR, viewport: vpR });
         if (isMainCanvas) this._activePdfRenderTasks.push(taskR);
 
@@ -3997,21 +4039,25 @@ export class MangaView {
         canvas.width = totalWidth;
         canvas.height = maxHeight;
         const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('Canvas 2D context unavailable');
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(offCanvasL, 0, 0);
-        ctx.drawImage(offCanvasR, vpL.width, 0);
+        ctx.drawImage(offCanvasR, offCanvasL.width, 0);
 
         offCanvasL.width = 0; offCanvasL.height = 0;
         offCanvasR.width = 0; offCanvasR.height = 0;
 
         if (isMainCanvas) {
-          this._currentSpreadLeftPageWidth = vpL.width;
+          this._currentSpreadLeftPageWidth = offCanvasL.width || Math.round(vpL.width);
           this.currentImage = canvas;
         }
       }
     } catch (err) {
       if (err?.name === 'RenderingCancelledException') return;
       console.error('[MangaView] Failed to render PDF spread:', err);
+      if (isMainCanvas) {
+        this.showToast(`Failed to render PDF page ${pageNumber}: ${err?.message || 'Canvas error'}`);
+      }
     }
   }
 
@@ -4078,11 +4124,15 @@ export class MangaView {
           cleanup();
           return;
         }
-        canvas.width = img.naturalWidth || img.width;
-        canvas.height = img.naturalHeight || img.height;
+        const natW = img.naturalWidth || img.width;
+        const natH = img.naturalHeight || img.height;
+        const clamped = this._clampCanvasDimensions(natW, natH);
+        canvas.width = clamped.width;
+        canvas.height = clamped.height;
         const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('Canvas 2D context unavailable');
         ctx.clearRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(img, 0, 0);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
         cleanup();
         if (isMainCanvas) {
           this._currentSpreadLeftPageWidth = 0;
@@ -4108,24 +4158,34 @@ export class MangaView {
 
         const totalWidth = wL + wR;
         const maxHeight = Math.max(hL, hR);
+        const clamped = this._clampCanvasDimensions(totalWidth, maxHeight);
+        const drawScale = clamped.scale;
+        const scaledWL = Math.max(1, Math.round(wL * drawScale));
+        const scaledHL = Math.max(1, Math.round(hL * drawScale));
+        const scaledWR = Math.max(1, Math.round(wR * drawScale));
+        const scaledHR = Math.max(1, Math.round(hR * drawScale));
 
-        canvas.width = totalWidth;
-        canvas.height = maxHeight;
+        canvas.width = scaledWL + scaledWR;
+        canvas.height = Math.max(scaledHL, scaledHR);
         const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('Canvas 2D context unavailable');
         ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-        ctx.drawImage(imgLeft, 0, 0);
-        ctx.drawImage(imgRight, wL, 0);
+        ctx.drawImage(imgLeft, 0, 0, scaledWL, scaledHL);
+        ctx.drawImage(imgRight, scaledWL, 0, scaledWR, scaledHR);
         cleanR();
         cleanL();
 
         if (isMainCanvas) {
-          this._currentSpreadLeftPageWidth = wL;
+          this._currentSpreadLeftPageWidth = scaledWL;
           this.currentImage = canvas;
         }
       }
     } catch (err) {
       console.error('[MangaView] Failed to render CBZ spread:', err);
+      if (isMainCanvas) {
+        this.showToast(`Failed to render page ${pageNumber}: ${err?.message || 'Canvas error'}`);
+      }
     }
   }
 
@@ -4136,11 +4196,16 @@ export class MangaView {
       reader.onload = (e) => {
         const img = new Image();
         img.onload = () => {
-          canvas.width = img.naturalWidth || img.width;
-          canvas.height = img.naturalHeight || img.height;
+          const natW = img.naturalWidth || img.width;
+          const natH = img.naturalHeight || img.height;
+          const clamped = this._clampCanvasDimensions(natW, natH);
+          canvas.width = clamped.width;
+          canvas.height = clamped.height;
           const ctx = canvas.getContext('2d');
-          ctx.clearRect(0, 0, canvas.width, canvas.height);
-          ctx.drawImage(img, 0, 0);
+          if (ctx) {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          }
           this.currentImage = canvas;
           resolve();
         };
@@ -7867,7 +7932,9 @@ export class MangaView {
           this.books = bookList;
           this.library = bookList;
           this.saveLibrary();
-          this.render();
+          if (this.activeMode === 'library') {
+            this.render();
+          }
         }
         return res.books;
       }

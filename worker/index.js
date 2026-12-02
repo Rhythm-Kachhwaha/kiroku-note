@@ -621,9 +621,16 @@ app.post('/api/user/manga/:book_id/upload/verify', async (c) => {
     return c.json({ error: 'Final file checksum mismatch', expected: expectedHash, provided: fileHash }, 400);
   }
 
-  // Verify all chunks for this generation exist and are contiguous
+  // Verify all chunks for this generation exist and are contiguous without pulling multi-MB chunk_data blobs into Worker memory
   const chunksRes = await queryTurso(c, `
-    SELECT chunk_index, generation_id, chunk_hash, chunk_data FROM user_manga_chunks
+    SELECT chunk_index, generation_id, chunk_hash,
+      LENGTH(chunk_data) AS b64_len,
+      CASE
+        WHEN chunk_data LIKE '%==' THEN 2
+        WHEN chunk_data LIKE '%=' THEN 1
+        ELSE 0
+      END AS b64_pad
+    FROM user_manga_chunks
     WHERE user_id = ? AND book_id = ?
     ORDER BY chunk_index ASC
   `, [userId, bookId]);
@@ -652,12 +659,12 @@ app.post('/api/user/manga/:book_id/upload/verify', async (c) => {
     const r = matchingChunks[i];
     const chunkIdx = Number(r[0]?.value ?? r[0]);
     const storedChunkHash = String(r[2]?.value ?? r[2] ?? '');
-    const chunkData = String(r[3]?.value ?? r[3] ?? '');
+    const b64Len = Number(r[3]?.value ?? r[3] ?? 0);
+    const b64Pad = Number(r[4]?.value ?? r[4] ?? 0);
 
-    // Reconstruct byte length from base64
-    if (chunkData) {
-      const padding = chunkData.endsWith('==') ? 2 : (chunkData.endsWith('=') ? 1 : 0);
-      const byteLen = Math.floor((chunkData.length * 3) / 4) - padding;
+    // Reconstruct byte length from base64 length and padding
+    if (b64Len > 0) {
+      const byteLen = Math.floor((b64Len * 3) / 4) - b64Pad;
       totalReconstructedBytes += Math.max(0, byteLen);
     }
 

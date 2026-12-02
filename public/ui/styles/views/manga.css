@@ -489,6 +489,7 @@ body.manga-fullscreen-active #view-container {
 
 #view-container:has(.router-view-host:not([hidden]) .manga-immersion-reader),
 .router-view-host:not([hidden]):has(.manga-immersion-reader),
+body.manga-reader-active #view-container > .router-view-host:not([hidden]),
 #manga-view:has(.manga-immersion-reader),
 #view-container.manga-reader-active {
   height: calc(100vh - var(--chrome-top-height, 48px) - env(safe-area-inset-top, 0px)) !important;
@@ -1132,6 +1133,7 @@ body.manga-fullscreen-active #view-container {
 .manga-canvas {
   max-width: 100%;
   max-height: calc(100vh - 180px);
+  max-height: calc(100dvh - 130px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
   object-fit: contain;
   display: block;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6);

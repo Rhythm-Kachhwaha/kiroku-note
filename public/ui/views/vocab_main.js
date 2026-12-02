@@ -1073,16 +1073,18 @@ export class VocabMainView {
   }
 
   async handleSegmentSelect(segment) {
+    const root = this.container || document;
     const tabCapture = document.getElementById('vocab-tab-capture');
     const tabInventory = document.getElementById('vocab-tab-inventory');
-    const workspace = this.container?.querySelector('.vocab-workspace-split');
-    const workspaceToolbar = this.container?.querySelector('.vocab-workspace-toolbar');
-    const searchSection = this.container?.querySelector('.vocab-search-section');
+    const workspace = root.querySelector('.vocab-workspace-split');
+    const workspaceToolbar = root.querySelector('.vocab-workspace-toolbar');
+    const searchSection = root.querySelector('.vocab-search-section');
     const invMount = document.getElementById('vocab-inventory-mount');
     const btnQuickAdd = document.getElementById('btn-toggle-quick-add');
 
     if (segment === 'inventory') {
       this.activeSegment = 'inventory';
+      if (this.container) this.container.classList.add('is-inventory-active');
       if (tabCapture) { tabCapture.classList.remove('is-active'); tabCapture.setAttribute('aria-selected', 'false'); }
       if (tabInventory) { tabInventory.classList.add('is-active'); tabInventory.setAttribute('aria-selected', 'true'); }
       if (workspace) workspace.style.display = 'none';
@@ -1109,6 +1111,7 @@ export class VocabMainView {
       }
     } else {
       this.activeSegment = 'capture';
+      if (this.container) this.container.classList.remove('is-inventory-active');
       if (tabCapture) { tabCapture.classList.add('is-active'); tabCapture.setAttribute('aria-selected', 'true'); }
       if (tabInventory) { tabInventory.classList.remove('is-active'); tabInventory.setAttribute('aria-selected', 'false'); }
       if (workspace) workspace.style.display = '';

@@ -16,8 +16,10 @@ import {
   storeNotebookPdf
 } from '../ui/services/notes_storage.js';
 import { downloadMangaChunks, uploadMangaChunks } from '../ui/services/manga_transfer.js';
-import { deleteBookFile, getBookFileBuffer } from '../ui/services/manga_storage.js';
+import { deleteBookFile, getBookFileBuffer, storeBookFile } from '../ui/services/manga_storage.js';
 import type { NoteFolder, NotePage, Notebook } from './types';
+
+const NOTES_PDF_CHUNK_SIZE = 768 * 1024;
 
 const DEFAULT_WORKER_URL = 'https://kiroku-note.rhythmkach.workers.dev';
 const SYNCED_FOLDER_IDS_KEY = 'kiroku.notes.synced_folder_ids_v1';
@@ -195,10 +197,24 @@ export async function flushNotesOutbox(apiClient: any): Promise<{ ok: boolean; l
             } else if (item.type === 'folder_delete') {
               await reqFn(`/api/user/notes/folders/${encodeURIComponent(item.folderId)}`, { method: 'DELETE' });
             } else if (item.type === 'pdf_upload') {
-              const buf = (await getNotebookPdf(item.notebookId)) as ArrayBuffer | null;
-              if (buf && buf.byteLength > 0) {
-                const upRes = await uploadMangaChunks(notePdfCloudId(item.notebookId), buf, {
-                  requestFn: reqFn
+              const cloudId = notePdfCloudId(item.notebookId);
+              let buf = (await getNotebookPdf(item.notebookId)) as ArrayBuffer | null;
+              if (!buf || buf.byteLength === 0) {
+                buf = (await getBookFileBuffer(cloudId)) as ArrayBuffer | null;
+                if (buf && buf.byteLength > 0) {
+                  await storeNotebookPdf(item.notebookId, buf).catch(() => {});
+                }
+              }
+              if (!buf || buf.byteLength === 0) {
+                const notebooks = (await listNotebooks()) as Notebook[];
+                const nb = notebooks.find((n) => n.id === item.notebookId);
+                if (nb && nb.hasPdf) {
+                  throw new Error(`Local PDF data missing for "${nb.title}"`);
+                }
+              } else {
+                const upRes = await uploadMangaChunks(cloudId, buf, {
+                  requestFn: reqFn,
+                  chunkSize: NOTES_PDF_CHUNK_SIZE
                 });
                 if (!upRes?.verified) {
                   throw new Error('PDF chunk upload not verified');
@@ -405,6 +421,34 @@ export async function syncNotebooksWithCloud(
       }
       byId.set(n.id, n);
     }
+
+    // Reconcile any local PDF notebooks whose PDF binary is not yet verified in cloud
+    for (const n of Array.from(byId.values())) {
+      if (!n?.hasPdf || pendingDeletes.has(n.id)) continue;
+      const cloudId = notePdfCloudId(n.id);
+      const localBuf =
+        ((await getNotebookPdf(n.id)) as ArrayBuffer | null) ||
+        ((await getBookFileBuffer(cloudId)) as ArrayBuffer | null);
+      if (!localBuf || localBuf.byteLength === 0) continue;
+      try {
+        const meta = await requestNotesCloudApi(apiClient, `/api/user/manga/${encodeURIComponent(cloudId)}/chunks`);
+        if (!meta?.complete && !meta?.is_verified) {
+          await uploadMangaChunks(cloudId, localBuf, {
+            requestFn: (ep: string, opts?: any) => requestNotesCloudApi(apiClient, ep, opts),
+            chunkSize: NOTES_PDF_CHUNK_SIZE
+          });
+          await removeNotesOutbox(`pdf_${n.id}`).catch(() => {});
+        }
+      } catch (pdfErr) {
+        await enqueueNotesOutbox({
+          id: `pdf_${n.id}`,
+          type: 'pdf_upload',
+          notebookId: n.id,
+          createdAt: Date.now()
+        }).catch(() => {});
+        if (options.throwOnError) throw pdfErr;
+      }
+    }
     for (const cn of cloudList) {
       if (pendingDeletes.has(cn.id)) continue;
       const existing = byId.get(cn.id);
@@ -442,7 +486,8 @@ export async function syncNotebooksWithCloud(
 export async function persistNotebook(
   apiClient: any,
   notebook: Notebook,
-  pdfBuffer?: ArrayBuffer | null
+  pdfBuffer?: ArrayBuffer | null,
+  options: { skipAutoFlush?: boolean } = {}
 ) {
   const saved = (await saveNotebook(notebook)) as Notebook;
   await enqueueNotesOutbox({
@@ -454,7 +499,16 @@ export async function persistNotebook(
   });
 
   if (pdfBuffer && pdfBuffer.byteLength > 0) {
-    await storeNotebookPdf(notebook.id, pdfBuffer);
+    const cloudId = notePdfCloudId(notebook.id);
+    const idbOk = await storeNotebookPdf(notebook.id, pdfBuffer);
+    const opfsOk = await storeBookFile(cloudId, pdfBuffer, {
+      title: notebook.title,
+      filename: notebook.pdfFilename || `${notebook.title}.pdf`,
+      type: 'pdf'
+    }).catch(() => false);
+    if (!idbOk && !opfsOk) {
+      throw new Error('Could not save PDF to device storage (storage quota may be full).');
+    }
     await enqueueNotesOutbox({
       id: `pdf_${notebook.id}`,
       type: 'pdf_upload',
@@ -463,12 +517,15 @@ export async function persistNotebook(
     });
   }
 
-  flushNotesOutbox(apiClient).catch(() => {});
+  if (!options.skipAutoFlush) {
+    flushNotesOutbox(apiClient).catch(() => {});
+  }
   return saved;
 }
 
 export async function removeNotebook(apiClient: any, notebookId: string) {
   await deleteNotebookLocal(notebookId);
+  await deleteBookFile(notePdfCloudId(notebookId)).catch(() => {});
   await removeNotesOutbox(`pdf_${notebookId}`).catch(() => {});
   await removeNotesOutbox(`nb_${notebookId}`).catch(() => {});
   await enqueueNotesOutbox({
@@ -644,11 +701,16 @@ export async function ensureNotebookPdfBuffer(
   onProgress?: (p: { current: number; total: number; percent: number }) => void
 ): Promise<ArrayBuffer | null> {
   if (!notebook.hasPdf) return null;
+  const cloudId = notePdfCloudId(notebook.id);
   const local = (await getNotebookPdf(notebook.id)) as ArrayBuffer | null;
   if (local && local.byteLength > 0) return local;
+  const opfsLocal = (await getBookFileBuffer(cloudId)) as ArrayBuffer | null;
+  if (opfsLocal && opfsLocal.byteLength > 0) {
+    await storeNotebookPdf(notebook.id, opfsLocal).catch(() => {});
+    return opfsLocal;
+  }
 
   try {
-    const cloudId = notePdfCloudId(notebook.id);
     const reqFn = (ep: string, opts?: any) => requestNotesCloudApi(apiClient, ep, opts);
     const res = await downloadMangaChunks(cloudId, {
       requestFn: reqFn,
@@ -657,12 +719,13 @@ export async function ensureNotebookPdfBuffer(
     if (res?.verified) {
       const buf = (await getBookFileBuffer(cloudId)) as ArrayBuffer | null;
       if (buf && buf.byteLength > 0) {
-        await storeNotebookPdf(notebook.id, buf);
-        await deleteBookFile(cloudId).catch(() => {});
+        await storeNotebookPdf(notebook.id, buf).catch(() => {});
         return buf;
       }
     }
-  } catch (_) {}
+  } catch (err) {
+    console.warn('[NotesSync] ensureNotebookPdfBuffer failed:', err);
+  }
   return null;
 }
 

@@ -21,7 +21,7 @@ import {
   cleanupTempFile
 } from './manga_storage.js';
 
-export const DEFAULT_CHUNK_SIZE = 2 * 1024 * 1024; // 2 MiB chunks
+export const DEFAULT_CHUNK_SIZE = 768 * 1024; // 768 KiB raw -> ~1.02 MiB base64 JSON payload
 export const MAX_CONCURRENT_CHUNKS = 3; // Bounded concurrency for mobile memory constraints
 export const MAX_RETRY_ATTEMPTS = 3;
 

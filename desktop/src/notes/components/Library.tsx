@@ -197,7 +197,23 @@ export function Library({
   };
 
   return (
-    <div class="notes-library-shell">
+    <div
+      class="notes-library-shell"
+      onDragOver={(e) => {
+        if (e.dataTransfer?.types?.includes('Files')) {
+          e.preventDefault();
+        }
+      }}
+      onDrop={(e) => {
+        const file = Array.from(e.dataTransfer?.files || []).find(
+          (f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name || '')
+        );
+        if (file) {
+          e.preventDefault();
+          onImportPdf(file);
+        }
+      }}
+    >
       <header class="notes-library-header">
         <div class="grammar-brand-header" aria-label="Notes ノート">
           <h1 class="grammar-word-title" aria-label="NOTES">
@@ -236,12 +252,26 @@ export function Library({
           <input
             ref={fileInputRef}
             type="file"
-            accept="application/pdf,.pdf"
-            style={{ display: 'none' }}
+            accept=".pdf,.PDF,application/pdf"
+            style={{
+              position: 'fixed',
+              left: '-9999px',
+              top: '0',
+              width: '1px',
+              height: '1px',
+              opacity: 0,
+              pointerEvents: 'none'
+            }}
             onChange={(e) => {
-              const file = (e.target as HTMLInputElement).files?.[0];
-              if (file) onImportPdf(file);
-              (e.target as HTMLInputElement).value = '';
+              const input = e.currentTarget as HTMLInputElement;
+              const file = input.files?.[0];
+              if (file) {
+                Promise.resolve(onImportPdf(file)).finally(() => {
+                  try {
+                    input.value = '';
+                  } catch (_) {}
+                });
+              }
             }}
           />
         </div>

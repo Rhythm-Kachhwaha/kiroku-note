@@ -1265,22 +1265,20 @@
   }
 
   .home-bento-hero-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 0.65rem !important;
+  }
+
+  .home-bento-middle-row {
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr) !important;
+    gap: 0.65rem !important;
+  }
+
+  .home-bento-sub-row {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
     gap: 0.65rem !important;
   }
 
-  .bento-pillar-card--vocab,
-  .bento-pillar-card--kanji {
-    min-height: 124px !important;
-  }
-
-  .bento-pillar-card--grammar {
-    grid-column: 1 / -1 !important;
-    min-height: auto !important;
-  }
-
-  .home-bento-middle-row,
-  .home-bento-sub-row,
   .home-bento-wide-row {
     grid-template-columns: 1fr !important;
     gap: 0.65rem !important;
@@ -1591,6 +1589,34 @@
   .review-settings-header,
   .auth-modal-body {
     padding: 0.9rem 1rem !important;
+  }
+}
+
+@media (max-width: 560px) {
+  .home-bento-hero-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 0.65rem !important;
+  }
+
+  .bento-card-vocab,
+  .bento-card-kanji {
+    min-height: 120px !important;
+  }
+
+  .bento-card-grammar {
+    grid-column: 1 / -1 !important;
+    min-height: auto !important;
+  }
+
+  .home-bento-middle-row,
+  .home-bento-wide-row {
+    grid-template-columns: 1fr !important;
+    gap: 0.65rem !important;
+  }
+
+  .home-bento-sub-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 0.65rem !important;
   }
 }
 

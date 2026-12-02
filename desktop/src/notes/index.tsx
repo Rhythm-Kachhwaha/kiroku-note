@@ -20,6 +20,27 @@ function nextFrame(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => resolve()));
 }
 
+async function ensurePdfJsLoaded(): Promise<any> {
+  if (typeof window !== 'undefined' && (window as any).pdfjsLib) {
+    return (window as any).pdfjsLib;
+  }
+  if (typeof document !== 'undefined') {
+    for (let i = 0; i < 30; i++) {
+      if ((window as any).pdfjsLib) return (window as any).pdfjsLib;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    await new Promise<void>((resolve) => {
+      const script = document.createElement('script');
+      const origin = window.location?.origin || '';
+      script.src = origin ? `${origin}/ui/vendor/pdf.min.js` : '/ui/vendor/pdf.min.js';
+      script.onload = () => resolve();
+      script.onerror = () => resolve();
+      document.head.appendChild(script);
+    });
+  }
+  return typeof window !== 'undefined' ? (window as any).pdfjsLib : null;
+}
+
 async function openPdfDocumentSafely(pdfjs: any, buffer: ArrayBuffer) {
   const useWorker = typeof window !== 'undefined' && window.location?.protocol !== 'file:';
   if (useWorker && pdfjs.GlobalWorkerOptions && !pdfjs.GlobalWorkerOptions.workerSrc) {
@@ -157,8 +178,11 @@ function NotesRoot({ apiClient }: NotesHostContext) {
 
     try {
       const buffer = await file.arrayBuffer();
+      if (!buffer || buffer.byteLength === 0) {
+        throw new Error('Selected PDF file is empty or unreadable.');
+      }
       let pageCount = 1;
-      const pdfjs = (window as any).pdfjsLib;
+      const pdfjs = await ensurePdfJsLoaded();
       if (pdfjs) {
         setLoadingState({
           title: 'Indexing PDF pages...',
@@ -187,8 +211,21 @@ function NotesRoot({ apiClient }: NotesHostContext) {
         pdfSize: buffer.byteLength,
         updatedAt: Date.now()
       };
-      await persistNotebook(apiClient, nb, buffer);
+      await persistNotebook(apiClient, nb, buffer, { skipAutoFlush: true });
       setNotebooks((prev) => [nb, ...prev]);
+
+      if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+        setLoadingState({
+          title: 'Syncing PDF to cloud...',
+          subtext: `${file.name} (${sizeMb} MB)`
+        });
+        await nextFrame();
+        const flushRes = await flushNotesOutbox(apiClient);
+        if (!flushRes.ok && flushRes.lastError && flushRes.lastError?.status !== 401) {
+          setImportError(`Saved locally; cloud PDF sync pending: ${flushRes.lastError?.message || 'Retry Sync'}`);
+        }
+      }
+
       setActivePdfBuffer(buffer);
       setActivePages([]);
       setActiveNotebook(nb);

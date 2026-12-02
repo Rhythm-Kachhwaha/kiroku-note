@@ -36,7 +36,7 @@ export async function queryTurso(c, sql, args = []) {
     body: JSON.stringify({
       requests: [{ type: 'execute', stmt: { sql, args: typedArgs } }]
     }),
-    signal: AbortSignal.timeout(6000)
+    signal: AbortSignal.timeout(20000)
   });
 
   if (!res.ok) {
@@ -77,7 +77,7 @@ export async function executeTursoTransaction(c, statements = []) {
       'Content-Type': 'application/json'
     },
     body: JSON.stringify({ requests }),
-    signal: AbortSignal.timeout(10000)
+    signal: AbortSignal.timeout(25000)
   });
 
   if (!res.ok) {
@@ -462,7 +462,7 @@ export async function initTursoSchema(c) {
       body: JSON.stringify({
         requests: statements.map(sql => ({ type: 'execute', stmt: { sql, args: [] } }))
       }),
-      signal: AbortSignal.timeout(10000)
+      signal: AbortSignal.timeout(25000)
     });
     if (res.ok) {
       const data = await res.json().catch(() => null);

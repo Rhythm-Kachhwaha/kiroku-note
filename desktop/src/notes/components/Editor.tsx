@@ -318,7 +318,27 @@ export function Editor({
         setPdfDoc(null);
         return;
       }
-      const pdfjs = (window as any).pdfjsLib;
+      let pdfjs = (window as any).pdfjsLib;
+      if (!pdfjs && typeof document !== 'undefined') {
+        for (let i = 0; i < 30; i++) {
+          if ((window as any).pdfjsLib) {
+            pdfjs = (window as any).pdfjsLib;
+            break;
+          }
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        if (!pdfjs) {
+          await new Promise<void>((resolve) => {
+            const script = document.createElement('script');
+            const origin = window.location?.origin || '';
+            script.src = origin ? `${origin}/ui/vendor/pdf.min.js` : '/ui/vendor/pdf.min.js';
+            script.onload = () => resolve();
+            script.onerror = () => resolve();
+            document.head.appendChild(script);
+          });
+          pdfjs = (window as any).pdfjsLib;
+        }
+      }
       if (!pdfjs) return;
       const useWorker = typeof window !== 'undefined' && window.location?.protocol !== 'file:';
       if (useWorker && pdfjs.GlobalWorkerOptions && !pdfjs.GlobalWorkerOptions.workerSrc) {

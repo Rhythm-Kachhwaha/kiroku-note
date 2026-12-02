@@ -175,14 +175,24 @@ export async function deleteNotebookPageLocal(notebookId, pageNum) {
 export async function storeNotebookPdf(notebookId, buffer) {
   try {
     const db = await openDB();
-    const bytes = buffer instanceof ArrayBuffer ? buffer : buffer.buffer;
+    let bytes;
+    if (buffer instanceof ArrayBuffer) {
+      bytes = buffer.slice(0);
+    } else if (buffer && ArrayBuffer.isView(buffer)) {
+      bytes = buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength);
+    } else {
+      return false;
+    }
+    if (!bytes || bytes.byteLength === 0) return false;
     return new Promise((resolve) => {
       const tx = db.transaction(STORE_PDFS, 'readwrite');
       tx.objectStore(STORE_PDFS).put({ notebookId, buffer: bytes, updatedAt: Date.now() });
       tx.oncomplete = () => resolve(true);
       tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
     });
-  } catch (_) {
+  } catch (err) {
+    console.warn('[NotesStorage] storeNotebookPdf failed:', err);
     return false;
   }
 }
@@ -193,7 +203,22 @@ export async function getNotebookPdf(notebookId) {
     return new Promise((resolve) => {
       const tx = db.transaction(STORE_PDFS, 'readonly');
       const req = tx.objectStore(STORE_PDFS).get(notebookId);
-      req.onsuccess = () => resolve(req.result?.buffer || null);
+      req.onsuccess = () => {
+        const raw = req.result?.buffer;
+        if (!raw) {
+          resolve(null);
+          return;
+        }
+        if (raw instanceof ArrayBuffer) {
+          resolve(raw);
+          return;
+        }
+        if (ArrayBuffer.isView(raw)) {
+          resolve(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
+          return;
+        }
+        resolve(null);
+      };
       req.onerror = () => resolve(null);
     });
   } catch (_) {
