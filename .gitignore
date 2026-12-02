@@ -197,3 +197,6 @@ Kiroku Fix Report (v2, from the code).md
 worker/.dev.vars
 db
 db-wal
+
+# Local-only scratch & database files
+_local/
