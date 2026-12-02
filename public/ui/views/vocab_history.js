@@ -985,23 +985,29 @@ export class VocabHistoryView {
         <textarea id="drawer-notes-input" class="tactile-input text-sm" rows="3" placeholder="Add custom notes...">${escapeHtml(card.notes || card.mnemonic || '')}</textarea>
       </div>
 
-      ${(card.audio_filename || card.audio_url || card.audio) ? `
+      ${(() => {
+        const rawAudio = card.audio_url || (card.audio ? (card.audio.startsWith('data:') || card.audio.startsWith('http') || card.audio.startsWith('/api/media/') ? card.audio : `/api/media/${encodeURIComponent(card.audio)}`) : (card.audio_filename ? `/api/media/${encodeURIComponent(card.audio_filename)}` : ''));
+        return rawAudio ? `
         <div class="inspector-field">
           <label>Audio</label>
           <div class="inspector-media-row">
-            <audio controls src="${escapeHtml(card.audio_url || (card.audio_filename ? `/api/media/${encodeURIComponent(card.audio_filename)}` : ''))}" class="inspector-audio-player"></audio>
+            <audio controls src="${escapeHtml(rawAudio)}" class="inspector-audio-player"></audio>
           </div>
         </div>
-      ` : ''}
+      ` : '';
+      })()}
 
-      ${(card.image_filename || card.image_url || card.image) ? `
+      ${(() => {
+        const rawImg = card.image_url || (card.image ? (card.image.startsWith('data:') || card.image.startsWith('http') || card.image.startsWith('/api/media/') ? card.image : `/api/media/${encodeURIComponent(card.image)}`) : (card.image_filename ? `/api/media/${encodeURIComponent(card.image_filename)}` : ''));
+        return rawImg ? `
         <div class="inspector-field">
           <label>Image Context</label>
           <div class="inspector-media-row">
-            <img src="${escapeHtml(card.image_url || (card.image_filename ? `/api/media/${encodeURIComponent(card.image_filename)}` : ''))}" alt="Card visual context" class="inspector-image-preview" />
+            <img src="${escapeHtml(rawImg)}" alt="Card visual context" class="inspector-image-preview" />
           </div>
         </div>
-      ` : ''}
+      ` : '';
+      })()}
 
       ${isCloudWebMode() ? '' : `
       <div class="inspector-field">

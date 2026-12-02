@@ -1130,6 +1130,7 @@
 
 .history-table {
   width: 100%;
+  table-layout: fixed;
   border-collapse: collapse;
   font-size: 0.85rem;
   text-align: left;
@@ -1143,11 +1144,52 @@
   color: var(--text-muted);
   border-bottom: 1.5px solid var(--tactile-stroke);
   background-color: var(--surface-container-low);
+  white-space: nowrap;
 }
 
 .history-table td {
   padding: 0.75rem 1rem;
   border-bottom: 1px solid var(--ink-border);
+  vertical-align: middle;
+}
+
+.history-table .col-check {
+  width: 44px;
+  text-align: center;
+  padding-left: 0.75rem;
+  padding-right: 0.5rem;
+}
+
+.history-table .col-expression {
+  width: 18%;
+}
+
+.history-table .col-reading {
+  width: 16%;
+}
+
+.history-table .col-deck {
+  width: 16%;
+}
+
+.history-table .col-status {
+  width: 110px;
+  white-space: nowrap;
+}
+
+.history-table .col-actions {
+  width: 96px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.history-table td.col-expression,
+.history-table td.col-reading,
+.history-table td.col-meaning,
+.history-table td.col-deck {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .history-table-row:hover {

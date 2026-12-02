@@ -2878,6 +2878,10 @@ app.get('/api/cards', async (c, next) => {
     if (searchFilter && !expr.toLowerCase().includes(searchFilter) && !reading.toLowerCase().includes(searchFilter) && !meaning.toLowerCase().includes(searchFilter)) {
       continue;
     }
+    const rawImg = String(payload?.image || '');
+    const imgVal = (rawImg.startsWith('data:') || rawImg.startsWith('http')) ? rawImg : '';
+    const rawAudio = String(payload?.audio || '');
+    const audioVal = (rawAudio.startsWith('data:') || rawAudio.startsWith('http')) ? rawAudio : '';
     byExpr.set(expr, {
       id: payload?.id || id,
       expression: expr,
@@ -2885,8 +2889,17 @@ app.get('/api/cards', async (c, next) => {
       meaning,
       example_sentence: String(payload?.example_sentence || payload?.sentence || ''),
       example_translation: String(payload?.example_translation || payload?.sentence_translation || ''),
+      image: imgVal,
+      image_url: imgVal,
+      audio: audioVal,
+      audio_url: audioVal,
+      tags: String(payload?.tags || ''),
+      notes: String(payload?.notes || ''),
+      hint: String(payload?.hint || ''),
       deck_name: cardDeck,
       jlpt_level: payload?.jlpt_level || null,
+      source_type: payload?.source_type || null,
+      source_url: payload?.source_url || null,
       sync_status: payload?.sync_status || 'synced',
       created_at: payload?.created_at || String(_cellVal(r[2], '')),
       updated_at: payload?.updated_at || String(_cellVal(r[2], '')),

@@ -559,41 +559,56 @@ class CloudSyncService:
         if token:
             headers["Authorization"] = f"Bearer {token}"
 
-        clean_ops = []
+        batches: list[list[dict[str, Any]]] = []
+        current_batch: list[dict[str, Any]] = []
+        current_bytes = 0
         for c in cards:
             op = dict(c)
             op.pop("local_id", None)
-            clean_ops.append(op)
+            sz = len(json.dumps(op))
+            if current_batch and (len(current_batch) >= 15 or current_bytes + sz > 200 * 1024):
+                batches.append(current_batch)
+                current_batch = []
+                current_bytes = 0
+            current_batch.append(op)
+            current_bytes += sz
+        if current_batch:
+            batches.append(current_batch)
 
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            resp = await client.post(
-                f"{worker_url}/api/sync/push",
-                headers=headers,
-                json={"ops": clean_ops},
-            )
-            if not resp.is_success:
-                logger.warning("Sync push error %d: %s", resp.status_code, resp.text)
-                return {
-                    "pushed": 0,
-                    "error": f"Cloud push error: {resp.status_code}",
-                    "remaining": len(cards),
-                }
+        created_ids: set[str] = set()
+        status_ok = True
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            for b in batches:
+                resp = await client.post(
+                    f"{worker_url}/api/sync/push",
+                    headers=headers,
+                    json={"ops": b},
+                )
+                if not resp.is_success:
+                    logger.warning("Sync push error %d: %s", resp.status_code, resp.text)
+                    return {
+                        "pushed": len(created_ids),
+                        "error": f"Cloud push error: {resp.status_code}",
+                        "remaining": len(cards) - len(created_ids),
+                    }
+                data = resp.json()
+                created_ids.update(data.get("ids", []))
+                if data.get("status") != "ok":
+                    status_ok = False
 
-            data = resp.json()
-            created_ids = set(data.get("ids", []))
-            synced_pairs = []
-            for c in cards:
-                if c["id"] in created_ids or data.get("status") == "ok":
-                    synced_pairs.append((c["local_id"], c["id"]))
+        synced_pairs = []
+        for c in cards:
+            if c["id"] in created_ids or status_ok:
+                synced_pairs.append((c["local_id"], c["id"]))
 
-            pushed_count = self.mark_cards_pushed(synced_pairs)
-            status_after = self.get_sync_status()
+        pushed_count = self.mark_cards_pushed(synced_pairs)
+        status_after = self.get_sync_status()
 
-            return {
-                "pushed": pushed_count,
-                "remaining": status_after["pending_push"],
-                "status": "ok",
-            }
+        return {
+            "pushed": pushed_count,
+            "remaining": status_after["pending_push"],
+            "status": "ok",
+        }
 
     async def pull_batch(
         self,

@@ -1082,6 +1082,7 @@ button:hover .anim-back-head { transform: translateX(-2.5px); }
   overflow: auto;
   padding: 4.5rem 1.25rem 6.5rem;
   background: var(--pure-black, var(--ink-black));
+  touch-action: pan-x pan-y;
 }
 
 .notes-stage-scroll.is-readonly {
@@ -1187,7 +1188,7 @@ button:hover .anim-back-head { transform: translateX(-2.5px); }
 }
 
 .notes-page-frame.tool-pan {
-  touch-action: pan-x pan-y pinch-zoom;
+  touch-action: pan-x pan-y;
   cursor: grab;
 }
 

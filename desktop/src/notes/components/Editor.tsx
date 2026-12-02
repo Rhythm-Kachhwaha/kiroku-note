@@ -154,12 +154,29 @@ export function Editor({
   const [pdfDoc, setPdfDoc] = useState<any>(null);
 
   const stageScrollRef = useRef<HTMLDivElement | null>(null);
+  const feedRef = useRef<HTMLDivElement | null>(null);
+  const zoomLabelRef = useRef<HTMLButtonElement | null>(null);
   const sheetRefs = useRef<Map<number, HTMLDivElement>>(new Map());
   const observerRef = useRef<IntersectionObserver | null>(null);
   const pageDimsRef = useRef<Map<number, { width: number; height: number }>>(new Map());
   const jumpingUntilRef = useRef<number>(0);
-  const pinchStartRef = useRef<{ dist: number; zoom: number; midX: number; midY: number } | null>(null);
-  const pendingZoomScrollRef = useRef<{ scrollLeft: number; scrollTop: number } | null>(null);
+  const pinchStartRef = useRef<{
+    dist: number;
+    zoom: number;
+    startMidX: number;
+    startMidY: number;
+    lastMidX: number;
+    lastMidY: number;
+    targetZoom: number;
+    anchor: { pageNum: number; fracX: number; fracY: number; clientX: number; clientY: number } | null;
+  } | null>(null);
+  const pendingZoomAnchorRef = useRef<{
+    pageNum: number;
+    fracX: number;
+    fracY: number;
+    clientX: number;
+    clientY: number;
+  } | null>(null);
   const singlePanRef = useRef<{ x: number; y: number } | null>(null);
   const lastPenTimeRef = useRef<number>(0);
   const activePenCountRef = useRef<number>(0);
@@ -168,19 +185,92 @@ export function Editor({
   const pencilOnlyRef = useRef<boolean>(pencilOnly);
   pencilOnlyRef.current = pencilOnly;
 
+  const findZoomAnchor = (container: HTMLElement, clientX: number, clientY: number) => {
+    const sheets = container.querySelectorAll('.notes-page-sheet');
+    let bestFrame: HTMLElement | null = null;
+    let bestPageNum = 0;
+    let bestDist = Infinity;
+
+    sheets.forEach((sheet) => {
+      const frame = sheet.querySelector('.notes-page-frame') as HTMLElement | null;
+      if (!frame) return;
+      const r = frame.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return;
+      const dx = clientX < r.left ? r.left - clientX : clientX > r.right ? clientX - r.right : 0;
+      const dy = clientY < r.top ? r.top - clientY : clientY > r.bottom ? clientY - r.bottom : 0;
+      const dist = dx * dx + dy * dy;
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestFrame = frame;
+        bestPageNum = Number((sheet as HTMLElement).dataset.pageNum || 0);
+      }
+    });
+
+    if (!bestFrame || !bestPageNum) return null;
+    const r = (bestFrame as HTMLElement).getBoundingClientRect();
+    return {
+      pageNum: bestPageNum,
+      fracX: (clientX - r.left) / r.width,
+      fracY: (clientY - r.top) / r.height,
+      clientX,
+      clientY
+    };
+  };
+
+  const applyAnchoredZoom = (nextZoom: number) => {
+    const clamped = Math.max(0.5, Math.min(2.5, +nextZoom.toFixed(2)));
+    if (clamped === zoomRef.current) return;
+    const el = stageScrollRef.current;
+    if (el) {
+      const r = el.getBoundingClientRect();
+      const anchor = findZoomAnchor(el, r.left + r.width / 2, r.top + r.height / 2);
+      if (anchor) {
+        pendingZoomAnchorRef.current = anchor;
+      }
+    }
+    setZoom(clamped);
+  };
+
   useLayoutEffect(() => {
     const el = stageScrollRef.current;
-    const pending = pendingZoomScrollRef.current;
-    if (el && pending) {
-      el.scrollLeft = pending.scrollLeft;
-      el.scrollTop = pending.scrollTop;
-      pendingZoomScrollRef.current = null;
+    const feedEl = feedRef.current;
+    if (feedEl) {
+      feedEl.style.transform = '';
+      feedEl.style.transformOrigin = '';
+      feedEl.style.willChange = '';
+    }
+    const anchor = pendingZoomAnchorRef.current;
+    if (el && anchor) {
+      const sheet = el.querySelector(`.notes-page-sheet[data-page-num="${anchor.pageNum}"]`);
+      const frame = sheet?.querySelector('.notes-page-frame') as HTMLElement | null;
+      if (frame) {
+        const r = frame.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) {
+          const pointX = r.left + anchor.fracX * r.width;
+          const pointY = r.top + anchor.fracY * r.height;
+          el.scrollLeft = Math.max(0, el.scrollLeft + (pointX - anchor.clientX));
+          el.scrollTop = Math.max(0, el.scrollTop + (pointY - anchor.clientY));
+        }
+      }
+      pendingZoomAnchorRef.current = null;
     }
   }, [zoom]);
 
   useEffect(() => {
     const el = stageScrollRef.current;
     if (!el) return;
+
+    const clearPinchPreview = () => {
+      const feedEl = feedRef.current;
+      if (feedEl) {
+        feedEl.style.transform = '';
+        feedEl.style.transformOrigin = '';
+        feedEl.style.willChange = '';
+      }
+      if (zoomLabelRef.current) {
+        zoomLabelRef.current.textContent = `${Math.round(zoomRef.current * 100)}%`;
+      }
+    };
 
     const onTouchStart = (e: TouchEvent) => {
       if (e.touches.length === 2) {
@@ -200,7 +290,23 @@ export function Editor({
         const dy = e.touches[0].clientY - e.touches[1].clientY;
         const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
         const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
-        pinchStartRef.current = { dist: Math.hypot(dx, dy) || 1, zoom: zoomRef.current, midX, midY };
+        const feedEl = feedRef.current;
+        if (feedEl) {
+          feedEl.style.transform = '';
+          const feedRect = feedEl.getBoundingClientRect();
+          feedEl.style.transformOrigin = `${(midX - feedRect.left).toFixed(1)}px ${(midY - feedRect.top).toFixed(1)}px`;
+          feedEl.style.willChange = 'transform';
+        }
+        pinchStartRef.current = {
+          dist: Math.max(10, Math.hypot(dx, dy)),
+          zoom: zoomRef.current,
+          startMidX: midX,
+          startMidY: midY,
+          lastMidX: midX,
+          lastMidY: midY,
+          targetZoom: zoomRef.current,
+          anchor: findZoomAnchor(el, midX, midY)
+        };
         return;
       }
 
@@ -217,14 +323,10 @@ export function Editor({
 
     const onTouchMove = (e: TouchEvent) => {
       if (e.touches.length === 2 && pinchStartRef.current) {
-        if (
-          shouldIgnorePinchGesture(e.touches, {
-            lastPenTime: lastPenTimeRef.current,
-            activePenCount: activePenCountRef.current
-          })
-        ) {
+        if (activePenCountRef.current > 0) {
           if (e.cancelable) e.preventDefault();
           pinchStartRef.current = null;
+          clearPinchPreview();
           return;
         }
         if (e.cancelable) e.preventDefault();
@@ -232,26 +334,23 @@ export function Editor({
         const dy = e.touches[0].clientY - e.touches[1].clientY;
         const dist = Math.hypot(dx, dy);
         const ratio = dist / pinchStartRef.current.dist;
-        const prevZoom = zoomRef.current;
-        const nextZoom = Math.max(0.5, Math.min(2.5, +(pinchStartRef.current.zoom * ratio).toFixed(2)));
+        const targetZoom = Math.max(0.5, Math.min(2.5, +(pinchStartRef.current.zoom * ratio).toFixed(2)));
         const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
         const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
-        if (nextZoom !== prevZoom) {
-          const rect = el.getBoundingClientRect();
-          const contentX = el.scrollLeft + (pinchStartRef.current.midX - rect.left);
-          const contentY = el.scrollTop + (pinchStartRef.current.midY - rect.top);
-          const scaleFactor = nextZoom / prevZoom;
-          pendingZoomScrollRef.current = {
-            scrollLeft: Math.max(0, contentX * scaleFactor - (midX - rect.left)),
-            scrollTop: Math.max(0, contentY * scaleFactor - (midY - rect.top))
-          };
-          setZoom(nextZoom);
-        } else {
-          el.scrollLeft -= midX - pinchStartRef.current.midX;
-          el.scrollTop -= midY - pinchStartRef.current.midY;
+        pinchStartRef.current.lastMidX = midX;
+        pinchStartRef.current.lastMidY = midY;
+        pinchStartRef.current.targetZoom = targetZoom;
+
+        const feedEl = feedRef.current;
+        if (feedEl) {
+          const visualScale = targetZoom / pinchStartRef.current.zoom;
+          const panX = midX - pinchStartRef.current.startMidX;
+          const panY = midY - pinchStartRef.current.startMidY;
+          feedEl.style.transform = `translate3d(${panX.toFixed(1)}px, ${panY.toFixed(1)}px, 0) scale(${visualScale.toFixed(4)})`;
         }
-        pinchStartRef.current.midX = midX;
-        pinchStartRef.current.midY = midY;
+        if (zoomLabelRef.current) {
+          zoomLabelRef.current.textContent = `${Math.round(targetZoom * 100)}%`;
+        }
         return;
       }
 
@@ -273,7 +372,24 @@ export function Editor({
     };
 
     const onTouchEnd = (e: TouchEvent) => {
-      if (e.touches.length < 2) pinchStartRef.current = null;
+      if (e.touches.length < 2 && pinchStartRef.current) {
+        const pinch = pinchStartRef.current;
+        pinchStartRef.current = null;
+        if (pinch.targetZoom !== zoomRef.current) {
+          if (pinch.anchor) {
+            pendingZoomAnchorRef.current = {
+              ...pinch.anchor,
+              clientX: pinch.lastMidX,
+              clientY: pinch.lastMidY
+            };
+          }
+          setZoom(pinch.targetZoom);
+        } else {
+          clearPinchPreview();
+          el.scrollLeft = Math.max(0, el.scrollLeft - (pinch.lastMidX - pinch.startMidX));
+          el.scrollTop = Math.max(0, el.scrollTop - (pinch.lastMidY - pinch.startMidY));
+        }
+      }
       if (e.touches.length !== 1) singlePanRef.current = null;
     };
 
@@ -1300,15 +1416,16 @@ export function Editor({
                 class="notes-tool-btn"
                 title="Zoom out"
                 aria-label="Zoom out"
-                onClick={() => setZoom((z) => Math.max(0.5, +(z - 0.15).toFixed(2)))}
+                onClick={() => applyAnchoredZoom(zoom - 0.15)}
               >
                 -
               </button>
               <button
+                ref={zoomLabelRef}
                 type="button"
                 class="notes-zoom-label"
                 title="Reset zoom to 100%"
-                onClick={() => setZoom(1)}
+                onClick={() => applyAnchoredZoom(1)}
               >
                 {Math.round(zoom * 100)}%
               </button>
@@ -1317,7 +1434,7 @@ export function Editor({
                 class="notes-tool-btn"
                 title="Zoom in"
                 aria-label="Zoom in"
-                onClick={() => setZoom((z) => Math.min(2.5, +(z + 0.15).toFixed(2)))}
+                onClick={() => applyAnchoredZoom(zoom + 0.15)}
               >
                 +
               </button>
@@ -1336,7 +1453,7 @@ export function Editor({
             if (viewMenuOpen) setViewMenuOpen(false);
           }}
         >
-          <div class={`notes-pages-feed ${viewMode === 'double' ? 'is-double' : ''} ${scrollDir === 'horizontal' ? 'is-horizontal' : ''}`}>
+          <div ref={feedRef} class={`notes-pages-feed ${viewMode === 'double' ? 'is-double' : ''} ${scrollDir === 'horizontal' ? 'is-horizontal' : ''}`}>
             {pageNumbers.map((num) => {
               const inWindow = totalPages <= 12 || Math.abs(num - currentPageNum) <= 5;
               const scaleFactor = viewMode === 'double' ? 0.44 : 0.65;
