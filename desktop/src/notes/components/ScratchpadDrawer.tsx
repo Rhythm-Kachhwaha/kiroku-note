@@ -174,7 +174,7 @@ export function ScratchpadDrawer({
         <canvas ref={bgRef} class="notes-bg-canvas" />
         <canvas
           ref={inkRef}
-          class={`notes-ink-canvas ${pencilOnly ? 'is-pencil-only' : ''}`}
+          class="notes-ink-canvas"
           onPointerDown={(e: any) => {
             if (e.pointerType === 'pen') {
               onAutoPencilOnly?.(e.pointerType);

@@ -1185,6 +1185,7 @@ export function Editor({
                   activePenCount: activePenCountRef.current
                 })
               ) {
+                if (e.cancelable) e.preventDefault();
                 pinchStartRef.current = null;
                 return;
               }
@@ -1204,6 +1205,7 @@ export function Editor({
                   activePenCount: activePenCountRef.current
                 })
               ) {
+                if (e.cancelable) e.preventDefault();
                 pinchStartRef.current = null;
                 return;
               }
