@@ -6,6 +6,7 @@ cards database, JMdict categories, and JLPT reference words.
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 import re
 import sqlite3
@@ -26,6 +27,7 @@ from app.services.vocab_practice.categories import classify_pos_heuristic, looku
 from app.services.word_state_service import WordStateService
 
 router = APIRouter(tags=["vocab-inventory"])
+logger = logging.getLogger(__name__)
 
 _jlpt_ref_instance: Optional[JlptReferenceService] = None
 
