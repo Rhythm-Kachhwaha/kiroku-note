@@ -163,7 +163,7 @@ test('manga_viewer: inspector readability, Furigana label, ruby alignment, and t
   const mergeEnd = content.indexOf('async processRecognizedSentence', mergeStart);
   assert.ok(mergeStart !== -1 && mergeEnd !== -1, 'must find _mergeMangaTokens method');
   const mergeBody = content.slice(mergeStart, mergeEnd);
-  const fn = new Function('tokens', `const obj = { ${mergeBody} }; return obj._mergeMangaTokens(tokens);`);
+  const fn = new Function('tokens', `class MockManga { ${mergeBody} } return new MockManga()._mergeMangaTokens(tokens);`);
 
   const mergedSleep = fn([
     { surface: 'まだ', lemma: 'まだ', reading: 'マダ', pos: '副詞' },

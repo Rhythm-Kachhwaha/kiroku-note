@@ -542,10 +542,11 @@ body.manga-fullscreen-active #view-container {
   white-space: nowrap;
 }
 
-.manga-back-icon-btn {
+#btn-reader-back-library.manga-back-icon-btn {
   width: 34px;
   height: 34px;
   min-width: 34px;
+  min-height: 34px;
   padding: 0;
   display: inline-flex;
   align-items: center;
@@ -2577,7 +2578,7 @@ body.manga-fullscreen-active #view-container {
   }
 
   .manga-bubble-hitbox {
-    touch-action: manipulation;
+    touch-action: none;
     -webkit-tap-highlight-color: transparent;
   }
 

@@ -154,55 +154,80 @@ export async function requestNotesCloudApi(apiClient: any, endpoint: string, opt
   return data;
 }
 
-let inFlightFlush: Promise<void> | null = null;
+let inFlightFlush: Promise<{ ok: boolean; lastError: any }> | null = null;
+let flushRequestedAgain = false;
 
-export function flushNotesOutbox(apiClient: any): Promise<void> {
+export async function flushNotesOutbox(apiClient: any): Promise<{ ok: boolean; lastError: any }> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    return Promise.resolve();
+    return { ok: false, lastError: new Error('Offline') };
   }
-  if (inFlightFlush) return inFlightFlush;
+  if (inFlightFlush) {
+    flushRequestedAgain = true;
+    return inFlightFlush;
+  }
 
   inFlightFlush = (async () => {
+    let lastError: any = null;
     try {
-      const items = await peekNotesOutbox(60);
       const reqFn = (ep: string, opts?: any) => requestNotesCloudApi(apiClient, ep, opts);
-      for (const item of items) {
-        try {
-          if (item.type === 'notebook_upsert') {
-            await reqFn('/api/user/notes/notebooks', { method: 'POST', body: item.payload });
-          } else if (item.type === 'notebook_delete') {
-            await reqFn(`/api/user/notes/notebooks/${encodeURIComponent(item.notebookId)}`, { method: 'DELETE' });
-          } else if (item.type === 'page_upsert') {
-            await reqFn(`/api/user/notes/${encodeURIComponent(item.notebookId)}/pages`, { method: 'POST', body: item.payload });
-          } else if (item.type === 'page_delete') {
-            await reqFn(
-              `/api/user/notes/${encodeURIComponent(item.notebookId)}/pages/${encodeURIComponent(String(item.pageNum || 1))}`,
-              { method: 'DELETE' }
-            );
-          } else if (item.type === 'folder_upsert') {
-            await reqFn('/api/user/notes/folders', { method: 'POST', body: item.payload });
-          } else if (item.type === 'folder_delete') {
-            await reqFn(`/api/user/notes/folders/${encodeURIComponent(item.folderId)}`, { method: 'DELETE' });
-          } else if (item.type === 'pdf_upload') {
-            const buf = (await getNotebookPdf(item.notebookId)) as ArrayBuffer | null;
-            if (buf && buf.byteLength > 0) {
-              const upRes = await uploadMangaChunks(notePdfCloudId(item.notebookId), buf, {
-                requestFn: reqFn
-              });
-              if (!upRes?.verified) {
-                throw new Error('PDF chunk upload not verified');
+      for (let pass = 0; pass < 25; pass++) {
+        flushRequestedAgain = false;
+        const items = await peekNotesOutbox(60);
+        if (items.length === 0) break;
+
+        let progressed = 0;
+        for (const item of items) {
+          const snapshotTs = Number(item.createdAt || item.payload?.updatedAt || 0);
+          try {
+            if (item.type === 'notebook_upsert') {
+              await reqFn('/api/user/notes/notebooks', { method: 'POST', body: item.payload });
+            } else if (item.type === 'notebook_delete') {
+              await reqFn(`/api/user/notes/notebooks/${encodeURIComponent(item.notebookId)}`, { method: 'DELETE' });
+            } else if (item.type === 'page_upsert') {
+              await reqFn(`/api/user/notes/${encodeURIComponent(item.notebookId)}/pages`, { method: 'POST', body: item.payload });
+            } else if (item.type === 'page_delete') {
+              await reqFn(
+                `/api/user/notes/${encodeURIComponent(item.notebookId)}/pages/${encodeURIComponent(String(item.pageNum || 1))}`,
+                { method: 'DELETE' }
+              );
+            } else if (item.type === 'folder_upsert') {
+              await reqFn('/api/user/notes/folders', { method: 'POST', body: item.payload });
+            } else if (item.type === 'folder_delete') {
+              await reqFn(`/api/user/notes/folders/${encodeURIComponent(item.folderId)}`, { method: 'DELETE' });
+            } else if (item.type === 'pdf_upload') {
+              const buf = (await getNotebookPdf(item.notebookId)) as ArrayBuffer | null;
+              if (buf && buf.byteLength > 0) {
+                const upRes = await uploadMangaChunks(notePdfCloudId(item.notebookId), buf, {
+                  requestFn: reqFn
+                });
+                if (!upRes?.verified) {
+                  throw new Error('PDF chunk upload not verified');
+                }
               }
             }
+            // Only remove if no newer write overwrote this deterministic ID while in-flight
+            const currentOutbox = await peekNotesOutbox(200);
+            const currentEntry = currentOutbox.find((x: any) => x.id === item.id);
+            const currentTs = Number(currentEntry?.createdAt || currentEntry?.payload?.updatedAt || 0);
+            if (!currentEntry || currentTs <= snapshotTs) {
+              await removeNotesOutbox(item.id);
+            } else {
+              flushRequestedAgain = true;
+            }
+            progressed++;
+          } catch (err: any) {
+            lastError = err;
+            // If the resource is already gone (404) on a delete, drop the outbox item
+            if (err?.status === 404 && String(item.type || '').endsWith('_delete')) {
+              await removeNotesOutbox(item.id).catch(() => {});
+              progressed++;
+            }
+            continue;
           }
-          await removeNotesOutbox(item.id);
-        } catch (err: any) {
-          // If the resource is already gone (404) on a delete, drop the outbox item
-          if (err?.status === 404 && String(item.type || '').endsWith('_delete')) {
-            await removeNotesOutbox(item.id).catch(() => {});
-          }
-          continue;
         }
+        if (progressed === 0 && !flushRequestedAgain) break;
       }
+      return { ok: lastError === null, lastError };
     } finally {
       inFlightFlush = null;
     }
@@ -221,7 +246,8 @@ export async function saveFolderLocal(folder: NoteFolder, apiClient?: any): Prom
     id: `fld_${saved.id}`,
     type: 'folder_upsert',
     folderId: saved.id,
-    payload: saved
+    payload: saved,
+    createdAt: Date.now()
   });
   flushNotesOutbox(apiClient).catch(() => {});
   return saved;
@@ -242,7 +268,10 @@ export async function syncFoldersWithCloud(
   apiClient: any,
   options: { throwOnError?: boolean } = {}
 ): Promise<NoteFolder[]> {
-  await flushNotesOutbox(apiClient);
+  const flushRes = await flushNotesOutbox(apiClient);
+  if (options.throwOnError && !flushRes.ok && flushRes.lastError) {
+    throw flushRes.lastError;
+  }
   const local = (await listFolders()) as NoteFolder[];
   const pendingOutbox = await peekNotesOutbox(100);
   const pendingUpserts = new Set<string>();
@@ -297,10 +326,21 @@ export async function syncFoldersWithCloud(
         byId.set(cf.id, cf);
       } else if ((existing.updatedAt || 0) > (cf.updatedAt || 0)) {
         // Local folder metadata/rename/move is newer than cloud; push update
-        requestNotesCloudApi(apiClient, '/api/user/notes/folders', {
-          method: 'POST',
-          body: existing
-        }).catch(() => {});
+        try {
+          await requestNotesCloudApi(apiClient, '/api/user/notes/folders', {
+            method: 'POST',
+            body: existing
+          });
+        } catch (pushErr) {
+          await enqueueNotesOutbox({
+            id: `fld_${existing.id}`,
+            type: 'folder_upsert',
+            folderId: existing.id,
+            payload: existing,
+            createdAt: Date.now()
+          }).catch(() => {});
+          if (options.throwOnError) throw pushErr;
+        }
       }
     }
 
@@ -318,7 +358,10 @@ export async function syncNotebooksWithCloud(
   apiClient: any,
   options: { throwOnError?: boolean } = {}
 ): Promise<Notebook[]> {
-  await flushNotesOutbox(apiClient);
+  const flushRes = await flushNotesOutbox(apiClient);
+  if (options.throwOnError && !flushRes.ok && flushRes.lastError) {
+    throw flushRes.lastError;
+  }
   const local = (await listNotebooks()) as Notebook[];
   const pendingOutbox = await peekNotesOutbox(100);
   const pendingUpserts = new Set<string>();
@@ -369,10 +412,21 @@ export async function syncNotebooksWithCloud(
         await saveNotebook(cn);
         byId.set(cn.id, cn);
       } else if ((existing.updatedAt || 0) > (cn.updatedAt || 0)) {
-        requestNotesCloudApi(apiClient, '/api/user/notes/notebooks', {
-          method: 'POST',
-          body: existing
-        }).catch(() => {});
+        try {
+          await requestNotesCloudApi(apiClient, '/api/user/notes/notebooks', {
+            method: 'POST',
+            body: existing
+          });
+        } catch (pushErr) {
+          await enqueueNotesOutbox({
+            id: `nb_${existing.id}`,
+            type: 'notebook_upsert',
+            notebookId: existing.id,
+            payload: existing,
+            createdAt: Date.now()
+          }).catch(() => {});
+          if (options.throwOnError) throw pushErr;
+        }
       }
     }
     const nextSynced = new Set<string>(cloudIds);
@@ -395,7 +449,8 @@ export async function persistNotebook(
     id: `nb_${notebook.id}`,
     type: 'notebook_upsert',
     notebookId: notebook.id,
-    payload: saved
+    payload: saved,
+    createdAt: Date.now()
   });
 
   if (pdfBuffer && pdfBuffer.byteLength > 0) {
@@ -403,7 +458,8 @@ export async function persistNotebook(
     await enqueueNotesOutbox({
       id: `pdf_${notebook.id}`,
       type: 'pdf_upload',
-      notebookId: notebook.id
+      notebookId: notebook.id,
+      createdAt: Date.now()
     });
   }
 
@@ -442,6 +498,7 @@ export async function persistPage(apiClient: any, page: NotePage) {
     id: `pg_${page.notebookId}_p${page.pageNum}`,
     type: 'page_upsert',
     notebookId: page.notebookId,
+    createdAt: Date.now(),
     payload: {
       pageNum: saved.pageNum,
       template: saved.template,
@@ -456,7 +513,11 @@ export async function persistPage(apiClient: any, page: NotePage) {
   return saved;
 }
 
-export async function loadNotebookPagesWithCloud(apiClient: any, notebookId: string): Promise<NotePage[]> {
+export async function loadNotebookPagesWithCloud(
+  apiClient: any,
+  notebookId: string,
+  options: { throwOnError?: boolean } = {}
+): Promise<NotePage[]> {
   await flushNotesOutbox(apiClient);
   const localPages = (await listNotebookPages(notebookId)) as NotePage[];
   const pendingOutbox = await peekNotesOutbox(100);
@@ -470,19 +531,61 @@ export async function loadNotebookPagesWithCloud(apiClient: any, notebookId: str
       pendingUpserts.add(Number(item.payload.pageNum));
     }
   }
+  const syncedPagesKey = `kiroku.notes.synced_pages_${notebookId}`;
+  const knownSyncedPages = readSyncedIdSet(syncedPagesKey);
 
   try {
     const res = await requestNotesCloudApi(apiClient, `/api/user/notes/${encodeURIComponent(notebookId)}/pages`);
     const cloudPages: NotePage[] = Array.isArray(res?.pages) ? res.pages : [];
     const cloudPageNums = new Set(cloudPages.map((cp) => cp.pageNum));
     const byPage = new Map<number, NotePage>();
+
     for (const p of localPages) {
-      if (!cloudPageNums.has(p.pageNum) && !pendingUpserts.has(p.pageNum)) {
-        await deleteNotebookPageLocal(notebookId, p.pageNum).catch(() => {});
-        continue;
+      if (pendingDeletes.has(p.pageNum)) continue;
+      if (!cloudPageNums.has(p.pageNum)) {
+        const pageKey = String(p.pageNum);
+        if (knownSyncedPages.has(pageKey) && !pendingUpserts.has(p.pageNum)) {
+          await deleteNotebookPageLocal(notebookId, p.pageNum).catch(() => {});
+          knownSyncedPages.delete(pageKey);
+          continue;
+        }
+        try {
+          await requestNotesCloudApi(apiClient, `/api/user/notes/${encodeURIComponent(notebookId)}/pages`, {
+            method: 'POST',
+            body: {
+              pageNum: p.pageNum,
+              template: p.template,
+              strokes: p.strokes,
+              textBoxes: p.textBoxes,
+              stickyNotes: p.stickyNotes || [],
+              bookmarked: Boolean(p.bookmarked),
+              updatedAt: p.updatedAt
+            }
+          });
+          cloudPageNums.add(p.pageNum);
+          await removeNotesOutbox(`pg_${notebookId}_p${p.pageNum}`).catch(() => {});
+        } catch (pushErr) {
+          await enqueueNotesOutbox({
+            id: `pg_${notebookId}_p${p.pageNum}`,
+            type: 'page_upsert',
+            notebookId,
+            createdAt: Date.now(),
+            payload: {
+              pageNum: p.pageNum,
+              template: p.template,
+              strokes: p.strokes,
+              textBoxes: p.textBoxes,
+              stickyNotes: p.stickyNotes || [],
+              bookmarked: Boolean(p.bookmarked),
+              updatedAt: p.updatedAt
+            }
+          }).catch(() => {});
+          if (options.throwOnError) throw pushErr;
+        }
       }
       byPage.set(p.pageNum, p);
     }
+
     for (const cp of cloudPages) {
       if (pendingDeletes.has(cp.pageNum)) continue;
       const existing = byPage.get(cp.pageNum);
@@ -490,10 +593,47 @@ export async function loadNotebookPagesWithCloud(apiClient: any, notebookId: str
         const merged = { ...cp, notebookId };
         await saveNotebookPage(notebookId, cp.pageNum, merged);
         byPage.set(cp.pageNum, merged);
+      } else if ((existing.updatedAt || 0) > (cp.updatedAt || 0)) {
+        try {
+          await requestNotesCloudApi(apiClient, `/api/user/notes/${encodeURIComponent(notebookId)}/pages`, {
+            method: 'POST',
+            body: {
+              pageNum: existing.pageNum,
+              template: existing.template,
+              strokes: existing.strokes,
+              textBoxes: existing.textBoxes,
+              stickyNotes: existing.stickyNotes || [],
+              bookmarked: Boolean(existing.bookmarked),
+              updatedAt: existing.updatedAt
+            }
+          });
+        } catch (pushErr) {
+          await enqueueNotesOutbox({
+            id: `pg_${notebookId}_p${existing.pageNum}`,
+            type: 'page_upsert',
+            notebookId,
+            createdAt: Date.now(),
+            payload: {
+              pageNum: existing.pageNum,
+              template: existing.template,
+              strokes: existing.strokes,
+              textBoxes: existing.textBoxes,
+              stickyNotes: existing.stickyNotes || [],
+              bookmarked: Boolean(existing.bookmarked),
+              updatedAt: existing.updatedAt
+            }
+          }).catch(() => {});
+          if (options.throwOnError) throw pushErr;
+        }
       }
     }
+
+    const nextSynced = new Set<string>(Array.from(cloudPageNums).map(String));
+    for (const pNum of pendingUpserts) nextSynced.add(String(pNum));
+    writeSyncedIdSet(syncedPagesKey, nextSynced);
     return Array.from(byPage.values()).sort((a, b) => a.pageNum - b.pageNum);
-  } catch (_) {
+  } catch (err) {
+    if (options.throwOnError) throw err;
     return localPages;
   }
 }

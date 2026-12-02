@@ -52,7 +52,9 @@ export class TopChrome {
           if (session && session.user) {
             this.currentUser = session.user;
             this.updateAuthUI(session.user);
-            AuthModal.setStoredUser(session.user);
+            if (!session.fromStoredUser) {
+              AuthModal.setStoredUser(session.user);
+            }
             this.triggerCloudSync({ silent: false });
             refreshUniversalJlptLevel();
           }
@@ -101,6 +103,7 @@ export class TopChrome {
       'test': { en: 'Test', ja: 'テスト' },
       'anime': { en: 'Anime', ja: 'アニメ' },
       'manga': { en: 'Manga', ja: 'マンガ' },
+      'notes': { en: 'Notes', ja: 'ノート' },
       'study': { en: 'Study', ja: '勉強' },
       'settings': { en: 'Settings', ja: '設定' },
       'stats': { en: 'Stats', ja: '統計' }
@@ -592,8 +595,8 @@ export class TopChrome {
       } catch (_) {}
     }
 
-    // 1. Check Electron DesktopStore persistent session
-    if (typeof window !== 'undefined' && window.desktopAPI?.auth?.getSession) {
+    // 1. Check Electron DesktopStore persistent session (only on true Electron Desktop runtime)
+    if (typeof window !== 'undefined' && window.desktopAPI?.isDesktop && window.desktopAPI?.auth?.getSession) {
       try {
         const session = await window.desktopAPI.auth.getSession();
         if (session && session.user) {

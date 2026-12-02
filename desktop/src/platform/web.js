@@ -170,13 +170,19 @@ export async function dispatchFetch(path, options = {}) {
     body = JSON.stringify(body);
   }
 
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutMs = Number(options.timeoutMs || options.timeout || 0);
+  const timer = (controller && timeoutMs > 0) ? setTimeout(() => controller.abort(), timeoutMs) : null;
+
   try {
     const res = await fetch(url, {
       method,
       headers,
       body: ['GET', 'HEAD'].includes(method) ? undefined : body,
-      credentials: 'same-origin'
+      credentials: 'same-origin',
+      signal: options.signal || controller?.signal
     });
+    if (timer) clearTimeout(timer);
 
     const contentType = res.headers.get('content-type') || '';
     const isSvg = contentType.toLowerCase().includes('image/svg+xml');
@@ -191,6 +197,38 @@ export async function dispatchFetch(path, options = {}) {
     }
 
     if (!res.ok) {
+      if (res.status === 401 && !options._retriedAuth && !url.endsWith('/auth/me')) {
+        try {
+          const meRes = await fetch('/auth/me', { credentials: 'same-origin' });
+          if (meRes.ok) {
+            const meData = await meRes.json().catch(() => null);
+            if (meData?.authenticated && meData?.user) {
+              const recoveredToken = meData.token || '';
+              if (typeof localStorage !== 'undefined') {
+                if (recoveredToken) localStorage.setItem('kiroku_auth_token', recoveredToken);
+                localStorage.setItem('kiroku:auth-user', JSON.stringify(meData.user));
+                localStorage.setItem('kiroku_auth_session', JSON.stringify({ user: meData.user, token: recoveredToken || null }));
+              }
+              return await dispatchFetch(path, {
+                ...options,
+                _retriedAuth: true,
+                headers: {
+                  ...(options.headers || {}),
+                  ...(recoveredToken ? { Authorization: `Bearer ${recoveredToken}` } : {})
+                }
+              });
+            }
+          }
+          if (typeof localStorage !== 'undefined') {
+            localStorage.removeItem('kiroku_auth_token');
+            localStorage.removeItem('kiroku_auth_session');
+            localStorage.removeItem('kiroku:auth-user');
+          }
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('kiroku:auth-changed', { detail: { user: null } }));
+          }
+        } catch (_) {}
+      }
       if (res.status === 401 && typeof localStorage !== 'undefined') {
         if (typeof window !== 'undefined') {
           window.dispatchEvent(new CustomEvent('kiroku:auth-unauthorized'));
@@ -211,10 +249,12 @@ export async function dispatchFetch(path, options = {}) {
     }
     return { success: true, ok: true, status: res.status, data, headers: { 'content-type': contentType } };
   } catch (err) {
-    console.warn('[WebShim] Fetch failure:', url, err);
-    return { success: false, ok: false, status: 0, error: { code: 'NETWORK_ERROR', message: String(err), detail: String(err) } };
+      console.warn('[WebShim] Fetch failure:', url, err);
+      return { success: false, ok: false, status: 0, error: { code: 'NETWORK_ERROR', message: String(err), detail: String(err) } };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
-}
 
 
 export function isIOS() {
@@ -443,6 +483,7 @@ export const webAPI = {
     },
     clearSession: async () => {
       try {
+        localStorage.removeItem('kiroku_auth_token');
         localStorage.removeItem('kiroku_auth_session');
         localStorage.removeItem('kiroku:auth-user');
         await fetch('/auth/logout', { method: 'POST' }).catch(() => {});

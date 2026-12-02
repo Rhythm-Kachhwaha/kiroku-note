@@ -695,9 +695,12 @@ export class MangaView {
           return {
             id: b.id,
             title: b.title,
+            filename: b.filename || '',
             type: b.type,
+            size: Number(b.size || 0),
             folderId: b.folderId || 'default',
             pageCount: b.pageCount,
+            totalPages: b.totalPages || b.pageCount || 1,
             currentPage: b.currentPage || 1,
             coverUrl: safeCover,
             coverVersion: b.coverVersion || 1,
@@ -705,6 +708,10 @@ export class MangaView {
             ocrPageCount: Number(b.ocrPageCount || 0),
             bubbleDisplay: b.bubbleDisplay || 'show',
             bookmarks: Array.isArray(b.bookmarks) ? b.bookmarks : [],
+            isCloudOnly: Boolean(b.isCloudOnly),
+            has_file: b.has_file,
+            syncedAt: b.syncedAt || 0,
+            lastRead: b.lastRead || 0,
             updatedAt: b.updatedAt || Date.now()
           };
         });
@@ -773,11 +780,21 @@ export class MangaView {
     window.addEventListener('pointercancel', this.boundPointerCancelHandler);
     window.addEventListener('resize', this.boundResizeHandler);
     window.addEventListener('online', this.boundOnlineHandler);
-    window.addEventListener('kiroku:cards-synced', this.boundCardsSyncedHandler);
-    window.addEventListener('kiroku:cloud-sync-requested', this.boundCloudSyncRequestHandler);
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', this.boundVisibilityHandler);
     }
+  }
+
+  _attachSyncListeners() {
+    window.removeEventListener('kiroku:cards-synced', this.boundCardsSyncedHandler);
+    window.addEventListener('kiroku:cards-synced', this.boundCardsSyncedHandler);
+    window.removeEventListener('kiroku:cloud-sync-requested', this.boundCloudSyncRequestHandler);
+    window.addEventListener('kiroku:cloud-sync-requested', this.boundCloudSyncRequestHandler);
+  }
+
+  _detachSyncListeners() {
+    window.removeEventListener('kiroku:cards-synced', this.boundCardsSyncedHandler);
+    window.removeEventListener('kiroku:cloud-sync-requested', this.boundCloudSyncRequestHandler);
   }
 
   _detachGlobalListeners() {
@@ -790,8 +807,6 @@ export class MangaView {
     window.removeEventListener('pointercancel', this.boundPointerCancelHandler);
     window.removeEventListener('resize', this.boundResizeHandler);
     window.removeEventListener('online', this.boundOnlineHandler);
-    window.removeEventListener('kiroku:cards-synced', this.boundCardsSyncedHandler);
-    window.removeEventListener('kiroku:cloud-sync-requested', this.boundCloudSyncRequestHandler);
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', this.boundVisibilityHandler);
     }
@@ -805,6 +820,7 @@ export class MangaView {
     this.container = container;
     this.render();
     this._attachGlobalListeners();
+    this._attachSyncListeners();
     window.removeEventListener('kiroku:pwa-manga-import', this.boundPwaMangaHandler);
     window.addEventListener('kiroku:pwa-manga-import', this.boundPwaMangaHandler);
     requestPersistentStorage().catch(() => {});
@@ -1982,6 +1998,12 @@ export class MangaView {
               <span class="manga-mobile-btn-tag" id="label-bubble-display-mode">${displayMode === 'show' ? 'ON' : (displayMode === 'hidden' ? 'OFF' : 'AUTO')}</span>
             </button>
 
+            <button type="button" class="tactile-btn tactile-btn-ghost tactile-btn-sm manga-mobile-btn manga-reader-bookmark-btn ${isCurrentPageBookmarked ? 'is-active' : ''}" id="btn-mobile-bookmarks" title="Bookmarks & Page Notes" aria-label="Bookmarks">
+              <svg class="manga-bookmark-svg ${isCurrentPageBookmarked ? 'is-active' : ''}" viewBox="0 0 24 24" width="14" height="14">
+                <path class="manga-bookmark-ribbon" d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>
+              </svg>
+            </button>
+
             <button type="button" class="tactile-btn tactile-btn-ghost tactile-btn-sm manga-mobile-btn ${this.activeTool === 'draw' || this.activeTool === 'eraser' ? 'tactile-btn-gold is-active' : ''}" id="btn-mobile-toggle-draw" title="Annotate / Drawing Toolbar" aria-label="Draw Annotations">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
             </button>
@@ -2438,8 +2460,7 @@ export class MangaView {
     });
 
     // Bookmarks Drawer & Toggle
-    const btnBookmarks = this.container.querySelector('#btn-reader-bookmarks');
-    btnBookmarks?.addEventListener('click', () => {
+    const toggleBookmarksDrawer = () => {
       this.bookmarkDrawerOpen = !this.bookmarkDrawerOpen;
       const drawer = this.container.querySelector('#manga-bookmark-drawer');
       if (drawer) {
@@ -2448,7 +2469,11 @@ export class MangaView {
           this.renderBookmarksList();
         }
       }
-    });
+    };
+    const btnBookmarks = this.container.querySelector('#btn-reader-bookmarks');
+    btnBookmarks?.addEventListener('click', toggleBookmarksDrawer);
+    const btnMobileBookmarks = this.container.querySelector('#btn-mobile-bookmarks');
+    btnMobileBookmarks?.addEventListener('click', toggleBookmarksDrawer);
 
     const btnCloseDrawer = this.container.querySelector('#btn-close-bookmark-drawer');
     btnCloseDrawer?.addEventListener('click', () => {
@@ -2473,11 +2498,21 @@ export class MangaView {
     const btnSingle = this.container.querySelector('#btn-spread-single');
     const btnDouble = this.container.querySelector('#btn-spread-double');
 
+    const rehydrateInspectorAfterRender = () => {
+      if (this.recognizedText && Array.isArray(this.recognizedTokens) && this.recognizedTokens.length > 0) {
+        this.renderSentenceWords(this.recognizedTokens, this.recognizedText);
+        if (this.activeToken) {
+          this.inspectToken(this.activeToken, { skipMobileDrawer: true });
+        }
+      }
+    };
+
     btnSingle?.addEventListener('click', () => {
       if (this.spreadMode !== 'single') {
         this.spreadMode = 'single';
         localStorage.setItem(STORAGE_KEY_SPREAD, 'single');
         this.render();
+        rehydrateInspectorAfterRender();
       }
     });
 
@@ -2486,6 +2521,7 @@ export class MangaView {
         this.spreadMode = 'double';
         localStorage.setItem(STORAGE_KEY_SPREAD, 'double');
         this.render();
+        rehydrateInspectorAfterRender();
       }
     });
 
@@ -2494,6 +2530,7 @@ export class MangaView {
       this.spreadMode = this.spreadMode === 'double' ? 'single' : 'double';
       localStorage.setItem(STORAGE_KEY_SPREAD, this.spreadMode);
       this.render();
+      rehydrateInspectorAfterRender();
     });
 
     const btnBubbleToggle = this.container.querySelector('#btn-toggle-bubble-display');
@@ -3223,6 +3260,10 @@ export class MangaView {
         await this.initPdfFromBuffer(book, buffer);
       } else if (book.type === 'cbz') {
         await this.initCbzFromBuffer(book, buffer);
+      } else if (book.type === 'image') {
+        this._imageBuffer = buffer;
+        book.pageCount = 1;
+        book.totalPages = 1;
       }
 
       // Upgrade cover thumbnail if missing or older low-res version
@@ -3629,6 +3670,45 @@ export class MangaView {
           };
           img.src = url;
         });
+      } else if (book.type === 'image') {
+        const imgBuf = this._imageBuffer || await getBookFileBuffer(book.id);
+        if (imgBuf) {
+          const blob = new Blob([imgBuf]);
+          const url = URL.createObjectURL(blob);
+          await new Promise((resolve) => {
+            const img = new Image();
+            img.onload = () => {
+              const scale = Math.min(MAX_THUMB_DIM / img.width, MAX_THUMB_DIM / img.height);
+              thumbCanvas.width = Math.max(1, Math.round(img.width * scale));
+              thumbCanvas.height = Math.max(1, Math.round(img.height * scale));
+              const ctx = thumbCanvas.getContext('2d', { alpha: false });
+              ctx.imageSmoothingEnabled = true;
+              ctx.imageSmoothingQuality = 'high';
+              ctx.drawImage(img, 0, 0, thumbCanvas.width, thumbCanvas.height);
+              if (typeof thumbCanvas.toBlob === 'function') {
+                thumbCanvas.toBlob(async (coverBlob) => {
+                  if (coverBlob) {
+                    await storeBookCover(book.id, coverBlob);
+                    if (book._objectCoverUrl) URL.revokeObjectURL(book._objectCoverUrl);
+                    book._objectCoverUrl = URL.createObjectURL(coverBlob);
+                    book.coverUrl = book._objectCoverUrl;
+                    book.coverVersion = 4;
+                    this.saveLibrary();
+                    const cardImg = this.container?.querySelector(`[data-book-id="${book.id}"] .manga-book-cover-img`);
+                    if (cardImg && book.coverUrl) cardImg.src = book.coverUrl;
+                  }
+                  URL.revokeObjectURL(url);
+                  resolve();
+                }, 'image/webp', 0.85);
+              } else {
+                URL.revokeObjectURL(url);
+                resolve();
+              }
+            };
+            img.onerror = () => { URL.revokeObjectURL(url); resolve(); };
+            img.src = url;
+          });
+        }
       }
     } catch (e) {
       console.warn('[MangaView] Crisp cover generation error:', e);
@@ -3693,6 +3773,7 @@ export class MangaView {
         }
       }).then(() => this.flushSyncOutbox()).catch(() => {});
     }
+    this._visibleSpreadStrokesHistory = [];
     this.clearBubbleOverlays();
     this.closePopover();
 
@@ -3717,6 +3798,12 @@ export class MangaView {
       await this.renderCbzPages(targetPage, canvas, renderSeq);
     } else if (this.currentBook?.file) {
       await this.renderSingleImageFile(this.currentBook.file, canvas);
+    } else if (this.currentBook?.type === 'image') {
+      const imgBuf = this._imageBuffer || await getBookFileBuffer(this.currentBook.id);
+      if (imgBuf) {
+        this._imageBuffer = imgBuf;
+        await this.renderSingleImageFile(new Blob([imgBuf]), canvas);
+      }
     }
     if (renderSeq !== this._renderSeq || this.activeMode !== 'reader') return;
 
@@ -5029,6 +5116,16 @@ export class MangaView {
         tokens = this._mergeMangaTokens(tokens);
       }
       tokens = this._mergeExplanatoryCopula(tokens);
+      if ((!tokens || tokens.length === 0) && normalizedSentence) {
+        // Offline / cold-backend fallback: segment into clickable Japanese character runs so lookup works
+        const chunks = normalizedSentence.match(/[\u4e00-\u9faf]+[\u3040-\u309f]{0,2}|[\u30a0-\u30ffー]+|[\u3040-\u309f]+|[A-Za-z0-9]+|[^\s]/g) || [];
+        tokens = chunks.map((surf) => ({
+          surface: surf,
+          lemma: surf,
+          reading: '',
+          pos: /^[\u4e00-\u9faf]/.test(surf) ? '名詞' : '記号'
+        }));
+      }
       if (tokens.length > 0 && this._tokenizeCache) {
         this._setBoundedCache(this._tokenizeCache, normalizedSentence, tokens, 150);
       }
@@ -5224,6 +5321,9 @@ export class MangaView {
       const entries = Array.isArray(res.entries) && res.entries.length > 0
         ? res.entries
         : (Array.isArray(res.dictionary_entries) && res.dictionary_entries.length > 0 ? res.dictionary_entries : []);
+      const kanjiEntries = Array.isArray(res.kanji_entries) && res.kanji_entries.length > 0
+        ? res.kanji_entries
+        : (Array.isArray(res.kanji) && res.kanji.length > 0 ? res.kanji : []);
       const first = entries[0] || {};
       const firstSenses = Array.isArray(first.senses) && first.senses.length > 0 ? first.senses : [];
       const firstGloss = firstSenses[0]?.glosses?.[0] || (Array.isArray(first.meanings) ? first.meanings[0] : '') || '';
@@ -5234,6 +5334,7 @@ export class MangaView {
         meaning: res.meaning || firstGloss,
         jlpt_level: res.jlpt_level || first.jlpt_level || '',
         entries,
+        kanji_entries: kanjiEntries,
       };
     };
 
@@ -5350,13 +5451,19 @@ export class MangaView {
       }
 
       // Render Kanji Breakdown in Sidebar (Clickable to open Kanji tab without closing reader)
+      const normReadingList = (val) => Array.isArray(val)
+        ? val
+        : (typeof val === 'string' && val.trim() ? val.trim().split(/[\s,、・]+/) : []);
+      const normMeanings = (val) => Array.isArray(val)
+        ? val
+        : (typeof val === 'string' && val.trim() ? [val.trim()] : []);
       if (kanjiGrid && kanjiSection && captureData.kanji_entries && captureData.kanji_entries.length > 0) {
         kanjiSection.style.display = 'flex';
         kanjiGrid.innerHTML = captureData.kanji_entries.map(k => `
           <button type="button" class="manga-kanji-card" data-character="${escapeHtml(k.character)}" title="Open ${escapeHtml(k.character)} in Kanji Tab">
             <div class="manga-kanji-char font-japanese">${escapeHtml(k.character)}</div>
-            <div class="manga-kanji-meaning">${escapeHtml((k.meanings || []).slice(0, 3).join(', '))}</div>
-            <div class="manga-kanji-readings font-japanese">${escapeHtml([...(k.onyomi || []), ...(k.kunyomi || [])].slice(0, 3).join(' • '))}</div>
+            <div class="manga-kanji-meaning">${escapeHtml(normMeanings(k.meanings).slice(0, 3).join(', '))}</div>
+            <div class="manga-kanji-readings font-japanese">${escapeHtml([...normReadingList(k.onyomi), ...normReadingList(k.kunyomi)].slice(0, 3).join(' • '))}</div>
           </button>
         `).join('');
       }
@@ -6204,10 +6311,16 @@ export class MangaView {
     const count = bookmarks.length;
 
     const topBtn = this.container?.querySelector('#btn-reader-bookmarks');
+    const mobileBtn = this.container?.querySelector('#btn-mobile-bookmarks');
     const labelCount = this.container?.querySelector('#label-bookmarks-count');
     if (topBtn) {
       topBtn.classList.toggle('is-active', isBookmarked);
       const svg = topBtn.querySelector('.manga-bookmark-svg');
+      if (svg) svg.classList.toggle('is-active', isBookmarked);
+    }
+    if (mobileBtn) {
+      mobileBtn.classList.toggle('is-active', isBookmarked);
+      const svg = mobileBtn.querySelector('.manga-bookmark-svg');
       if (svg) svg.classList.toggle('is-active', isBookmarked);
     }
     if (labelCount) {
@@ -7750,7 +7863,9 @@ export class MangaView {
               isCloudOnly: true,
               has_file: cb.has_file !== undefined ? Boolean(cb.has_file) : undefined,
               folderId: 'default',
-              bookmarks: []
+              bookmarks: Array.isArray(this._cloudBookmarksByBook?.[cb.book_id])
+                ? [...this._cloudBookmarksByBook[cb.book_id]]
+                : []
             };
             bookList.push(newBook);
             localMap.set(newBook.id, newBook);

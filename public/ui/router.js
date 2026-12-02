@@ -66,7 +66,7 @@ export class AppRouter {
     idleFn(async () => {
       // Let Home settle first so initial boot stays fast, then stagger-warm main tabs for instant switching
       await new Promise((r) => setTimeout(r, 1500));
-      const warmTargets = ['vocab', 'grammar', 'kanji', 'anime', 'study', 'manga'];
+      const warmTargets = ['vocab', 'grammar', 'kanji', 'anime', 'notes', 'study', 'manga'];
       for (const tabId of warmTargets) {
         if (this.viewInstances.has(tabId) || !this.routes[tabId] || this.currentTab === tabId) {
           continue;

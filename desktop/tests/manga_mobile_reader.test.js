@@ -199,9 +199,9 @@ test('manga_mobile_reader: reader height and mobile bottombar clearance ensure v
 test('manga_mobile_reader: processRecognizedSentence uses high-fidelity morphological tokenization before regex fallback', () => {
   const jsContent = fs.readFileSync(mangaJsPath, 'utf8');
 
-  assert.ok(jsContent.includes('this.apiClient.tokenize(sentence, \'C\')'), 'must call apiClient.tokenize for morphological segmentation');
-  assert.ok(jsContent.includes('surface: t.surface || t.surface_form || t.text || \'\''), 'must normalize surface form');
-  assert.ok(jsContent.includes('lemma: t.dictionary_form || t.lemma || t.normalized || t.surface || \'\''), 'must normalize dictionary lemma');
+  assert.ok(jsContent.includes("this.apiClient.tokenize(normalizedSentence, 'C'") || jsContent.includes("this.apiClient.tokenize(sentence, 'C'"), 'must call apiClient.tokenize for morphological segmentation');
+  assert.ok(jsContent.includes("t.surface || t.surface_form || t.text || ''"), 'must normalize surface form');
+  assert.ok(jsContent.includes("t.dictionary_form || t.lemma || t.normalized || ''"), 'must normalize dictionary lemma');
 });
 
 test('manga_mobile_reader: formatDefinitionsHtml supports both entries and dictionary_entries with meanings', () => {

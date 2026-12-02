@@ -1127,11 +1127,17 @@ app.delete('/api/user/notes/folders/:folder_id', async (c) => {
   const userId = auth.user.sub;
   const folderId = c.req.param('folder_id');
   await initTursoSchema(c);
-  await queryTurso(c, `
-    DELETE FROM user_notes_folders
-    WHERE user_id = ? AND folder_id = ?
+  const curRes = await queryTurso(c, `
+    SELECT parent_id FROM user_notes_folders WHERE user_id = ? AND folder_id = ?
   `, [userId, folderId]);
-  return c.json({ ok: true, id: folderId });
+  const parentCell = curRes?.rows?.[0]?.[0];
+  const fallbackParent = (parentCell?.value ?? parentCell) ? String(parentCell?.value ?? parentCell) : null;
+  await executeTursoTransaction(c, [
+    { sql: `UPDATE user_notes_folders SET parent_id = ? WHERE user_id = ? AND parent_id = ?`, args: [fallbackParent, userId, folderId] },
+    { sql: `UPDATE user_notes_notebooks SET folder_id = ? WHERE user_id = ? AND folder_id = ?`, args: [fallbackParent, userId, folderId] },
+    { sql: `DELETE FROM user_notes_folders WHERE user_id = ? AND folder_id = ?`, args: [userId, folderId] }
+  ]);
+  return c.json({ ok: true, id: folderId, parentId: fallbackParent });
 });
 
 app.delete('/api/user/manga/:book_id/chunks', async (c) => {

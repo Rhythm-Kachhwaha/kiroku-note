@@ -1000,7 +1000,7 @@
   }
 
   .manga-reader-topbar {
-    padding: 0.3rem 0.5rem !important;
+    padding: max(0.3rem, env(safe-area-inset-top, 0px)) 0.5rem 0.3rem 0.5rem !important;
     flex-wrap: nowrap !important;
     overflow: visible !important;
   }

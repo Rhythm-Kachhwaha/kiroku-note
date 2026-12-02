@@ -112,10 +112,16 @@ export function Library({
   const cleanSearch = searchQuery.trim().toLowerCase();
   const visibleFolders = cleanSearch
     ? folders.filter((f) => f.name.toLowerCase().includes(cleanSearch))
-    : folders.filter((f) => (f.parentId || null) === activeFolderId);
+    : folders.filter((f) => {
+        const effectiveParent = f.parentId && folderById.has(f.parentId) ? f.parentId : null;
+        return effectiveParent === activeFolderId;
+      });
   const visibleNotebooks = cleanSearch
     ? notebooks.filter((n) => n.title.toLowerCase().includes(cleanSearch))
-    : notebooks.filter((n) => (n.folderId || null) === activeFolderId);
+    : notebooks.filter((n) => {
+        const effectiveFolder = n.folderId && folderById.has(n.folderId) ? n.folderId : null;
+        return effectiveFolder === activeFolderId;
+      });
 
   const getDescendantFolderIds = (rootId: string): Set<string> => {
     const out = new Set<string>([rootId]);

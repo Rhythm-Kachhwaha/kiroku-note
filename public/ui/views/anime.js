@@ -3417,8 +3417,8 @@ export class AnimeView {
 
     if (typeof window !== 'undefined' && !this._cardsSyncedListenerBound) {
       this._cardsSyncedListenerBound = true;
-      this._onCardsSynced = () => {
-        if (this._handlingCloudSyncRequest || this.isSyncing) return;
+      this._onCardsSynced = (e) => {
+        if (e?.detail?.from_header_sync || this._handlingCloudSyncRequest || this.isSyncing) return;
         if (typeof this.syncAnimeToCloud === 'function') {
           this.syncAnimeToCloud({ silent: true }).catch(() => {});
         }
@@ -3429,7 +3429,11 @@ export class AnimeView {
           this._handlingCloudSyncRequest = true;
           try {
             if (!this.isSyncing) {
-              await this.syncAnimeToCloud({ silent: Boolean(e?.detail?.silent) });
+              await this.syncAnimeToCloud({
+                silent: Boolean(e?.detail?.silent),
+                skipCoreSync: true,
+                rethrow: true
+              });
             }
           } finally {
             this._handlingCloudSyncRequest = false;
@@ -3869,7 +3873,9 @@ export class AnimeView {
         timeoutMs: options.timeoutMs || options.timeout || 25000
       });
       if (!ipcRes?.ok) {
-        throw new Error(`Cloud API ${ipcRes?.status || 500}: ${ipcRes?.error || 'Request failed'}`);
+        const err = new Error(`Cloud API ${ipcRes?.status || 500}: ${ipcRes?.error || 'Request failed'}`);
+        err.status = ipcRes?.status || 500;
+        throw err;
       }
       return ipcRes.data;
     }
@@ -4283,8 +4289,8 @@ export class AnimeView {
         } catch (_) {}
       }
 
-      // 5. On Desktop, also sync mined cards & frames with cloud queue
-      if (isDesktop && this.apiClient) {
+      // 5. On Desktop, also sync mined cards & frames with cloud queue (unless SyncCoordinator already ran core sync)
+      if (isDesktop && this.apiClient && !options.skipCoreSync) {
         if (!options.silent) {
           this.updateSyncProgress(76, 'Syncing mined cards & episode frames...');
         }
@@ -4347,6 +4353,9 @@ export class AnimeView {
       if (!options.silent) {
         this.updateSyncProgress(100, `Sync failed: ${err?.message || 'Check login or network.'}`, 'error');
         window.showToast?.(`Cloud sync failed: ${err?.message || 'Check login or network.'}`, 'error');
+      }
+      if (options.rethrow) {
+        throw err;
       }
     } finally {
       this.isSyncing = false;

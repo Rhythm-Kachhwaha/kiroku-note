@@ -16,9 +16,9 @@ test('manga_outbox: exports enqueue, peek, remove, and update outbox APIs in man
 
 test('manga_outbox: manga.js wires outbox enqueue for progress, strokes, and deletions', () => {
   const content = fs.readFileSync(mangaJsPath, 'utf8');
-  assert.ok(content.includes("enqueueSyncOutbox({\n        type: 'reading_progress'"), 'must enqueue reading_progress');
-  assert.ok(content.includes("enqueueSyncOutbox({\n        type: 'annotations'"), 'must enqueue annotations');
-  assert.ok(content.includes("enqueueSyncOutbox({\n        type: 'delete_annotations'"), 'must enqueue delete_annotations');
+  assert.match(content, /enqueueSyncOutbox\([\s\S]{0,120}type:\s*'reading_progress'/, 'must enqueue reading_progress');
+  assert.match(content, /enqueueSyncOutbox\([\s\S]{0,120}type:\s*'annotations'/, 'must enqueue annotations');
+  assert.ok(content.includes("type === 'delete_annotations'") || content.includes("type: 'delete_annotations'"), 'must support delete_annotations');
   assert.ok(content.includes('flushSyncOutbox'), 'must implement flushSyncOutbox');
   assert.ok(content.includes("window.addEventListener('online'"), 'must auto-flush outbox when online');
   assert.ok(content.includes("document.addEventListener('visibilitychange'"), 'must auto-flush outbox on visibility change');

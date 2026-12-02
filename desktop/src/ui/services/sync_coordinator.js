@@ -204,15 +204,16 @@ export class SyncCoordinator {
       }
       const tabPromises = [];
       if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
-        window.dispatchEvent(new CustomEvent('kiroku:cards-synced', { detail: { cloud_refresh: true } }));
+        window.dispatchEvent(new CustomEvent('kiroku:cards-synced', { detail: { cloud_refresh: true, from_header_sync: true } }));
         window.dispatchEvent(new CustomEvent('kiroku:settings-updated', { detail: { cloud_refresh: true } }));
         window.dispatchEvent(new CustomEvent('kiroku:cloud-sync-requested', { detail: { cloud_refresh: true, showOverlay, promises: tabPromises } }));
       }
       if (tabPromises.length > 0) {
         const tabResults = await Promise.allSettled(tabPromises);
         const tabFailures = tabResults.filter((r) => r.status === 'rejected');
-        if (tabFailures.length > 0 && failed.length > 0) {
-          throw tabFailures[0].reason;
+        if (tabFailures.length > 0) {
+          const reason = tabFailures[0].reason;
+          throw (reason instanceof Error ? reason : new Error(String(reason || 'Tab cloud sync failed')));
         }
       }
       this._consecutiveFailures = 0;
@@ -437,37 +438,12 @@ export class SyncCoordinator {
       const knownPulled = Number(progressRes?.known_words_pulled || 0);
       const knownPushed = Number(progressRes?.known_words_pushed || 0);
 
-      if (showOverlay) {
-        const parts = [];
-        if (totalPushed > 0) parts.push(`${totalPushed} pushed`);
-        if (totalImported > 0) parts.push(`${totalImported} imported`);
-        if (knownPulled > 0 || knownPushed > 0) parts.push(`${knownPulled + knownPushed} vocab synced`);
-        const summary = parts.length > 0
-          ? `Sync complete! (${parts.join(', ')})`
-          : 'All tabs up to date!';
-        this.overlay.updateProgress(100, 100, summary);
-        setTimeout(() => this.overlay.hide(), 1000);
-      }
-
-      this._consecutiveFailures = 0;
-      this._lastFailedAt = 0;
-      this.lastSyncedAt = Date.now();
-      this.lastError = progressWarning || null;
-      this.hasPendingSync = Boolean(this._pendingFollowUp);
-      this._setStatus('synced', {
-        pushed: totalPushed,
-        pulled: totalPulled,
-        imported: totalImported,
-        known_words_pulled: knownPulled,
-        known_words_pushed: knownPushed,
-        ...(progressWarning ? { progress_warning: progressWarning } : {}),
-      });
-
-      // Notify other views that cards/reviews/settings synced & await tab-specific cloud syncs
+      // Notify other views that cards/reviews/settings synced & await tab-specific cloud syncs before finalizing status
       const tabPromises = [];
       if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
         window.dispatchEvent(new CustomEvent('kiroku:cards-synced', {
           detail: {
+            from_header_sync: true,
             pushed: totalPushed,
             pulled: totalPulled,
             imported: totalImported,
@@ -485,16 +461,50 @@ export class SyncCoordinator {
           detail: { silent: !showOverlay, promises: tabPromises }
         }));
       }
+      let tabWarning = null;
       if (tabPromises.length > 0) {
-        await Promise.allSettled(tabPromises);
+        const tabResults = await Promise.allSettled(tabPromises);
+        const tabFailures = tabResults.filter((r) => r.status === 'rejected');
+        if (tabFailures.length > 0) {
+          const reason = tabFailures[0].reason;
+          tabWarning = reason?.message || String(reason || 'Tab sync warning');
+        }
       }
 
+      const finalWarning = progressWarning || tabWarning || null;
+
+      if (showOverlay) {
+        const parts = [];
+        if (totalPushed > 0) parts.push(`${totalPushed} pushed`);
+        if (totalImported > 0) parts.push(`${totalImported} imported`);
+        if (knownPulled > 0 || knownPushed > 0) parts.push(`${knownPulled + knownPushed} vocab synced`);
+        const summary = finalWarning
+          ? `Sync finished with warning: ${finalWarning}`
+          : (parts.length > 0 ? `Sync complete! (${parts.join(', ')})` : 'All tabs up to date!');
+        this.overlay.updateProgress(100, 100, summary);
+        setTimeout(() => this.overlay.hide(), 1000);
+      }
+
+      this._consecutiveFailures = 0;
+      this._lastFailedAt = 0;
+      this.lastSyncedAt = Date.now();
+      this.lastError = finalWarning;
+      this.hasPendingSync = Boolean(this._pendingFollowUp || tabWarning);
+      this._setStatus(tabWarning ? 'error' : 'synced', {
+        pushed: totalPushed,
+        pulled: totalPulled,
+        imported: totalImported,
+        known_words_pulled: knownPulled,
+        known_words_pushed: knownPushed,
+        ...(finalWarning ? { progress_warning: finalWarning, error: finalWarning } : {}),
+      });
+
       return {
-        ok: true,
+        ok: !tabWarning,
         pushed: totalPushed,
         pulled: totalPulled,
         imported_new: totalImported,
-        ...(progressWarning ? { progress_warning: progressWarning } : {})
+        ...(finalWarning ? { progress_warning: finalWarning } : {})
       };
     } catch (err) {
       this._consecutiveFailures += 1;

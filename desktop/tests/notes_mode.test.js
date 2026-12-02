@@ -15,7 +15,7 @@ test('notes_mode: Test tab UI files are completely removed', () => {
   const routerCode = fs.readFileSync(path.join(repoRoot, 'desktop', 'src', 'ui', 'router.js'), 'utf8');
   assert.equal(routerCode.includes('TestView'), false);
   assert.ok(routerCode.includes('NotesView'));
-  assert.ok(routerCode.includes("'notes': NotesView"));
+  assert.match(routerCode, /['"]notes['"]:\s*(?:\(\)\s*=>\s*import\(['"]\.\/views\/notes\.js['"]\)|NotesView)/);
 
   const bundleCss = fs.readFileSync(path.join(repoRoot, 'desktop', 'src', 'ui', 'styles', 'bundle.css'), 'utf8');
   assert.equal(bundleCss.includes('test.css'), false);

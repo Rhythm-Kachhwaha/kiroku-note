@@ -181,15 +181,30 @@ export function Editor({
       }
       const pdfjs = (window as any).pdfjsLib;
       if (!pdfjs) return;
+      const useWorker = typeof window !== 'undefined' && window.location?.protocol !== 'file:';
+      if (useWorker && pdfjs.GlobalWorkerOptions && !pdfjs.GlobalWorkerOptions.workerSrc) {
+        const origin = window.location?.origin || '';
+        pdfjs.GlobalWorkerOptions.workerSrc = origin
+          ? `${origin}/ui/vendor/pdf.worker.min.js`
+          : '/ui/vendor/pdf.worker.min.js';
+      }
       try {
-        const doc = await pdfjs.getDocument({ data: pdfBuffer.slice(0) }).promise;
+        let doc: any;
+        try {
+          doc = await pdfjs.getDocument({ data: pdfBuffer.slice(0), disableWorker: !useWorker }).promise;
+        } catch (workerErr) {
+          if (!useWorker) throw workerErr;
+          doc = await pdfjs.getDocument({ data: pdfBuffer.slice(0), disableWorker: true }).promise;
+        }
         if (cancelled) {
           await doc.destroy();
           return;
         }
         loadedDoc = doc;
         setPdfDoc(doc);
-      } catch (_) {}
+      } catch (err) {
+        console.warn('[NotesEditor] PDF load error:', err);
+      }
     })();
     return () => {
       cancelled = true;
@@ -272,13 +287,23 @@ export function Editor({
     }
   };
 
+  const draftOriginStrokesRef = useRef<Map<number, any[]>>(new Map());
+
   const handleDraftPage = (page: NotePage) => {
+    if (!draftOriginStrokesRef.current.has(page.pageNum)) {
+      const curr = getPageObj(page.pageNum);
+      draftOriginStrokesRef.current.set(page.pageNum, curr.strokes || []);
+    }
     setPagesMap((prev) => new Map(prev).set(page.pageNum, page));
   };
 
   const commitPageUpdate = async (nextPage: NotePage) => {
     const prevPage = getPageObj(nextPage.pageNum);
-    const prevStrokes = prevPage.strokes || [];
+    const hasDraftOrigin = draftOriginStrokesRef.current.has(nextPage.pageNum);
+    const prevStrokes = hasDraftOrigin
+      ? (draftOriginStrokesRef.current.get(nextPage.pageNum) || [])
+      : (prevPage.strokes || []);
+    draftOriginStrokesRef.current.delete(nextPage.pageNum);
     const nextStrokes = nextPage.strokes || [];
     if (prevStrokes !== nextStrokes) {
       setUndoMap((prev) => {
@@ -420,6 +445,14 @@ export function Editor({
     const updatedNb: Notebook = { ...notebook, pageCount: nextCount, updatedAt: Date.now() };
     setPagesMap(nextMap);
     setCurrentPageNum((curr) => Math.min(curr, nextCount));
+    setUndoMap((prev) => {
+      const nextUndo = new Map<number, any[][]>();
+      for (const [k, stack] of prev.entries()) {
+        if (k < pageNum) nextUndo.set(k, stack);
+        else if (k > pageNum) nextUndo.set(k - 1, stack);
+      }
+      return nextUndo;
+    });
     setRedoMap(new Map());
 
     for (const pg of pagesToPersist) {
@@ -1115,6 +1148,7 @@ export function Editor({
           class={`notes-stage-scroll ${scrollDir === 'horizontal' ? 'is-horizontal' : ''} ${readOnly ? 'is-readonly' : ''}`}
           onTouchStart={(e: TouchEvent) => {
             if (e.touches.length === 2) {
+              if (e.cancelable) e.preventDefault();
               const dx = e.touches[0].clientX - e.touches[1].clientX;
               const dy = e.touches[0].clientY - e.touches[1].clientY;
               pinchStartRef.current = { dist: Math.hypot(dx, dy) || 1, zoom };
@@ -1122,6 +1156,7 @@ export function Editor({
           }}
           onTouchMove={(e: TouchEvent) => {
             if (e.touches.length === 2 && pinchStartRef.current) {
+              if (e.cancelable) e.preventDefault();
               const dx = e.touches[0].clientX - e.touches[1].clientX;
               const dy = e.touches[0].clientY - e.touches[1].clientY;
               const dist = Math.hypot(dx, dy);

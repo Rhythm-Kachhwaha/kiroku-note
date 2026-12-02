@@ -20,6 +20,34 @@ function nextFrame(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => resolve()));
 }
 
+async function openPdfDocumentSafely(pdfjs: any, buffer: ArrayBuffer) {
+  const useWorker = typeof window !== 'undefined' && window.location?.protocol !== 'file:';
+  if (useWorker && pdfjs.GlobalWorkerOptions && !pdfjs.GlobalWorkerOptions.workerSrc) {
+    const origin = window.location?.origin || '';
+    pdfjs.GlobalWorkerOptions.workerSrc = origin
+      ? `${origin}/ui/vendor/pdf.worker.min.js`
+      : '/ui/vendor/pdf.worker.min.js';
+  }
+  try {
+    return await pdfjs.getDocument({
+      data: buffer.slice(0),
+      disableAutoFetch: true,
+      disableStream: true,
+      disableWorker: !useWorker
+    }).promise;
+  } catch (err) {
+    if (useWorker) {
+      return await pdfjs.getDocument({
+        data: buffer.slice(0),
+        disableAutoFetch: true,
+        disableStream: true,
+        disableWorker: true
+      }).promise;
+    }
+    throw err;
+  }
+}
+
 function NotesRoot({ apiClient }: NotesHostContext) {
   const [notebooks, setNotebooks] = useState<Notebook[]>([]);
   const [folders, setFolders] = useState<NoteFolder[]>([]);
@@ -30,29 +58,37 @@ function NotesRoot({ apiClient }: NotesHostContext) {
   const [syncing, setSyncing] = useState(false);
   const [loadingState, setLoadingState] = useState<{ title: string; subtext?: string } | null>(null);
   const [importError, setImportError] = useState('');
-  const syncInFlightRef = useRef(false);
+  const syncInFlightRef = useRef<Promise<void> | null>(null);
 
   const refreshLibrary = async ({ throwOnError = false }: { throwOnError?: boolean } = {}) => {
-    if (syncInFlightRef.current) return;
-    syncInFlightRef.current = true;
-    setSyncing(true);
-    try {
-      const [list, folderList] = await Promise.all([
-        syncNotebooksWithCloud(apiClient, { throwOnError }),
-        syncFoldersWithCloud(apiClient, { throwOnError })
-      ]);
-      setNotebooks(list);
-      setFolders(folderList);
-      if (throwOnError) setImportError('');
-    } catch (err: any) {
+    if (syncInFlightRef.current) {
       if (throwOnError) {
-        setImportError(err?.message || 'Notes cloud sync failed.');
-        throw err;
+        await syncInFlightRef.current;
       }
-    } finally {
-      syncInFlightRef.current = false;
-      setSyncing(false);
+      return;
     }
+    const run = (async () => {
+      setSyncing(true);
+      try {
+        const [list, folderList] = await Promise.all([
+          syncNotebooksWithCloud(apiClient, { throwOnError }),
+          syncFoldersWithCloud(apiClient, { throwOnError })
+        ]);
+        setNotebooks(list);
+        setFolders(folderList);
+        if (throwOnError) setImportError('');
+      } catch (err: any) {
+        if (throwOnError) {
+          setImportError(err?.message || 'Notes cloud sync failed.');
+          throw err;
+        }
+      } finally {
+        syncInFlightRef.current = null;
+        setSyncing(false);
+      }
+    })();
+    syncInFlightRef.current = run;
+    await run;
   };
 
   useEffect(() => {
@@ -68,6 +104,9 @@ function NotesRoot({ apiClient }: NotesHostContext) {
     const onGlobalSync = (e: Event) => {
       const custom = e as CustomEvent<any>;
       const isExplicitHeader = custom?.type === 'kiroku:cloud-sync-requested';
+      if (!isExplicitHeader && custom?.detail?.from_header_sync) {
+        return;
+      }
       const p = refreshLibrary({ throwOnError: isExplicitHeader }).catch((err) => {
         if (isExplicitHeader) throw err;
       });
@@ -126,11 +165,7 @@ function NotesRoot({ apiClient }: NotesHostContext) {
           subtext: `${file.name} (${sizeMb} MB)`
         });
         await nextFrame();
-        const doc = await pdfjs.getDocument({
-          data: buffer.slice(0),
-          disableAutoFetch: true,
-          disableStream: true
-        }).promise;
+        const doc = await openPdfDocumentSafely(pdfjs, buffer);
         pageCount = doc.numPages || 1;
         await doc.destroy();
       }

@@ -44,7 +44,7 @@ export class AuthModal {
       }
     }
     if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('kiroku:auth-changed', { detail: { user } }));
+      window.dispatchEvent(new CustomEvent('kiroku:auth-changed', { detail: { user, fromStoredUser: true } }));
     }
   }
 

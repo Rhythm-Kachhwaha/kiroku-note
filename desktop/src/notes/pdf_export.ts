@@ -55,8 +55,8 @@ export async function exportNotebookToPdfBytes(
     const pdfPage = pdfPages[i];
     const { width: pdfW, height: pdfH } = pdfPage.getSize();
     const dims = pageDimensions?.get(pageNum) || {
-      width: notebook.hasPdf ? pdfW * 2 : PAGE_WIDTH,
-      height: notebook.hasPdf ? pdfH * 2 : PAGE_HEIGHT
+      width: notebook.hasPdf ? Math.round(pdfW * 1.5) : PAGE_WIDTH,
+      height: notebook.hasPdf ? Math.round(pdfH * 1.5) : PAGE_HEIGHT
     };
 
     const canvas = document.createElement('canvas');
@@ -69,7 +69,16 @@ export async function exportNotebookToPdfBytes(
       renderPaperTemplate(ctx, notePage?.template || notebook.template, canvas.width, canvas.height, true);
     }
     if (notePage?.strokes?.length) {
-      renderStrokesToCanvas(ctx, notePage.strokes, new Set(), isTemplate);
+      const inkCanvas = document.createElement('canvas');
+      inkCanvas.width = canvas.width;
+      inkCanvas.height = canvas.height;
+      const inkCtx = inkCanvas.getContext('2d');
+      if (inkCtx) {
+        renderStrokesToCanvas(inkCtx, notePage.strokes, new Set(), isTemplate);
+        ctx.drawImage(inkCanvas, 0, 0);
+      }
+      inkCanvas.width = 0;
+      inkCanvas.height = 0;
     }
     if (notePage?.textBoxes?.length) {
       renderTextBoxesToCanvas(ctx, notePage.textBoxes, isTemplate);
