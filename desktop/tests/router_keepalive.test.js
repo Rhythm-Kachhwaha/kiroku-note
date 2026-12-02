@@ -100,6 +100,9 @@ test('router keeps opted-in views alive and remounts other views', async () => {
       vocab: KeepAliveView,
       grammar: RemountView
     };
+    router.activeTab = null;
+    router.currentView = null;
+    router.cachedViews.clear();
 
     await router.navigateToTab('home', false);
     await router.navigateToTab('vocab', false);
@@ -115,6 +118,7 @@ test('router keeps opted-in views alive and remounts other views', async () => {
   } finally {
     globalThis.document = previousDocument;
     globalThis.window = previousWindow;
+    globalThis.requestAnimationFrame = previousRaf;
   }
 });
 
