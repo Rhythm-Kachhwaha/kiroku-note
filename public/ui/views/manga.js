@@ -5116,16 +5116,6 @@ export class MangaView {
         tokens = this._mergeMangaTokens(tokens);
       }
       tokens = this._mergeExplanatoryCopula(tokens);
-      if ((!tokens || tokens.length === 0) && normalizedSentence) {
-        // Offline / cold-backend fallback: segment into clickable Japanese character runs so lookup works
-        const chunks = normalizedSentence.match(/[\u4e00-\u9faf]+[\u3040-\u309f]{0,2}|[\u30a0-\u30ffー]+|[\u3040-\u309f]+|[A-Za-z0-9]+|[^\s]/g) || [];
-        tokens = chunks.map((surf) => ({
-          surface: surf,
-          lemma: surf,
-          reading: '',
-          pos: /^[\u4e00-\u9faf]/.test(surf) ? '名詞' : '記号'
-        }));
-      }
       if (tokens.length > 0 && this._tokenizeCache) {
         this._setBoundedCache(this._tokenizeCache, normalizedSentence, tokens, 150);
       }
