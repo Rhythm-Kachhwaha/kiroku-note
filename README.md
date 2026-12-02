@@ -1,46 +1,71 @@
 <h1 align="center">Kiroku Note</h1>
 
 <p align="center">
-  <strong>A fast, local-first Japanese vocabulary, grammar, and sentence mining companion.</strong><br>
-  Capture context from web pages, video, or manga, enrich locally with dictionary &amp; JLPT data, study in the desktop/PWA workspace, and optionally sync to Anki.
+  <strong>A fast, local-first Japanese immersion, mining, and study suite.</strong><br>
+  Mine words from web pages, anime, and manga in seconds — study with built-in Kanji Mastery, N5–N1 Grammar, and SRS — with optional free cloud tracking and optional Anki sync.
 </p>
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/Version-2.1.0-informational.svg" alt="Version 2.1.0">
-  <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Chromium%20%7C%20Web-lightgrey.svg" alt="Platform">
+  <img src="https://img.shields.io/badge/Local--First-SQLite%20%2B%20FastAPI-success.svg" alt="Local-First">
+  <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Chromium%20%7C%20PWA-lightgrey.svg" alt="Platform">
 </p>
+
+---
+
+## Why Kiroku Note?
+
+Most Japanese mining setups require gluing together 4–5 separate tools, external dictionary servers, and manual Anki templates before you can even save your first word. **Kiroku Note** unifies the entire workflow into one local-first system:
+
+- **Your data stays yours:** Local SQLite is the single source of truth. Works completely offline.
+- **Zero-dependency dictionary & JLPT:** Built-in `YomitanService` + `kiroku_dict.sqlite` and local JLPT tagging—no external dictionary server required.
+- **Anki is optional:** Study directly inside Kiroku Note's Desktop/PWA workspace, or sync cards to Anki Desktop via AnkiConnect whenever you want.
+- **Optional free cloud tracking:** Opt in to free cloud sync & progress tracking across Desktop and Web/PWA, or keep everything 100% local.
 
 ---
 
 ## Table of Contents
 
-- [Overview](#overview)
+- [Feature List](#feature-list)
+  - [Browser Extension (Chromium MV3 Side Panel)](#browser-extension-chromium-mv3-side-panel)
+  - [Desktop App & PWA Study Workspace](#desktop-app--pwa-study-workspace)
+  - [Local Backend, OCR & AI](#local-backend-ocr--ai)
+  - [Optional Free Cloud Tracking & Sync](#optional-free-cloud-tracking--sync)
 - [Architecture](#architecture)
-- [Key Features](#key-features)
 - [Quick Start](#quick-start)
-  - [1. Windows Installer (Recommended)](#1-windows-installer-recommended)
-  - [2. Browser Extension (Chromium)](#2-browser-extension-chromium)
-  - [3. Optional Integrations](#3-optional-integrations)
 - [Developer Setup](#developer-setup)
-  - [Prerequisites](#prerequisites)
-  - [Running Locally](#running-locally)
-  - [Running Tests](#running-tests)
 - [Project Structure](#project-structure)
-- [Privacy & Local-First Design](#privacy--local-first-design)
 - [Third-Party Notices](#third-party-notices)
 - [License](#license)
 
 ---
 
-## Overview
+## Feature List
 
-Kiroku Note is a local-first Japanese learning and mining suite built around a local SQLite database as the single source of truth. It combines:
+### Browser Extension (Chromium MV3 Side Panel)
+- **Text Mining:** Highlight any Japanese word or sentence on any webpage, auto-enrich with readings, definitions, and JLPT level, edit in the side panel, and save in one click.
+- **Video Mining & Jimaku Subtitles:** Fetch Japanese subtitles via built-in Jimaku integration, search subtitle cues (`cue-search`), track missed words (`missed-words`), and capture timestamped audio/screenshots.
+- **Quick Add & Card Editor:** Instant word lookup, live card preview, annotations, and mining history right inside the side panel.
+- **Ask AI:** Get context-aware nuance, grammar, and meaning breakdowns for any mined sentence without leaving the page.
 
-- **Desktop App (Electron):** Full study workspace with Kanji Mastery, Grammar reference & drills, Vocab inventory, Manga/Anime/Theater readers, and stats.
-- **Browser Extension (Chromium MV3 Side Panel):** Fast text, video, and quick-add mining directly from the browser.
-- **Local Backend (FastAPI + SQLite):** Handles dictionary lookups (`YomitanService` + `kiroku_dict.sqlite`), JLPT tagging, card storage, OCR, LLM enrichment, and optional AnkiConnect sync.
-- **Optional Cloud Sync & PWA:** Cloudflare Worker / PWA support for cross-device study.
+### Desktop App & PWA Study Workspace
+- **Kanji Mastery:** Dedicated Kanji view and interactive Kanji drawer for focused character study.
+- **N5–N1 Grammar Library:** Structured grammar reference and practice views.
+- **Study & SRS Review Player:** Built-in review player, study bursts, and PDF/study-material import.
+- **Vocab Inventory & Watchlists:** Browse mined vocabulary, review mining history, and prepare with watch primers.
+- **Built-in Immersion Readers & Anime Tracking:** Manga reader with OCR support (`manga`), anime tracking and theater mode (`anime`, `theater`), and study notes (`notes`).
+- **Home & Stats:** Daily study overview, streaks, and progress analytics.
+
+### Local Backend, OCR & AI
+- **FastAPI + SQLite Core:** Fast local API on port `21828` managing cards, study state, dictionaries, and media.
+- **Optional Local OCR:** Extract Japanese text from manga panels (integrated with the Manga reader) and images via `ocr_server/` (port `21829`).
+- **Optional LLM Enrichment:** Connect local or cloud LLMs (e.g., Groq, Gemini) for card nuance and sentence explanations.
+- **Optional AnkiConnect Sync:** Push mined cards directly to Anki Desktop (`:8765`, add-on `2055492159`) when Anki is running.
+
+### Optional Free Cloud Tracking & Sync
+- **Free Opt-In Cloud Sync:** Back up and sync your study progress and tracking across Desktop and PWA/Web (`worker/` + `kiroku_cloud_queue/`).
+- **100% Optional:** Disabled by default—use Kiroku Note purely locally with zero account required.
 
 ---
 
@@ -55,19 +80,9 @@ Kiroku Note is a local-first Japanese learning and mining suite built around a l
 +-------------------+        :21828           |         |         +---> Local OCR (:21829, optional)
 |  Electron Desktop | ------------------------+         |
 |  & PWA Workspace  |                                   +---> Local / Cloud LLM (optional)
-+-------------------+
++-------------------+                                   |
+                                                        +---> Free Cloud Sync (opt-in)
 ```
-
----
-
-## Key Features
-
-- **Text, Video, and Quick-Add Mining:** Capture sentences, timestamps, audio, and screenshots from web pages and video players via the Chromium Side Panel.
-- **Local Dictionary & JLPT Tagging:** Built-in `YomitanService` and `kiroku_dict.sqlite` with local JLPT level data—no external dictionary server required for core lookups.
-- **Kanji Mastery & Study Workspace:** Dedicated desktop views for Kanji drills, SRS/study sessions, and progress tracking.
-- **Grammar Reference & Audits:** Structured N5–N1 grammar reference and practice views.
-- **Optional OCR & LLM Enrichment:** Extract text from manga/images via local OCR (`ocr_server/`) and generate nuance/context notes with local or cloud LLMs.
-- **Optional AnkiConnect Sync:** Push mined cards directly to Anki Desktop when AnkiConnect (`2055492159`) is running.
 
 ---
 
@@ -159,12 +174,6 @@ kiroku-note/
 ├── docs/                 # Architecture maps, specs, and references
 └── tools/                # Build, test, and packaging scripts
 ```
-
----
-
-## Privacy & Local-First Design
-
-Your study database, mined cards, and API secrets stay on your machine by default. External network calls only occur when you explicitly configure cloud sync or a cloud LLM provider.
 
 ---
 
