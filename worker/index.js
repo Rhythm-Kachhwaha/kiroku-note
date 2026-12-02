@@ -3555,7 +3555,7 @@ app.get('/api/vocab/coverage', async (c, next) => {
 
   const [covData, invData, overlay] = await Promise.all([
     fetchCachedRenderPath('/api/vocab/coverage').catch(() => null),
-    fetchCachedRenderPath('/api/vocab/inventory?include_reference=true&jlpt_level=N1&cumulative=true&limit=5000&offset=0').catch(() => null),
+    fetchCachedRenderPath('/api/vocab/inventory?include_reference=true&jlpt_level=N3&cumulative=true&limit=5000&offset=0').catch(() => null),
     _getUserVocabOverlay(c, userId).catch(() => ({ knownMap: new Map(), minedSet: new Set() })),
   ]);
 
