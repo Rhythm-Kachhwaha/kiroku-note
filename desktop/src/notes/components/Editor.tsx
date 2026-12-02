@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { exportNotebookToPdfBytes, shareOrDownloadPdf } from '../pdf_export';
 import { PAGE_HEIGHT, PAGE_WIDTH } from '../ink';
 import { persistNotebook, persistPage, removeNotebookPageLocal } from '../sync';
+import { shouldAutoEnablePencilOnly, shouldIgnorePinchGesture } from '../palm_rejection';
 import type { InkStroke, NotePage, Notebook, PaperTemplate, ToolType } from '../types';
 import {
   AnimatedToolIcon,
@@ -33,11 +34,20 @@ interface EditorProps {
 
 const COLOR_SLOTS_KEY = 'kiroku.notes.color_slots';
 const PENCIL_ONLY_KEY = 'kiroku.notes.pencil_only';
+const PENCIL_ONLY_MANUAL_OFF_KEY = 'kiroku.notes.pencil_only_manual_off';
 const DARK_PDF_KEY = 'kiroku.notes.dark_pdf';
 
 function loadPencilOnly(): boolean {
   try {
     return localStorage.getItem(PENCIL_ONLY_KEY) === '1';
+  } catch (_) {
+    return false;
+  }
+}
+
+function loadPencilOnlyManualOff(): boolean {
+  try {
+    return localStorage.getItem(PENCIL_ONLY_MANUAL_OFF_KEY) === '1';
   } catch (_) {
     return false;
   }
@@ -148,7 +158,9 @@ export function Editor({
   const observerRef = useRef<IntersectionObserver | null>(null);
   const pageDimsRef = useRef<Map<number, { width: number; height: number }>>(new Map());
   const jumpingUntilRef = useRef<number>(0);
-  const pinchStartRef = useRef<{ dist: number; zoom: number } | null>(null);
+  const pinchStartRef = useRef<{ dist: number; zoom: number; midX: number; midY: number } | null>(null);
+  const lastPenTimeRef = useRef<number>(0);
+  const activePenCountRef = useRef<number>(0);
 
   const totalPages = Math.max(1, notebook.pageCount || 1);
   const pageNumbers = Array.from({ length: totalPages }, (_, idx) => idx + 1);
@@ -500,9 +512,28 @@ export function Editor({
       const next = !prev;
       try {
         localStorage.setItem(PENCIL_ONLY_KEY, next ? '1' : '0');
+        if (next) {
+          localStorage.removeItem(PENCIL_ONLY_MANUAL_OFF_KEY);
+        } else {
+          localStorage.setItem(PENCIL_ONLY_MANUAL_OFF_KEY, '1');
+        }
       } catch (_) {}
       return next;
     });
+  };
+
+  const handlePenStateChange = (isDown: boolean) => {
+    lastPenTimeRef.current = Date.now();
+    activePenCountRef.current = isDown ? 1 : 0;
+  };
+
+  const handleAutoPencilOnly = (pointerType?: string) => {
+    if (shouldAutoEnablePencilOnly({ pointerType }, pencilOnly, loadPencilOnlyManualOff())) {
+      setPencilOnly(true);
+      try {
+        localStorage.setItem(PENCIL_ONLY_KEY, '1');
+      } catch (_) {}
+    }
   };
 
   const toggleDarkPdf = () => {
@@ -1148,14 +1179,34 @@ export function Editor({
           class={`notes-stage-scroll ${scrollDir === 'horizontal' ? 'is-horizontal' : ''} ${readOnly ? 'is-readonly' : ''}`}
           onTouchStart={(e: TouchEvent) => {
             if (e.touches.length === 2) {
+              if (
+                shouldIgnorePinchGesture(e.touches, {
+                  lastPenTime: lastPenTimeRef.current,
+                  activePenCount: activePenCountRef.current
+                })
+              ) {
+                pinchStartRef.current = null;
+                return;
+              }
               if (e.cancelable) e.preventDefault();
               const dx = e.touches[0].clientX - e.touches[1].clientX;
               const dy = e.touches[0].clientY - e.touches[1].clientY;
-              pinchStartRef.current = { dist: Math.hypot(dx, dy) || 1, zoom };
+              const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+              const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+              pinchStartRef.current = { dist: Math.hypot(dx, dy) || 1, zoom, midX, midY };
             }
           }}
           onTouchMove={(e: TouchEvent) => {
             if (e.touches.length === 2 && pinchStartRef.current) {
+              if (
+                shouldIgnorePinchGesture(e.touches, {
+                  lastPenTime: lastPenTimeRef.current,
+                  activePenCount: activePenCountRef.current
+                })
+              ) {
+                pinchStartRef.current = null;
+                return;
+              }
               if (e.cancelable) e.preventDefault();
               const dx = e.touches[0].clientX - e.touches[1].clientX;
               const dy = e.touches[0].clientY - e.touches[1].clientY;
@@ -1163,6 +1214,14 @@ export function Editor({
               const ratio = dist / pinchStartRef.current.dist;
               const nextZoom = Math.max(0.5, Math.min(2.5, +(pinchStartRef.current.zoom * ratio).toFixed(2)));
               setZoom(nextZoom);
+              const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+              const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+              if (stageScrollRef.current) {
+                stageScrollRef.current.scrollLeft -= midX - pinchStartRef.current.midX;
+                stageScrollRef.current.scrollTop -= midY - pinchStartRef.current.midY;
+              }
+              pinchStartRef.current.midX = midX;
+              pinchStartRef.current.midY = midY;
             }
           }}
           onTouchEnd={(e: TouchEvent) => {
@@ -1218,6 +1277,10 @@ export function Editor({
                   scaleFactor={scaleFactor}
                   readOnly={readOnly}
                   pencilOnly={pencilOnly}
+                  lastPenTimeRef={lastPenTimeRef}
+                  activePenCountRef={activePenCountRef}
+                  onPenStateChange={handlePenStateChange}
+                  onAutoPencilOnly={handleAutoPencilOnly}
                   eraserMode={eraserMode}
                   darkPdf={darkPdf}
                   selectedIds={selectedIds}
@@ -1244,6 +1307,11 @@ export function Editor({
 
         <ScratchpadDrawer
           isOpen={scratchOpen}
+          pencilOnly={pencilOnly}
+          lastPenTimeRef={lastPenTimeRef}
+          activePenCountRef={activePenCountRef}
+          onPenStateChange={handlePenStateChange}
+          onAutoPencilOnly={handleAutoPencilOnly}
           onClose={() => setScratchOpen(false)}
         />
 

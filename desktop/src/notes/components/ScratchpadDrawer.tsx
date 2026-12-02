@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { renderPaperTemplate, renderStroke, renderStrokesToCanvas } from '../ink';
+import { shouldRejectDrawPointer } from '../palm_rejection';
 import type { InkPoint, InkStroke } from '../types';
 import { TrashLidIcon, UndoIcon } from './AnimatedIcons';
 
@@ -10,6 +11,11 @@ const SCRATCH_COLORS = ['#f4efe6', '#d64527', '#3498db', '#e67e22'];
 
 interface ScratchpadDrawerProps {
   isOpen: boolean;
+  pencilOnly?: boolean;
+  lastPenTimeRef?: { current: number };
+  activePenCountRef?: { current: number };
+  onPenStateChange?: (isDown: boolean) => void;
+  onAutoPencilOnly?: (pointerType?: string) => void;
   onClose: () => void;
 }
 
@@ -24,7 +30,15 @@ function loadScratchStrokes(): InkStroke[] {
   return [];
 }
 
-export function ScratchpadDrawer({ isOpen, onClose }: ScratchpadDrawerProps) {
+export function ScratchpadDrawer({
+  isOpen,
+  pencilOnly = false,
+  lastPenTimeRef,
+  activePenCountRef,
+  onPenStateChange,
+  onAutoPencilOnly,
+  onClose
+}: ScratchpadDrawerProps) {
   const [strokes, setStrokes] = useState<InkStroke[]>(() => loadScratchStrokes());
   const [tool, setTool] = useState<'pen' | 'eraser'>('pen');
   const [color, setColor] = useState<string>(SCRATCH_COLORS[0]);
@@ -33,6 +47,8 @@ export function ScratchpadDrawer({ isOpen, onClose }: ScratchpadDrawerProps) {
   const inkRef = useRef<HTMLCanvasElement | null>(null);
   const activeStrokeRef = useRef<InkStroke | null>(null);
   const isDownRef = useRef(false);
+  const activePointerIdRef = useRef<number | null>(null);
+  const activePointerTypeRef = useRef<string>('');
 
   useEffect(() => {
     if (!isOpen) return;
@@ -158,10 +174,34 @@ export function ScratchpadDrawer({ isOpen, onClose }: ScratchpadDrawerProps) {
         <canvas ref={bgRef} class="notes-bg-canvas" />
         <canvas
           ref={inkRef}
-          class="notes-ink-canvas"
+          class={`notes-ink-canvas ${pencilOnly ? 'is-pencil-only' : ''}`}
           onPointerDown={(e: any) => {
-            if (e.pointerType === 'mouse' && e.button !== 0) return;
+            if (e.pointerType === 'pen') {
+              onAutoPencilOnly?.(e.pointerType);
+              if (activePointerIdRef.current !== null && activePointerTypeRef.current !== 'pen') {
+                isDownRef.current = false;
+                activePointerIdRef.current = null;
+                activePointerTypeRef.current = '';
+                activeStrokeRef.current = null;
+                redraw(strokes, null);
+              }
+            }
+            if (
+              shouldRejectDrawPointer(e, {
+                pencilOnly,
+                lastPenTime: lastPenTimeRef?.current || 0,
+                activePenCount: activePenCountRef?.current || 0
+              })
+            ) {
+              return;
+            }
+            if (activePointerIdRef.current !== null) return;
             isDownRef.current = true;
+            activePointerIdRef.current = e.pointerId;
+            activePointerTypeRef.current = e.pointerType || '';
+            if (e.pointerType === 'pen') {
+              onPenStateChange?.(true);
+            }
             e.currentTarget?.setPointerCapture?.(e.pointerId);
             activeStrokeRef.current = {
               id: `sc_${Date.now()}`,
@@ -173,7 +213,10 @@ export function ScratchpadDrawer({ isOpen, onClose }: ScratchpadDrawerProps) {
             redraw(strokes, activeStrokeRef.current);
           }}
           onPointerMove={(e: any) => {
-            if (!isDownRef.current || !activeStrokeRef.current) return;
+            if (!isDownRef.current || activePointerIdRef.current !== e.pointerId || !activeStrokeRef.current) return;
+            if (e.pointerType === 'pen' && lastPenTimeRef) {
+              lastPenTimeRef.current = Date.now();
+            }
             const coalesced = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [e];
             const events = coalesced.length > 0 ? coalesced : [e];
             for (const ev of events) {
@@ -181,18 +224,30 @@ export function ScratchpadDrawer({ isOpen, onClose }: ScratchpadDrawerProps) {
             }
             redraw(strokes, activeStrokeRef.current);
           }}
-          onPointerUp={() => {
-            if (!isDownRef.current) return;
+          onPointerUp={(e: any) => {
+            if (!isDownRef.current || activePointerIdRef.current !== e.pointerId) return;
             isDownRef.current = false;
+            activePointerIdRef.current = null;
+            if (activePointerTypeRef.current === 'pen') {
+              onPenStateChange?.(false);
+            }
+            activePointerTypeRef.current = '';
             if (activeStrokeRef.current) {
               const next = [...strokes, activeStrokeRef.current];
               activeStrokeRef.current = null;
               saveStrokes(next);
             }
           }}
-          onPointerCancel={() => {
+          onPointerCancel={(e: any) => {
+            if (!isDownRef.current || activePointerIdRef.current !== e.pointerId) return;
             isDownRef.current = false;
+            activePointerIdRef.current = null;
+            if (activePointerTypeRef.current === 'pen') {
+              onPenStateChange?.(false);
+            }
+            activePointerTypeRef.current = '';
             activeStrokeRef.current = null;
+            redraw(strokes, null);
           }}
         />
       </div>

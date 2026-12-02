@@ -9,6 +9,7 @@ import {
   renderStrokesToCanvas
 } from '../ink';
 import type { InkPoint, InkStroke, NotePage, StickyNoteColor, StickyNoteItem, TextBoxItem, ToolType } from '../types';
+import { PINCH_CANCEL_STROKE_MS, shouldRejectDrawPointer } from '../palm_rejection';
 import { TrashLidIcon } from './AnimatedIcons';
 
 const STICKY_COLORS: StickyNoteColor[] = ['amber', 'vermilion', 'aqua', 'jade', 'ink'];
@@ -26,6 +27,10 @@ interface PageCanvasProps {
   scaleFactor?: number;
   readOnly?: boolean;
   pencilOnly?: boolean;
+  lastPenTimeRef?: { current: number };
+  activePenCountRef?: { current: number };
+  onPenStateChange?: (isDown: boolean) => void;
+  onAutoPencilOnly?: (pointerType?: string) => void;
   eraserMode?: 'stroke' | 'pixel';
   darkPdf?: boolean;
   selectedIds: Set<string>;
@@ -52,6 +57,10 @@ export function PageCanvas({
   scaleFactor = 0.65,
   readOnly = false,
   pencilOnly = false,
+  lastPenTimeRef,
+  activePenCountRef,
+  onPenStateChange,
+  onAutoPencilOnly,
   eraserMode = 'stroke',
   darkPdf = false,
   selectedIds,
@@ -81,6 +90,23 @@ export function PageCanvas({
   const ocrRectRef = useRef<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
   const strokeErasedRef = useRef<NotePage | null>(null);
   const isPointerDownRef = useRef(false);
+  const activePointerIdRef = useRef<number | null>(null);
+  const activePointerTypeRef = useRef<string>('');
+  const activePointerStartTimeRef = useRef<number>(0);
+
+  const resetActiveInput = () => {
+    if (activePointerTypeRef.current === 'pen') {
+      onPenStateChange?.(false);
+    }
+    isPointerDownRef.current = false;
+    activePointerIdRef.current = null;
+    activePointerTypeRef.current = '';
+    activeStrokeRef.current = null;
+    lassoMoveStartRef.current = null;
+    lassoPointsRef.current = [];
+    ocrRectRef.current = null;
+    strokeErasedRef.current = null;
+  };
 
   useEffect(() => {
     registerSheetRef(pageNum, sheetRef.current);
@@ -209,8 +235,33 @@ export function PageCanvas({
 
   const handlePointerDown = (e: PointerEvent) => {
     if (readOnly) return;
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
-    if (pencilOnly && e.pointerType === 'touch') return;
+    if (e.pointerType === 'pen') {
+      onAutoPencilOnly?.(e.pointerType);
+      if (activePointerIdRef.current !== null && activePointerTypeRef.current !== 'pen') {
+        resetActiveInput();
+        redrawInk(pageData);
+      }
+    }
+    if (
+      shouldRejectDrawPointer(e, {
+        pencilOnly,
+        lastPenTime: lastPenTimeRef?.current || 0,
+        activePenCount: activePenCountRef?.current || 0
+      })
+    ) {
+      return;
+    }
+    if (activePointerIdRef.current !== null) {
+      if (
+        activePointerTypeRef.current === 'touch' &&
+        e.pointerType === 'touch' &&
+        Date.now() - activePointerStartTimeRef.current < PINCH_CANCEL_STROKE_MS
+      ) {
+        resetActiveInput();
+        redrawInk(pageData);
+      }
+      return;
+    }
     onActivatePage(pageNum);
     if (tool === 'pan') return;
     const pt = getCanvasPoint(e);
@@ -250,6 +301,12 @@ export function PageCanvas({
     }
 
     isPointerDownRef.current = true;
+    activePointerIdRef.current = e.pointerId;
+    activePointerTypeRef.current = e.pointerType;
+    activePointerStartTimeRef.current = Date.now();
+    if (e.pointerType === 'pen') {
+      onPenStateChange?.(true);
+    }
     (e.currentTarget as HTMLElement)?.setPointerCapture?.(e.pointerId);
 
     if (tool === 'lasso') {
@@ -289,7 +346,10 @@ export function PageCanvas({
   };
 
   const handlePointerMove = (e: PointerEvent) => {
-    if (!isPointerDownRef.current) return;
+    if (!isPointerDownRef.current || activePointerIdRef.current !== e.pointerId) return;
+    if (e.pointerType === 'pen' && lastPenTimeRef) {
+      lastPenTimeRef.current = Date.now();
+    }
     const coalesced = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [e];
     const events = coalesced.length > 0 ? coalesced : [e];
 
@@ -353,9 +413,14 @@ export function PageCanvas({
     redrawInk(pageData, activeStrokeRef.current);
   };
 
-  const handlePointerUp = async () => {
-    if (!isPointerDownRef.current) return;
+  const handlePointerUp = async (e: PointerEvent) => {
+    if (!isPointerDownRef.current || activePointerIdRef.current !== e.pointerId) return;
     isPointerDownRef.current = false;
+    activePointerIdRef.current = null;
+    if (activePointerTypeRef.current === 'pen') {
+      onPenStateChange?.(false);
+    }
+    activePointerTypeRef.current = '';
 
     if (tool === 'lasso') {
       if (lassoMoveStartRef.current) {
@@ -424,6 +489,12 @@ export function PageCanvas({
     }
   };
 
+  const handlePointerCancel = (e: PointerEvent) => {
+    if (!isPointerDownRef.current || activePointerIdRef.current !== e.pointerId) return;
+    resetActiveInput();
+    redrawInk(pageData);
+  };
+
   const startStickyDrag = (e: PointerEvent, sn: StickyNoteItem) => {
     if (readOnly) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -477,8 +548,8 @@ export function PageCanvas({
           style={{ pointerEvents: readOnly ? 'none' : 'auto' }}
           onPointerDown={handlePointerDown as any}
           onPointerMove={handlePointerMove as any}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerUp}
+          onPointerUp={handlePointerUp as any}
+          onPointerCancel={handlePointerCancel as any}
         />
         <div class="notes-text-layer">
           {(pageData.textBoxes || []).map((tb) => (
