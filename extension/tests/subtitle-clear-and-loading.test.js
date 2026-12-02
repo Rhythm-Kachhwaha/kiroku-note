@@ -55,3 +55,11 @@ test("handleJimakuSearch recovers saved key and blocks archive files cleanly", (
     "loadJimakuFile must warn cleanly on archive files"
   );
 });
+
+test("ensureVideoMiningScript does not skip allFrames injection when only a single frame was injected", () => {
+  const bg = fs.readFileSync(path.join(root, "background.js"), "utf8");
+  assert.ok(
+    !bg.includes('if (frameKey === "all" && tabSet && tabSet.size > 0)'),
+    "ensureVideoMiningScript must not skip allFrames injection when only a single frameId (e.g. top frame 0) was injected"
+  );
+});

@@ -228,6 +228,10 @@ async function loadJimakuFile(fileUrl, filename) {
 
     loadedSubtitlesFilename = `Jimaku: ${filename}`;
     loadedSubtitleCues = cues;
+    if (typeof window !== "undefined") {
+      window.__kirokuLoadedSubRawText = trackData.rawText || "";
+      window.__kirokuLoadedSubDownloadName = filename || "subtitles.srt";
+    }
     recentSubtitleCues = [];
     renderRecentCuesList();
     clearSubtitleSearchResults();
@@ -257,6 +261,21 @@ async function loadJimakuFile(fileUrl, filename) {
           active_subtitle_filename: loadedSubtitlesFilename,
           active_subtitle_episode_key: episodeKey
         });
+        if (episodeKey && chrome.runtime?.sendMessage) {
+          chrome.runtime.sendMessage({
+            type: "EPISODE_SYNC_SUBTITLES",
+            payload: {
+              episode_key: episodeKey,
+              title: loadedSubtitlesFilename,
+              source: "jimaku",
+              cues: cues.map(c => ({
+                start_ms: Math.round((c.startTime || 0) * 1000),
+                end_ms: Math.round((c.endTime || 0) * 1000),
+                text: c.text || ""
+              }))
+            }
+          }).catch(() => {});
+        }
       }
     } catch (_) {}
 
@@ -274,6 +293,45 @@ async function loadJimakuFile(fileUrl, filename) {
     showJimakuStatus("");
   } catch (err) {
     showJimakuStatus(`Download error: ${err.message}`, true);
+  }
+}
+
+function _formatSrtTime(sec) {
+  const s = Math.max(0, Number(sec) || 0);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const rem = Math.floor(s % 60);
+  const ms = Math.round((s - Math.floor(s)) * 1000);
+  const pad = (n, w = 2) => String(n).padStart(w, "0");
+  return `${pad(h)}:${pad(m)}:${pad(rem)},${pad(ms, 3)}`;
+}
+
+function _cuesToSrt(cues) {
+  return (cues || [])
+    .map((c, i) => `${i + 1}\n${_formatSrtTime(c.startTime)} --> ${_formatSrtTime(c.endTime)}\n${c.text || ""}`)
+    .join("\n\n");
+}
+
+if (typeof document !== "undefined") {
+  const dlBtn = document.querySelector("#download-subtitles-btn");
+  if (dlBtn) {
+    dlBtn.addEventListener("click", () => {
+      const cues = Array.isArray(loadedSubtitleCues) ? loadedSubtitleCues : [];
+      const raw = (typeof window !== "undefined" && window.__kirokuLoadedSubRawText) || "";
+      const text = raw || (cues.length > 0 ? _cuesToSrt(cues) : "");
+      if (!text) {
+        if (typeof setStatus === "function") setStatus("No subtitles loaded to download.", true);
+        return;
+      }
+      const rawName = (typeof window !== "undefined" && window.__kirokuLoadedSubDownloadName)
+        || (loadedSubtitlesFilename || "subtitles.srt").replace(/^Jimaku:\s*/i, "");
+      const filename = rawName.includes(".") ? rawName : `${rawName}.srt`;
+      const destFolder = (jimakuDownloadFolderInput?.value || "KirokuSubtitles").trim();
+      if (typeof saveSubtitleToDisk === "function") {
+        saveSubtitleToDisk(text, filename, destFolder);
+        if (typeof setStatus === "function") setStatus(`Downloaded "${filename}".`);
+      }
+    });
   }
 }
 

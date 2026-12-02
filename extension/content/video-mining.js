@@ -238,7 +238,9 @@
     }
 
     setCues(newCues) {
-      this.cues = Array.isArray(newCues) ? newCues : [];
+      this.cues = Array.isArray(newCues)
+        ? [...newCues].sort((a, b) => (a?.startTime ?? 0) - (b?.startTime ?? 0) || (a?.endTime ?? 0) - (b?.endTime ?? 0))
+        : [];
       this.currentCue = null;
       this.sync(true);
 
