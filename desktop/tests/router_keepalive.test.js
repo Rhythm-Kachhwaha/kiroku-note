@@ -72,7 +72,10 @@ class RemountView {
 test('router keeps opted-in views alive and remounts other views', async () => {
   const previousDocument = globalThis.document;
   const previousWindow = globalThis.window;
+  const previousRaf = globalThis.requestAnimationFrame;
   const viewContainer = new FakeHost();
+
+  globalThis.requestAnimationFrame = () => 0;
 
   globalThis.document = {
     createElement: () => new FakeHost(),
