@@ -236,6 +236,7 @@ export function PageCanvas({
   const handlePointerDown = (e: PointerEvent) => {
     if (readOnly) return;
     if (e.pointerType === 'pen') {
+      if (e.cancelable) e.preventDefault();
       onAutoPencilOnly?.(e.pointerType);
       if (activePointerIdRef.current !== null && activePointerTypeRef.current !== 'pen') {
         resetActiveInput();
@@ -489,8 +490,12 @@ export function PageCanvas({
     }
   };
 
-  const handlePointerCancel = (e: PointerEvent) => {
+  const handlePointerCancel = async (e: PointerEvent) => {
     if (!isPointerDownRef.current || activePointerIdRef.current !== e.pointerId) return;
+    if (activePointerTypeRef.current === 'pen' && activeStrokeRef.current && activeStrokeRef.current.points.length >= 1) {
+      await handlePointerUp(e);
+      return;
+    }
     resetActiveInput();
     redrawInk(pageData);
   };
@@ -550,7 +555,6 @@ export function PageCanvas({
           onPointerMove={handlePointerMove as any}
           onPointerUp={handlePointerUp as any}
           onPointerCancel={handlePointerCancel as any}
-          onLostPointerCapture={handlePointerCancel as any}
         />
         <div class="notes-text-layer">
           {(pageData.textBoxes || []).map((tb) => (

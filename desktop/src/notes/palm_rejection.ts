@@ -1,5 +1,5 @@
 export const PALM_CONTACT_PX = 38;
-export const PALM_TOUCH_RADIUS_PX = 24;
+export const PALM_TOUCH_RADIUS_PX = 32;
 export const PEN_COOLDOWN_MS = 280;
 export const PINCH_CANCEL_STROKE_MS = 220;
 
@@ -73,6 +73,7 @@ export function shouldIgnorePinchGesture(
   touches: ArrayLike<TouchLike>,
   opts: { lastPenTime: number; activePenCount: number; now?: number }
 ): boolean {
-  if (isPenCoolingDown(opts.lastPenTime, opts.activePenCount, opts.now)) return true;
+  const now = opts.now ?? Date.now();
+  if (opts.activePenCount > 0 && (!opts.lastPenTime || now - opts.lastPenTime < 5000)) return true;
   return isPalmTouchList(touches);
 }

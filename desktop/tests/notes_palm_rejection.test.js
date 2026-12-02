@@ -78,7 +78,7 @@ test('palm_rejection: ignores pinch-zoom during active pen or palm touch, allows
 
   assert.equal(pr.shouldIgnorePinchGesture(cleanTwoFingers, { lastPenTime: 0, activePenCount: 0, now }), false);
   assert.equal(pr.shouldIgnorePinchGesture(cleanTwoFingers, { lastPenTime: now, activePenCount: 1, now }), true);
-  assert.equal(pr.shouldIgnorePinchGesture(cleanTwoFingers, { lastPenTime: now - 100, activePenCount: 0, now }), true);
+  assert.equal(pr.shouldIgnorePinchGesture(cleanTwoFingers, { lastPenTime: now - 100, activePenCount: 0, now }), false);
   assert.equal(pr.shouldIgnorePinchGesture(palmAndFinger, { lastPenTime: 0, activePenCount: 0, now }), true);
 });
 

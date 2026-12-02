@@ -119,13 +119,15 @@
 }
 
 .anime-lang-toggle {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 0.25rem;
+  align-self: center;
+  gap: 0.2rem;
   background: var(--ink-surface);
-  padding: 0.25rem 0.35rem;
+  padding: 0.18rem 0.28rem;
   border-radius: var(--radius-full);
   border: 1px solid var(--subtle-border, var(--border-subtle));
+  height: fit-content;
 }
 
 .anime-lang-btn {
@@ -133,9 +135,10 @@
   border: none;
   color: var(--text-muted);
   font-family: var(--font-sans);
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   font-weight: 700;
-  padding: 0.25rem 0.65rem;
+  line-height: 1.2;
+  padding: 0.22rem 0.58rem;
   border-radius: var(--radius-full);
   cursor: pointer;
   transition: all var(--duration-fast) var(--spring-snappy);
@@ -847,9 +850,10 @@
   gap: 1.25rem;
 }
 
-@media (max-width: 800px) {
+@media (max-width: 1024px) and (orientation: portrait), (max-width: 800px) {
   .anime-detail-body {
     flex-direction: column;
+    gap: 1.25rem;
   }
   .anime-detail-left-col {
     width: 100%;

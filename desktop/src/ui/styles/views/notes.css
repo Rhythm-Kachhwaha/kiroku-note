@@ -1186,14 +1186,14 @@ button:hover .anim-back-head { transform: translateX(-2.5px); }
   -webkit-touch-callout: none;
 }
 
-.notes-page-frame.tool-pan,
-.notes-page-frame.is-pencil-only,
-.notes-ink-canvas.is-pencil-only {
+.notes-page-frame.tool-pan {
   touch-action: pan-x pan-y pinch-zoom;
+  cursor: grab;
 }
 
-.notes-page-frame.tool-pan {
-  cursor: grab;
+.notes-page-frame.is-pencil-only,
+.notes-ink-canvas.is-pencil-only {
+  touch-action: none;
 }
 
 .notes-page-footer {

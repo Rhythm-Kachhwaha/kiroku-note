@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { exportNotebookToPdfBytes, shareOrDownloadPdf } from '../pdf_export';
 import { PAGE_HEIGHT, PAGE_WIDTH } from '../ink';
 import { persistNotebook, persistPage, removeNotebookPageLocal } from '../sync';
-import { shouldAutoEnablePencilOnly, shouldIgnorePinchGesture } from '../palm_rejection';
+import { isPalmTouchList, isPenCoolingDown, shouldAutoEnablePencilOnly, shouldIgnorePinchGesture } from '../palm_rejection';
 import type { InkStroke, NotePage, Notebook, PaperTemplate, ToolType } from '../types';
 import {
   AnimatedToolIcon,
@@ -159,8 +159,111 @@ export function Editor({
   const pageDimsRef = useRef<Map<number, { width: number; height: number }>>(new Map());
   const jumpingUntilRef = useRef<number>(0);
   const pinchStartRef = useRef<{ dist: number; zoom: number; midX: number; midY: number } | null>(null);
+  const singlePanRef = useRef<{ x: number; y: number } | null>(null);
   const lastPenTimeRef = useRef<number>(0);
   const activePenCountRef = useRef<number>(0);
+  const zoomRef = useRef<number>(zoom);
+  zoomRef.current = zoom;
+  const pencilOnlyRef = useRef<boolean>(pencilOnly);
+  pencilOnlyRef.current = pencilOnly;
+
+  useEffect(() => {
+    const el = stageScrollRef.current;
+    if (!el) return;
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        singlePanRef.current = null;
+        if (
+          shouldIgnorePinchGesture(e.touches, {
+            lastPenTime: lastPenTimeRef.current,
+            activePenCount: activePenCountRef.current
+          })
+        ) {
+          if (e.cancelable) e.preventDefault();
+          pinchStartRef.current = null;
+          return;
+        }
+        if (e.cancelable) e.preventDefault();
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+        pinchStartRef.current = { dist: Math.hypot(dx, dy) || 1, zoom: zoomRef.current, midX, midY };
+        return;
+      }
+
+      if (
+        e.touches.length === 1 &&
+        pencilOnlyRef.current &&
+        !isPenCoolingDown(lastPenTimeRef.current, activePenCountRef.current) &&
+        !isPalmTouchList(e.touches)
+      ) {
+        singlePanRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length === 2 && pinchStartRef.current) {
+        if (
+          shouldIgnorePinchGesture(e.touches, {
+            lastPenTime: lastPenTimeRef.current,
+            activePenCount: activePenCountRef.current
+          })
+        ) {
+          if (e.cancelable) e.preventDefault();
+          pinchStartRef.current = null;
+          return;
+        }
+        if (e.cancelable) e.preventDefault();
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        const dist = Math.hypot(dx, dy);
+        const ratio = dist / pinchStartRef.current.dist;
+        const nextZoom = Math.max(0.5, Math.min(2.5, +(pinchStartRef.current.zoom * ratio).toFixed(2)));
+        setZoom(nextZoom);
+        const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+        el.scrollLeft -= midX - pinchStartRef.current.midX;
+        el.scrollTop -= midY - pinchStartRef.current.midY;
+        pinchStartRef.current.midX = midX;
+        pinchStartRef.current.midY = midY;
+        return;
+      }
+
+      if (e.touches.length === 1 && singlePanRef.current && pencilOnlyRef.current) {
+        if (
+          isPenCoolingDown(lastPenTimeRef.current, activePenCountRef.current) ||
+          isPalmTouchList(e.touches)
+        ) {
+          singlePanRef.current = null;
+          return;
+        }
+        if (e.cancelable) e.preventDefault();
+        const x = e.touches[0].clientX;
+        const y = e.touches[0].clientY;
+        el.scrollLeft -= x - singlePanRef.current.x;
+        el.scrollTop -= y - singlePanRef.current.y;
+        singlePanRef.current = { x, y };
+      }
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length < 2) pinchStartRef.current = null;
+      if (e.touches.length !== 1) singlePanRef.current = null;
+    };
+
+    el.addEventListener('touchstart', onTouchStart, { passive: false });
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    el.addEventListener('touchend', onTouchEnd, { passive: true });
+    el.addEventListener('touchcancel', onTouchEnd, { passive: true });
+    return () => {
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+      el.removeEventListener('touchend', onTouchEnd);
+      el.removeEventListener('touchcancel', onTouchEnd);
+    };
+  }, []);
 
   const totalPages = Math.max(1, notebook.pageCount || 1);
   const pageNumbers = Array.from({ length: totalPages }, (_, idx) => idx + 1);
@@ -1182,58 +1285,6 @@ export function Editor({
         <div
           ref={stageScrollRef}
           class={`notes-stage-scroll ${scrollDir === 'horizontal' ? 'is-horizontal' : ''} ${readOnly ? 'is-readonly' : ''}`}
-          onTouchStart={(e: TouchEvent) => {
-            if (e.touches.length === 2) {
-              if (
-                shouldIgnorePinchGesture(e.touches, {
-                  lastPenTime: lastPenTimeRef.current,
-                  activePenCount: activePenCountRef.current
-                })
-              ) {
-                if (e.cancelable) e.preventDefault();
-                pinchStartRef.current = null;
-                return;
-              }
-              if (e.cancelable) e.preventDefault();
-              const dx = e.touches[0].clientX - e.touches[1].clientX;
-              const dy = e.touches[0].clientY - e.touches[1].clientY;
-              const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
-              const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
-              pinchStartRef.current = { dist: Math.hypot(dx, dy) || 1, zoom, midX, midY };
-            }
-          }}
-          onTouchMove={(e: TouchEvent) => {
-            if (e.touches.length === 2 && pinchStartRef.current) {
-              if (
-                shouldIgnorePinchGesture(e.touches, {
-                  lastPenTime: lastPenTimeRef.current,
-                  activePenCount: activePenCountRef.current
-                })
-              ) {
-                if (e.cancelable) e.preventDefault();
-                pinchStartRef.current = null;
-                return;
-              }
-              if (e.cancelable) e.preventDefault();
-              const dx = e.touches[0].clientX - e.touches[1].clientX;
-              const dy = e.touches[0].clientY - e.touches[1].clientY;
-              const dist = Math.hypot(dx, dy);
-              const ratio = dist / pinchStartRef.current.dist;
-              const nextZoom = Math.max(0.5, Math.min(2.5, +(pinchStartRef.current.zoom * ratio).toFixed(2)));
-              setZoom(nextZoom);
-              const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
-              const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
-              if (stageScrollRef.current) {
-                stageScrollRef.current.scrollLeft -= midX - pinchStartRef.current.midX;
-                stageScrollRef.current.scrollTop -= midY - pinchStartRef.current.midY;
-              }
-              pinchStartRef.current.midX = midX;
-              pinchStartRef.current.midY = midY;
-            }
-          }}
-          onTouchEnd={(e: TouchEvent) => {
-            if (e.touches.length < 2) pinchStartRef.current = null;
-          }}
           onClick={() => {
             if (shapesOpen) setShapesOpen(false);
             if (colorOpen) setColorOpen(false);
