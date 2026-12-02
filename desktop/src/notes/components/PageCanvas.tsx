@@ -235,6 +235,8 @@ export function PageCanvas({
 
   const handlePointerDown = (e: PointerEvent) => {
     if (readOnly) return;
+    if (e.pointerType === 'mouse' && (e.button ?? 0) !== 0) return;
+    const isPlacementTool = tool === 'sticky' || tool === 'text';
     if (e.pointerType === 'pen') {
       if (e.cancelable) e.preventDefault();
       onAutoPencilOnly?.(e.pointerType);
@@ -244,6 +246,7 @@ export function PageCanvas({
       }
     }
     if (
+      !isPlacementTool &&
       shouldRejectDrawPointer(e, {
         pencilOnly,
         lastPenTime: lastPenTimeRef?.current || 0,

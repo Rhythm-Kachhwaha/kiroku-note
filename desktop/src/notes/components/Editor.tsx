@@ -196,6 +196,7 @@ export function Editor({
       if (
         e.touches.length === 1 &&
         pencilOnlyRef.current &&
+        !(e.target as HTMLElement)?.closest?.('.notes-sticky-card, .notes-textbox-wrap') &&
         !isPenCoolingDown(lastPenTimeRef.current, activePenCountRef.current) &&
         !isPalmTouchList(e.touches)
       ) {
