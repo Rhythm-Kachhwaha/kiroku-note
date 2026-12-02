@@ -730,9 +730,13 @@ async function loadDecks() {
     }
 
     if (fieldDeckSelect) {
+      const normalizedDecks = (Array.isArray(decks) ? decks : [])
+        .map(d => (typeof d === "string" ? d : (d?.name || d?.deck_name || d?.title || "")))
+        .filter(Boolean);
+      const deckList = normalizedDecks.length ? normalizedDecks : ["Default"];
       const currentSelected = fieldDeckSelect.value;
       fieldDeckSelect.replaceChildren();
-      decks.forEach(deck => {
+      deckList.forEach(deck => {
         const opt = document.createElement("option");
         opt.value = deck;
         opt.textContent = deck;
@@ -808,7 +812,7 @@ async function loadDecks() {
       const settingTargetDeck = document.querySelector("#setting-target-deck");
       if (settingTargetDeck) {
         settingTargetDeck.replaceChildren();
-        decks.forEach(deck => {
+        deckList.forEach(deck => {
           const opt = document.createElement("option");
           opt.value = deck;
           opt.textContent = deck;
