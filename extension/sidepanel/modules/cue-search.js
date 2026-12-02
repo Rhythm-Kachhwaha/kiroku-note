@@ -27,10 +27,14 @@ async function loadActiveSubtitleCuesFromStorage() {
           annotateLoadedSubtitles(loadedSubtitleCues).catch(() => {});
         }
       }
-      if (result?.active_subtitle_filename && subtitlesFileStatus) {
+      if (result?.active_subtitle_filename && loadedSubtitleCues.length > 0 && subtitlesFileStatus) {
         subtitlesFileStatus.textContent = result.active_subtitle_filename;
         subtitlesFileStatus.classList.add("active");
         subtitlesFileStatus.title = `${result.active_subtitle_filename} (${loadedSubtitleCues.length} cues)`;
+      } else if (subtitlesFileStatus && loadedSubtitleCues.length === 0) {
+        subtitlesFileStatus.textContent = "No subtitles";
+        subtitlesFileStatus.classList.remove("active");
+        subtitlesFileStatus.title = "";
       }
     }
   } catch (_) {}
