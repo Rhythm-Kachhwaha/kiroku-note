@@ -141,7 +141,7 @@ def _extract_season_num_for_search(title: str) -> Optional[int]:
     return None
 
 
-def _candidate_matches_season(all_titles: List[str], season_num: int) -> bool:
+def _candidate_matches_season(all_titles: list[str], season_num: int) -> bool:
     """Return True if any candidate title or synonym explicitly indicates season_num."""
     roman = {2: "ii", 3: "iii", 4: "iv", 5: "v"}.get(season_num, "")
     pats = [

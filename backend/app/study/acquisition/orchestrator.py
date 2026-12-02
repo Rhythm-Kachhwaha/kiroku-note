@@ -126,8 +126,9 @@ class AcquisitionOrchestrator:
         if raw_fetch is None:
             try:
                 raw_fetch = self._provider.fetch_page(url)
-                saved_path = self._cache.put(raw_fetch, source_slug=self._profile.source_slug)
-                cache_path_str = str(saved_path)
+                if raw_fetch.status_code < 400 and not raw_fetch.metadata.get("not_indexed"):
+                    saved_path = self._cache.put(raw_fetch, source_slug=self._profile.source_slug)
+                    cache_path_str = str(saved_path)
             except Exception as exc:
                 logger.error("Failed to fetch %s: %s", url, exc)
                 return SingleAcquisitionResult(

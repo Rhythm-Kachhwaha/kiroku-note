@@ -578,18 +578,17 @@ def delete_episode(
                     "DELETE FROM user_episode_cues WHERE user_id = ? AND cue_hash = ?",
                     [user_id, episode_hash]
                 )
-                synth_match = re.match(r"^(.+)_ep(\d+)$", episode_hash)
-                if synth_match:
-                    turso.execute(
-                        "DELETE FROM user_anime_progress WHERE user_id = ? AND (cue_hash = ? OR (cue_hash = '' AND series_id = ? AND episode_number = ?))",
-                        [user_id, episode_hash, synth_match.group(1), int(synth_match.group(2))]
-                    )
-                elif isinstance(cue_meta, list) and len(cue_meta) > 0:
+                if isinstance(cue_meta, list) and len(cue_meta) > 0:
                     c_series = str(cue_meta[0].get("series") or "")
                     c_ep = int(cue_meta[0].get("episode_number") or 0)
                     turso.execute(
                         "DELETE FROM user_anime_progress WHERE user_id = ? AND (cue_hash = ? OR (cue_hash = '' AND series_id = ? AND episode_number = ?))",
                         [user_id, episode_hash, c_series, c_ep]
+                    )
+                elif (synth_match := re.match(r"^(.+)_ep(\d+)$", episode_hash)):
+                    turso.execute(
+                        "DELETE FROM user_anime_progress WHERE user_id = ? AND (cue_hash = ? OR (cue_hash = '' AND series_id = ? AND episode_number = ?))",
+                        [user_id, episode_hash, synth_match.group(1), int(synth_match.group(2))]
                     )
                 else:
                     turso.execute(

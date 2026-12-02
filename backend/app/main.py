@@ -497,10 +497,15 @@ async def yomitan_error_handler(request: Request, exc: YomitanError):
     )
 
 
+_background_tasks: set[asyncio.Task[Any]] = set()
+
+
 @app.post("/api/cloud/poll")
 async def trigger_cloud_poll() -> dict[str, Any]:
     """Manually trigger a cloud poll cycle to pull cards and sync Anki stats & mirror."""
-    asyncio.create_task(_execute_cloud_poll_cycle())
+    task = asyncio.create_task(_execute_cloud_poll_cycle())
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
     return {"status": "ok", "message": "Cloud sync initiated"}
 
 
@@ -1703,7 +1708,7 @@ def get_vocab_gaps(level: str | None = None, limit: int = 50) -> VocabGapsRespon
             cursor = conn.cursor()
             allowed_levels = [lvl for lvl in ("N5", "N4", "N3", "N2", "N1") if is_within_learner_level(lvl, target_level)]
             placeholders = ",".join("?" for _ in allowed_levels)
-            query = f"SELECT word, reading, meaning, level FROM vocab WHERE level IN ({placeholders}) ORDER BY level DESC, id ASC"
+            query = f"SELECT word, reading, meanings, level FROM vocab WHERE level IN ({placeholders}) ORDER BY level DESC, id ASC"
             for row in cursor.execute(query, allowed_levels).fetchall():
                 word = str(row[0] or "").strip()
                 if word and word not in excluded:

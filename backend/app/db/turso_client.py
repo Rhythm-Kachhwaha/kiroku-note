@@ -188,39 +188,42 @@ class TursoClient:
                     )
                 except Exception:
                     pass
-                    raise RuntimeError(f"Turso transaction failed at step {idx}: {err_msg}")
+                raise RuntimeError(f"Turso transaction failed at step {idx}: {err_msg}")
 
-            # Return results excluding BEGIN and COMMIT
-            out: List[List[Dict[str, Any]]] = []
-            for r in results[1:-1]:
-                res_obj = r.get("response", {}).get("result", {})
-                cols = [c.get("name") for c in res_obj.get("cols", [])]
-                stmt_rows = []
-                for row_raw in res_obj.get("rows", []):
-                    row_dict = {}
-                    for i, cell in enumerate(row_raw):
-                        col_name = cols[i] if i < len(cols) else f"col_{i}"
-                        c_type = cell.get("type")
-                        c_val = cell.get("value")
-                        if c_type == "null":
-                            row_dict[col_name] = None
-                        elif c_type == "integer":
-                            row_dict[col_name] = int(c_val) if c_val is not None else 0
-                        elif c_type == "float":
-                            row_dict[col_name] = float(c_val) if c_val is not None else 0.0
-                        else:
-                            row_dict[col_name] = c_val
-                    stmt_rows.append(row_dict)
-                out.append(stmt_rows)
-            return out
+        # Return results excluding BEGIN and COMMIT
+        out: List[List[Dict[str, Any]]] = []
+        for r in results[1:-1]:
+            res_obj = r.get("response", {}).get("result", {})
+            cols = [c.get("name") for c in res_obj.get("cols", [])]
+            stmt_rows = []
+            for row_raw in res_obj.get("rows", []):
+                row_dict = {}
+                for i, cell in enumerate(row_raw):
+                    col_name = cols[i] if i < len(cols) else f"col_{i}"
+                    c_type = cell.get("type")
+                    c_val = cell.get("value")
+                    if c_type == "null":
+                        row_dict[col_name] = None
+                    elif c_type == "integer":
+                        row_dict[col_name] = int(c_val) if c_val is not None else 0
+                    elif c_type == "float":
+                        row_dict[col_name] = float(c_val) if c_val is not None else 0.0
+                    else:
+                        row_dict[col_name] = c_val
+                stmt_rows.append(row_dict)
+            out.append(stmt_rows)
+        return out
 
 
 _turso_singleton: Optional[TursoClient] = None
+_turso_lock = threading.Lock()
 
 
 def get_turso_client() -> TursoClient:
     global _turso_singleton
     if _turso_singleton is None:
-        _turso_singleton = TursoClient()
+        with _turso_lock:
+            if _turso_singleton is None:
+                _turso_singleton = TursoClient()
     return _turso_singleton
 

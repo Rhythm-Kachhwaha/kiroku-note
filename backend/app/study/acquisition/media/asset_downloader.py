@@ -141,7 +141,7 @@ class AssetDownloader:
         conn: sqlite3.Connection | None = None,
         timeout_seconds: float = 15.0,
         kind: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> dict[str, object]:
         """
         Download media asset from whitelisted URL and commit to MediaStore.
 

@@ -47,12 +47,12 @@ class TestNormalizeJlptLevel:
 
 class TestDefaultLearnerJlptLevel:
     def test_default_constant(self):
-        assert DEFAULT_LEARNER_JLPT_LEVEL == "N4"
+        assert DEFAULT_LEARNER_JLPT_LEVEL == "N3"
 
 
 class TestGetLearnerJlptLevel:
     def test_default_when_no_config(self):
-        assert get_learner_jlpt_level({}) == "N4"
+        assert get_learner_jlpt_level({}) is None
 
     def test_env_var_override(self):
         assert get_learner_jlpt_level({"KIROKU_LEARNER_JLPT_LEVEL": "N2"}) == "N2"
@@ -60,11 +60,11 @@ class TestGetLearnerJlptLevel:
         assert get_learner_jlpt_level({"KIROKU_LEARNER_JLPT_LEVEL": "5"}) == "N5"
 
     def test_env_var_invalid_falls_back_to_default(self):
-        assert get_learner_jlpt_level({"KIROKU_LEARNER_JLPT_LEVEL": "invalid"}) == "N4"
+        assert get_learner_jlpt_level({"KIROKU_LEARNER_JLPT_LEVEL": "invalid"}) is None
 
     def test_stored_learner_jlpt_level(self, tmp_path):
         env = {"KIROKU_DATA_DIR": str(tmp_path)}
-        assert get_learner_jlpt_level(env) == "N4"
+        assert get_learner_jlpt_level(env) is None
         save_stored_llm_config({"learner_jlpt_level": "N3"}, env=env)
         assert get_learner_jlpt_level(env) == "N3"
 

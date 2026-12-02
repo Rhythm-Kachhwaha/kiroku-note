@@ -964,8 +964,8 @@ def group_episodes_by_series(
 
         if dedup_key in ep_dict:
             existing = ep_dict[dedup_key]
-            existing_cues = get_episode_cues(existing.get("hash", ""))
-            new_cues = get_episode_cues(r.get("hash", ""))
+            existing_cues = get_episode_cues(existing.get("hash", ""), conn=conn)
+            new_cues = get_episode_cues(r.get("hash", ""), conn=conn)
             # Pick base: strongly prefer the record with persisted subtitle cues
             base = r if (new_cues and not existing_cues) else existing
             other = existing if base is r else r

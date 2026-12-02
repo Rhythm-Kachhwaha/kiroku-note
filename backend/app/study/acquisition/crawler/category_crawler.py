@@ -109,7 +109,8 @@ class CategoryCrawler:
 
                 try:
                     fetch_result = self._provider.fetch_page(page_url, options=options)
-                    self._cache.put(fetch_result, source_slug=self._source_slug)
+                    if fetch_result.status_code < 400 and not fetch_result.metadata.get("not_indexed"):
+                        self._cache.put(fetch_result, source_slug=self._source_slug)
                 except PermissionError as exc:
                     return CrawlResult(
                         category_url=category_url,

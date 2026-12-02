@@ -23,7 +23,9 @@ class CaptureIntegrationTests(unittest.TestCase):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.db_path = Path(self.temp_dir.name) / "test_integration.db"
         self.original_env = os.environ.get("ANKIMINER_DB_PATH")
+        self.original_kiroku_env = os.environ.get("KIROKU_DB_PATH")
         os.environ["ANKIMINER_DB_PATH"] = str(self.db_path)
+        os.environ["KIROKU_DB_PATH"] = str(self.db_path)
         init_db(self.db_path)
         self.client = TestClient(app)
 
@@ -32,6 +34,10 @@ class CaptureIntegrationTests(unittest.TestCase):
             os.environ["ANKIMINER_DB_PATH"] = self.original_env
         else:
             os.environ.pop("ANKIMINER_DB_PATH", None)
+        if self.original_kiroku_env is not None:
+            os.environ["KIROKU_DB_PATH"] = self.original_kiroku_env
+        else:
+            os.environ.pop("KIROKU_DB_PATH", None)
         self.temp_dir.cleanup()
 
     def _mock_yomitan(self, expression="映画", reading="えいが", glosses=None, examples=None):

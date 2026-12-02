@@ -296,7 +296,7 @@ function initSubAnnotatorColorToggle() {
 
   if (typeof document !== "undefined") {
     const colorToggle = document.querySelector("#setting-sub-annotator-colors");
-    if (colorToggle && !colorToggle.dataset.boundColorToggle) {
+    if (colorToggle && colorToggle.dataset && !colorToggle.dataset.boundColorToggle) {
       colorToggle.dataset.boundColorToggle = "1";
       colorToggle.addEventListener("change", () => {
         const enabled = Boolean(colorToggle.checked);

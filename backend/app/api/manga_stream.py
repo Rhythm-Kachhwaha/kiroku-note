@@ -205,7 +205,7 @@ def create_manga_ticket(payload: TicketRequest, request: Request) -> TicketRespo
 async def stream_manga_book(
     book_id: str,
     ticket: str = Query(..., description="Single-use transfer ticket"),
-    request: Request = None,
+    request: Request = ...,
 ) -> FileResponse:
     """Stream raw PDF/CBZ binary with HTTP Range support to local LAN devices."""
     _cleanup_expired_tickets()
@@ -304,9 +304,13 @@ async def upload_manga_book(
     raw_bytes = await request.body()
     if not raw_bytes:
         raise HTTPException(status_code=400, detail="Empty file payload")
+    if len(raw_bytes) > 500 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Payload too large")
 
     manga_dir = get_manga_dir()
     safe_bid = "".join(c for c in book_id if c.isalnum() or c in ("-", "_"))
+    if not safe_bid:
+        raise HTTPException(status_code=400, detail="Invalid book_id")
     ext = ".pdf" if filename.lower().endswith(".pdf") else (".cbz" if filename.lower().endswith(".cbz") else ".bin")
     dest_path = manga_dir / f"{safe_bid}{ext}"
     dest_path.write_bytes(raw_bytes)

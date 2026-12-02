@@ -82,6 +82,8 @@ def calculate_modality_mastery(
     if last_drilled_at and current_stability > 0.0:
         try:
             last_dt = datetime.fromisoformat(last_drilled_at)
+            if last_dt.tzinfo is None:
+                last_dt = last_dt.replace(tzinfo=timezone.utc)
             elapsed_days = max(0.0, (curr_now - last_dt).total_seconds() / 86400.0)
             # Standard FSRS / Ebbinghaus forgetting curve: R = (1 + elapsed / (9 * S)) ^ -1
             retrievability = math.pow(1.0 + (elapsed_days / (9.0 * current_stability)), -1.0)

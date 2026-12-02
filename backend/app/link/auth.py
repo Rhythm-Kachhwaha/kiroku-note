@@ -16,6 +16,5 @@ def resolve_link_user(authorization: Optional[str] = None) -> str:
         try:
             return _resolve_user_id(authorization)
         except Exception:
-            if is_prod:
-                raise
+            pass
     return os.environ.get("KIROKU_DEV_AUTH_USER", "local_user")

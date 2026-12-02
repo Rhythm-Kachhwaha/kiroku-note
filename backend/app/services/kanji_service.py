@@ -134,7 +134,7 @@ def _get_vocab_compounds_index(jlpt_conn: sqlite3.Connection) -> dict[str, list[
                         if isinstance(m_list, list):
                             meaning_str = ", ".join(m_list[:2])
                         elif isinstance(m_list, str):
-                            meaning_str = meanings_raw
+                            meaning_str = m_list
                     except Exception:
                         meaning_str = str(meanings_raw)
 

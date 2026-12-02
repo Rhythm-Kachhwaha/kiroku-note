@@ -310,7 +310,7 @@ class ReviewRepository:
                 f"""
                 SELECT COUNT(*) FROM review_logs l
                 JOIN cards c ON l.card_id = c.id
-                WHERE l.reviewed_at >= ? AND l.reviewed_at <= ? AND l.state == 0
+                WHERE l.reviewed_at >= ? AND l.reviewed_at <= ? AND l.state = 0
                   AND {deck_clause_c}
                 """,
                 [today_start, today_end] + deck_params_c
@@ -450,7 +450,7 @@ class ReviewRepository:
                 f"""
                 SELECT COUNT(*) FROM review_logs l
                 JOIN cards c ON l.card_id = c.id
-                WHERE l.reviewed_at >= ? AND l.reviewed_at <= ? AND l.state == 0
+                WHERE l.reviewed_at >= ? AND l.reviewed_at <= ? AND l.state = 0
                   AND {deck_clause_c}
                 """,
                 [today_start, today_end] + deck_params_c

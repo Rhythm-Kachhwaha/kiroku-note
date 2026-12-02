@@ -219,10 +219,14 @@ class AnkiConnectService:
 
     def sync_with_ankiweb(self) -> None:
         """Trigger Anki desktop to synchronize with AnkiWeb."""
+        prev_timeout = self.timeout_seconds
         try:
-            self._invoke("sync", timeout=60.0)
+            self.timeout_seconds = 60.0
+            self._invoke("sync")
         except Exception:
             pass
+        finally:
+            self.timeout_seconds = prev_timeout
 
     def list_decks(self) -> list[str]:
         """Retrieve the list of existing deck names."""

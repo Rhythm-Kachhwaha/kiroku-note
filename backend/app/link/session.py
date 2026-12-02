@@ -131,7 +131,7 @@ def list_session_stats(limit: int = 50, conn: Optional[sqlite3.Connection] = Non
             ORDER BY id DESC
             LIMIT ?
             """,
-            (max(1, min(limit, 500)),),
+            (max(1, min(limit if limit is not None else 100, 500)),),
         )
         rows = cur.fetchall()
         return [

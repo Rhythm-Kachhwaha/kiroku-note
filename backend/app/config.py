@@ -210,7 +210,7 @@ def load_stored_llm_config(env: dict[str, str] | None = None) -> dict[str, Any]:
                     if legacy_key:
                         try:
                             from app.services.secret_store import get_secret_store
-                            store = get_secret_store()
+                            store = get_secret_store(secrets_path=get_secrets_file_path(env))
                             if not store.has_secret("llm_api_key"):
                                 store.set_secret("llm_api_key", legacy_key)
                         except Exception as exc:
@@ -952,7 +952,7 @@ def normalize_jlpt_level(raw: str | None) -> str | None:
     return None
 
 
-def get_learner_jlpt_level(env: dict[str, str] | None = None) -> str:
+def get_learner_jlpt_level(env: dict[str, str] | None = None) -> str | None:
     """
     Resolve the unified learner JLPT level (N5..N1).
 
@@ -960,7 +960,7 @@ def get_learner_jlpt_level(env: dict[str, str] | None = None) -> str:
       1. KIROKU_LEARNER_JLPT_LEVEL environment variable (if valid after normalization).
       2. learner_jlpt_level key in load_stored_llm_config(env) (if valid after normalization).
       3. Fallback: jlpt_level key in load_stored_llm_config(env) (if valid after normalization).
-      4. Default: DEFAULT_LEARNER_JLPT_LEVEL ("N4").
+      4. Returns None if no valid JLPT level is configured (no default fallback).
     """
     env_dict = os.environ if env is None else env
 
@@ -983,8 +983,7 @@ def get_learner_jlpt_level(env: dict[str, str] | None = None) -> str:
         if norm:
             return norm
 
-    # 4. Default
-    return DEFAULT_LEARNER_JLPT_LEVEL
+    return None
 
 
 def is_within_learner_level(target_level: str | None, learner_level: str | None = None) -> bool:
@@ -1002,6 +1001,8 @@ def is_within_learner_level(target_level: str | None, learner_level: str | None 
     norm_learner = normalize_jlpt_level(learner_level)
     if norm_learner is None:
         norm_learner = get_learner_jlpt_level()
+    if norm_learner is None:
+        return False
 
     return _JLPT_DIFFICULTY[norm_target] <= _JLPT_DIFFICULTY[norm_learner]
 
