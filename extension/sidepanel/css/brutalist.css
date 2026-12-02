@@ -1473,3 +1473,33 @@ textarea:focus-visible {
   outline: 2px solid var(--nb-vermilion) !important;
   outline-offset: 2px !important;
 }
+
+/* Animated SVG Icons for Video Action Buttons */
+.sp-anim-icon {
+  display: inline-block;
+  vertical-align: middle;
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.btn-subtitles-folder:hover .sp-icon-folder,
+.btn-subtitles-folder:focus-visible .sp-icon-folder {
+  transform: translateY(-1px) scale(1.08);
+}
+.btn-search-subtitles:hover .sp-icon-search,
+.btn-search-subtitles:focus-visible .sp-icon-search {
+  transform: rotate(-10deg) scale(1.1);
+}
+.btn-clear-subtitles:hover .sp-icon-clear .sp-clear-lid,
+.btn-clear-subtitles:focus-visible .sp-icon-clear .sp-clear-lid {
+  transform: translateY(-1.5px) rotate(-6deg);
+  transform-origin: 12px 6px;
+}
+.sp-clear-lid {
+  transition: transform 160ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .sp-anim-icon,
+  .sp-clear-lid {
+    transition: none !important;
+    transform: none !important;
+  }
+}
