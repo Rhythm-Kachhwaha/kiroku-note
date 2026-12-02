@@ -2853,7 +2853,7 @@ app.get('/api/cards', async (c, next) => {
     FROM user_op_log
     WHERE user_id = ? AND op_type IN ('card_save', 'save_card', 'card')
     ORDER BY created_at DESC
-    LIMIT 1000
+    LIMIT 10000
   `, [userId]);
 
   const byExpr = new Map();
@@ -2901,7 +2901,7 @@ app.get('/api/cards/stats', async (c, next) => {
     SELECT payload
     FROM user_op_log
     WHERE user_id = ? AND op_type IN ('card_save', 'save_card', 'card')
-    LIMIT 1000
+    LIMIT 10000
   `, [userId]);
 
   const seen = new Set();
@@ -3012,6 +3012,52 @@ app.post('/api/cards/save', async (c, next) => {
   `, [cardId, userId, JSON.stringify(payloadObj), nowIso]);
 
   return c.json({ ok: true, id: cardId, card_id: cardId, deck_name: deckName, sync_destination: 'cloud' });
+});
+
+app.post('/api/cards/bulk-deck', async (c, next) => {
+  if (!c.env?.TURSO_DATABASE_URL) return next();
+  const auth = await authenticateRequest(c);
+  if (!auth.authenticated || !auth.user?.sub) return c.json({ error: 'Unauthorized', message: 'Authentication required' }, 401);
+  const userId = auth.user.sub;
+  const body = await c.req.json().catch(() => ({}));
+  const cardIds = Array.isArray(body?.card_ids) ? body.card_ids.map((v) => String(v || '').trim()).filter(Boolean) : [];
+  const deckName = String(body?.deck_name || '').trim();
+  if (!deckName || cardIds.length === 0) {
+    return c.json({ error: 'Bad Request', detail: 'card_ids and deck_name are required' }, 400);
+  }
+
+  await initTursoSchema(c);
+  const res = await queryTurso(c, `
+    SELECT id, payload
+    FROM user_op_log
+    WHERE user_id = ? AND op_type IN ('card_save', 'save_card', 'card')
+    LIMIT 10000
+  `, [userId]);
+
+  const targetSet = new Set(cardIds);
+  const nowIso = new Date().toISOString();
+  const statements = [];
+  const updatedIds = [];
+
+  for (const r of (res?.rows || [])) {
+    const rowId = String(_cellVal(r[0], ''));
+    let payload = {};
+    try { payload = JSON.parse(String(_cellVal(r[1], '{}') || '{}')); } catch (_) { }
+    const payloadId = String(payload?.id || '');
+    if (!targetSet.has(rowId) && (!payloadId || !targetSet.has(payloadId))) continue;
+    payload.deck_name = deckName;
+    payload.updated_at = nowIso;
+    statements.push({
+      sql: `UPDATE user_op_log SET payload = ?, ack = 0, created_at = ? WHERE user_id = ? AND id = ?`,
+      args: [JSON.stringify(payload), nowIso, userId, rowId]
+    });
+    updatedIds.push(payloadId || rowId);
+  }
+
+  if (statements.length > 0) {
+    await executeTursoTransaction(c, statements);
+  }
+  return c.json({ ok: true, updated_count: updatedIds.length, deck_name: deckName, card_ids: updatedIds });
 });
 
 app.get('/api/kanji/seen', async (c, next) => {

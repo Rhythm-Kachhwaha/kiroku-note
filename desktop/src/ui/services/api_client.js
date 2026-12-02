@@ -359,6 +359,13 @@ export class ApiClient {
     });
   }
 
+  async bulkUpdateDeck(cardIds, deckName) {
+    return this.request('/api/cards/bulk-deck', {
+      method: 'POST',
+      body: { card_ids: cardIds, deck_name: deckName }
+    });
+  }
+
   async exportCards(format = 'csv') {
     return this.request('/api/cards/export', { query: { format } });
   }

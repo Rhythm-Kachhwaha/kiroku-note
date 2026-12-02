@@ -268,7 +268,13 @@ export class VocabHistoryView {
               <span class="bulk-count font-mono font-bold text-gold" id="bulk-selected-count">0</span>
               <span class="text-sm text-secondary">cards selected</span>
             </div>
-            <div class="bulk-actions-group" style="display: flex; align-items: center; gap: 0.5rem;">
+            <div class="bulk-actions-group" style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+              <input type="text" id="bulk-deck-input" class="tactile-input text-sm" list="history-deck-options" placeholder="Move to deck..." style="width: 145px; padding: 0.3rem 0.55rem;" />
+              <button class="tactile-btn tactile-btn-sm" id="btn-bulk-deck">Move Deck</button>
+              <datalist id="history-deck-options">
+                <option value="N3 vocabs"></option>
+                <option value="Default"></option>
+              </datalist>
               ${isCloud ? '' : `
               <button class="tactile-btn tactile-btn-sm tactile-btn-primary" id="btn-bulk-sync">
                 <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
@@ -512,6 +518,32 @@ export class VocabHistoryView {
           this.showError(`Bulk sync failed: ${err.message}`);
         } finally {
           btnBulkSync.disabled = false;
+        }
+      });
+    }
+
+    const btnBulkDeck = document.getElementById('btn-bulk-deck');
+    if (btnBulkDeck) {
+      btnBulkDeck.addEventListener('click', async () => {
+        const deckInput = document.getElementById('bulk-deck-input');
+        const targetDeck = deckInput?.value?.trim();
+        if (!targetDeck || this.selectedIds.size === 0 || btnBulkDeck.disabled) return;
+        btnBulkDeck.disabled = true;
+        btnBulkDeck.textContent = 'Moving...';
+        this._suppressDataChangeCount++;
+        try {
+          await apiClient.bulkUpdateDeck(Array.from(this.selectedIds), targetDeck);
+          this.selectedIds.clear();
+          this.updateBulkBar();
+          await this.loadData();
+        } catch (err) {
+          this.showError(`Bulk deck update failed: ${err.message}`);
+        } finally {
+          this._suppressDataChangeCount = Math.max(0, this._suppressDataChangeCount - 1);
+          if (btnBulkDeck && document.body.contains(btnBulkDeck)) {
+            btnBulkDeck.disabled = false;
+            btnBulkDeck.textContent = 'Move Deck';
+          }
         }
       });
     }
@@ -898,6 +930,11 @@ export class VocabHistoryView {
       </div>
 
       <div class="inspector-field">
+        <label for="drawer-deck-input">Deck</label>
+        <input type="text" id="drawer-deck-input" class="tactile-input font-mono text-sm" list="history-deck-options" value="${escapeHtml(card.deck_name || 'Default')}" placeholder="Deck name..." />
+      </div>
+
+      <div class="inspector-field">
         <label for="drawer-tags-input">Tags</label>
         <input type="text" id="drawer-tags-input" class="tactile-input font-mono text-sm" value="${escapeHtml(card.tags || '')}" placeholder="comma-separated tags..." />
       </div>
@@ -987,10 +1024,16 @@ export class VocabHistoryView {
         btnSave.textContent = 'Saving...';
         this._suppressDataChangeCount++;
         try {
+          const newDeck = document.getElementById('drawer-deck-input')?.value?.trim() || card.deck_name || 'Default';
           const newTags = document.getElementById('drawer-tags-input')?.value?.trim() || '';
           const newNotes = document.getElementById('drawer-notes-input')?.value?.trim() || '';
+          if (newDeck !== (card.deck_name || 'Default')) {
+            await apiClient.bulkUpdateDeck([card.id], newDeck);
+            card.deck_name = newDeck;
+          }
           await apiClient.saveCard({
             ...card,
+            deck_name: newDeck,
             tags: newTags,
             notes: newNotes
           });
