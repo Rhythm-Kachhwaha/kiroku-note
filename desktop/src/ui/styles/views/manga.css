@@ -481,12 +481,6 @@ body.manga-fullscreen-active #top-chrome-container {
   display: none !important;
 }
 
-body.manga-fullscreen-active #view-container {
-  margin-top: 0 !important;
-  height: 100vh !important;
-  max-height: 100vh !important;
-}
-
 #view-container:has(.router-view-host:not([hidden]) .manga-immersion-reader),
 .router-view-host:not([hidden]):has(.manga-immersion-reader),
 body.manga-reader-active #view-container > .router-view-host:not([hidden]),
@@ -499,6 +493,18 @@ body.manga-reader-active #view-container > .router-view-host:not([hidden]),
   padding: 0 !important;
   padding-bottom: 0 !important;
   overflow: hidden !important;
+}
+
+body.manga-fullscreen-active #view-container,
+body.manga-fullscreen-active .router-view-host,
+body.manga-fullscreen-active .router-view-host:not([hidden]):has(.manga-immersion-reader),
+body.manga-fullscreen-active #view-container > .router-view-host:not([hidden]),
+body.manga-fullscreen-active #manga-view {
+  margin-top: 0 !important;
+  height: 100vh !important;
+  height: 100dvh !important;
+  max-height: 100vh !important;
+  max-height: 100dvh !important;
 }
 
 .manga-immersion-reader {
@@ -907,7 +913,7 @@ body.manga-reader-active #view-container > .router-view-host:not([hidden]),
   padding: 1rem 0.75rem calc(4.5rem + env(safe-area-inset-bottom, 0px)) 0.75rem;
   box-sizing: border-box;
   scroll-behavior: auto;
-  touch-action: none;
+  touch-action: pan-x pan-y;
 }
 
 .manga-canvas-wrapper {
@@ -2243,13 +2249,6 @@ body.manga-reader-active #view-container > .router-view-host:not([hidden]),
  * Furigana Readings & Toggle
  * --------------------------------------------------------------------------- */
 .manga-ruby {
-  ruby-position: over;
-  display: inline-flex;
-  flex-direction: column-reverse;
-  align-items: center;
-}
-
-.manga-ruby {
   display: ruby;
   ruby-position: over;
 }
@@ -2389,12 +2388,6 @@ body.manga-reader-active #view-container > .router-view-host:not([hidden]),
     justify-content: center;
   }
 
-  .manga-reader-topbar {
-    padding: 0.4rem 0.6rem;
-    gap: 0.35rem;
-    flex-wrap: wrap;
-  }
-
   .manga-topbar-left,
   .manga-topbar-right {
     gap: 0.35rem;
@@ -2521,6 +2514,7 @@ body.manga-reader-active #view-container > .router-view-host:not([hidden]),
     gap: 4px;
     border-radius: var(--radius-lg, 12px);
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.75);
+    z-index: 55;
   }
 
   .manga-annotation-toolbar .manga-topbar-divider {
@@ -2559,7 +2553,7 @@ body.manga-reader-active #view-container > .router-view-host:not([hidden]),
     border: 1.5px solid var(--tactile-stroke);
     border-radius: var(--radius-md);
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.85), 2px 2px 0 var(--tactile-stroke);
-    z-index: 35;
+    z-index: 56;
     width: max-content;
     max-width: calc(100vw - 1.5rem);
   }
@@ -2913,4 +2907,12 @@ body.manga-reader-active #view-container > .router-view-host:not([hidden]),
   font-size: 0.85rem;
   font-weight: 600;
   border-radius: var(--radius-md, 8px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .manga-sync-icon.is-spinning,
+  .manga-bake-spinner,
+  .manga-ocr-pulse-dot {
+    animation: none;
+  }
 }

@@ -215,7 +215,7 @@ export async function flushNotesOutbox(apiClient: any): Promise<{ ok: boolean; l
                 const upRes = await uploadMangaChunks(cloudId, buf, {
                   requestFn: reqFn,
                   chunkSize: NOTES_PDF_CHUNK_SIZE
-                });
+                } as any);
                 if (!upRes?.verified) {
                   throw new Error('PDF chunk upload not verified');
                 }
@@ -436,7 +436,7 @@ export async function syncNotebooksWithCloud(
           await uploadMangaChunks(cloudId, localBuf, {
             requestFn: (ep: string, opts?: any) => requestNotesCloudApi(apiClient, ep, opts),
             chunkSize: NOTES_PDF_CHUNK_SIZE
-          });
+          } as any);
           await removeNotesOutbox(`pdf_${n.id}`).catch(() => {});
         }
       } catch (pdfErr) {
@@ -715,7 +715,7 @@ export async function ensureNotebookPdfBuffer(
     const res = await downloadMangaChunks(cloudId, {
       requestFn: reqFn,
       onProgress
-    });
+    } as any);
     if (res?.verified) {
       const buf = (await getBookFileBuffer(cloudId)) as ArrayBuffer | null;
       if (buf && buf.byteLength > 0) {

@@ -72,10 +72,10 @@ export function LookupDrawer({
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    if (isOpen && mode === 'vocab') {
+    if (isOpen && effectiveMode === 'vocab') {
       requestAnimationFrame(() => searchInputRef.current?.focus());
     }
-  }, [isOpen, mode]);
+  }, [isOpen, effectiveMode]);
 
   if (!isOpen) return null;
 
@@ -159,8 +159,8 @@ export function LookupDrawer({
           <button
             type="button"
             role="tab"
-            aria-selected={mode === 'vocab'}
-            class={`notes-seg-btn ${mode === 'vocab' ? 'is-active' : ''}`}
+            aria-selected={effectiveMode === 'vocab'}
+            class={`notes-seg-btn ${effectiveMode === 'vocab' ? 'is-active' : ''}`}
             onClick={() => onModeChange('vocab')}
           >
             Vocab

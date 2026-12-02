@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import {
   PAGE_HEIGHT,
   PAGE_WIDTH,
+  getStrokeBounds,
   hitTestStroke,
   pointInPolygon,
   renderPaperTemplate,
@@ -87,6 +88,9 @@ export function PageCanvas({
   const activeStrokeRef = useRef<InkStroke | null>(null);
   const lassoPointsRef = useRef<InkPoint[]>([]);
   const lassoMoveStartRef = useRef<InkPoint | null>(null);
+  const lassoMovedRef = useRef<boolean>(false);
+  const latestPageRef = useRef<NotePage>(pageData);
+  latestPageRef.current = pageData;
   const ocrRectRef = useRef<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
   const stickyDragCleanupRef = useRef<(() => void) | null>(null);
 
@@ -100,6 +104,19 @@ export function PageCanvas({
   const activePointerTypeRef = useRef<string>('');
   const activePointerStartTimeRef = useRef<number>(0);
 
+  const isPointNearSelectedStroke = (pt: InkPoint): boolean => {
+    if (selectedIds.size === 0) return false;
+    const pad = 18;
+    for (const s of pageData.strokes || []) {
+      if (!selectedIds.has(s.id) || !s.points?.length) continue;
+      const b = getStrokeBounds(s);
+      if (pt.x >= b.minX - pad && pt.x <= b.maxX + pad && pt.y >= b.minY - pad && pt.y <= b.maxY + pad) {
+        return true;
+      }
+    }
+    return false;
+  };
+
   const resetActiveInput = () => {
     if (activePointerTypeRef.current === 'pen') {
       onPenStateChange?.(false);
@@ -109,6 +126,7 @@ export function PageCanvas({
     activePointerTypeRef.current = '';
     activeStrokeRef.current = null;
     lassoMoveStartRef.current = null;
+    lassoMovedRef.current = false;
     lassoPointsRef.current = [];
     ocrRectRef.current = null;
     strokeErasedRef.current = null;
@@ -320,9 +338,13 @@ export function PageCanvas({
     (e.currentTarget as HTMLElement)?.setPointerCapture?.(e.pointerId);
 
     if (tool === 'lasso') {
-      if (selectedIds.size > 0) {
+      if (selectedIds.size > 0 && isPointNearSelectedStroke(pt)) {
         lassoMoveStartRef.current = pt;
+        lassoMovedRef.current = false;
       } else {
+        if (selectedIds.size > 0) {
+          onSelectIds(new Set());
+        }
         lassoPointsRef.current = [pt];
       }
       return;
@@ -369,6 +391,9 @@ export function PageCanvas({
         const dx = pt.x - lassoMoveStartRef.current.x;
         const dy = pt.y - lassoMoveStartRef.current.y;
         lassoMoveStartRef.current = pt;
+        if (dx !== 0 || dy !== 0) {
+          lassoMovedRef.current = true;
+        }
         const movedStrokes = (pageData.strokes || []).map((s) => {
           if (!selectedIds.has(s.id)) return s;
           return {
@@ -434,8 +459,12 @@ export function PageCanvas({
 
     if (tool === 'lasso') {
       if (lassoMoveStartRef.current) {
+        const moved = lassoMovedRef.current;
         lassoMoveStartRef.current = null;
-        await onCommitPage(pageData);
+        lassoMovedRef.current = false;
+        if (moved) {
+          await onCommitPage(latestPageRef.current);
+        }
       } else if (lassoPointsRef.current.length > 2) {
         const poly = lassoPointsRef.current;
         const hits = new Set<string>();
@@ -598,9 +627,11 @@ export function PageCanvas({
                   const nextBoxes = (pageData.textBoxes || []).map((item) =>
                     item.id === tb.id ? { ...item, text: val } : item
                   );
-                  onDraftPage({ ...pageData, textBoxes: nextBoxes });
+                  const nextPage = { ...pageData, textBoxes: nextBoxes };
+                  latestPageRef.current = nextPage;
+                  onDraftPage(nextPage);
                 }}
-                onBlur={() => !readOnly && onCommitPage(pageData)}
+                onBlur={() => !readOnly && onCommitPage(latestPageRef.current)}
               />
               {!readOnly && (
                 <button
@@ -697,9 +728,11 @@ export function PageCanvas({
                     const next = (pageData.stickyNotes || []).map((item) =>
                       item.id === sn.id ? { ...item, text: val } : item
                     );
-                    onDraftPage({ ...pageData, stickyNotes: next });
+                    const nextPage = { ...pageData, stickyNotes: next };
+                    latestPageRef.current = nextPage;
+                    onDraftPage(nextPage);
                   }}
-                  onBlur={() => !readOnly && onCommitPage(pageData)}
+                  onBlur={() => !readOnly && onCommitPage(latestPageRef.current)}
                 />
               )}
             </div>

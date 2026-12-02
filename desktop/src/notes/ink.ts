@@ -222,6 +222,35 @@ export function renderStrokesToCanvas(
   }
 }
 
+function wrapCanvasLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
+  const out: string[] = [];
+  const limit = Math.max(40, maxWidth);
+  for (const para of text.split('\n')) {
+    if (!para) {
+      out.push('');
+      continue;
+    }
+    let current = '';
+    for (const ch of Array.from(para)) {
+      const candidate = current + ch;
+      if (current && ctx.measureText(candidate).width > limit) {
+        const lastSpace = current.lastIndexOf(' ');
+        if (lastSpace > 0 && ch !== ' ') {
+          out.push(current.slice(0, lastSpace));
+          current = current.slice(lastSpace + 1) + ch;
+        } else {
+          out.push(current);
+          current = ch === ' ' ? '' : ch;
+        }
+      } else {
+        current = candidate;
+      }
+    }
+    if (current || out.length === 0) out.push(current);
+  }
+  return out;
+}
+
 export function renderTextBoxesToCanvas(
   ctx: CanvasRenderingContext2D,
   textBoxes: TextBoxItem[],
@@ -233,10 +262,10 @@ export function renderTextBoxesToCanvas(
     ctx.fillStyle = resolveInkColor(tb.color || '#141414', lightExport);
     ctx.font = `${tb.fontSize || 24}px "Noto Serif", "Hiragino Sans", sans-serif`;
     ctx.textBaseline = 'top';
-    const lines = tb.text.split('\n');
+    const lines = wrapCanvasLines(ctx, tb.text, tb.width || 400);
     const lineHeight = (tb.fontSize || 24) * 1.35;
     lines.forEach((line, idx) => {
-      ctx.fillText(line, tb.x, tb.y + idx * lineHeight, tb.width || 400);
+      ctx.fillText(line, tb.x, tb.y + idx * lineHeight);
     });
     ctx.restore();
   }
@@ -271,9 +300,9 @@ export function renderStickyNotesToCanvas(
       ctx.fillStyle = palette.text;
       ctx.font = '20px "Noto Serif", "Hiragino Sans", sans-serif';
       ctx.textBaseline = 'top';
-      const lines = sn.text.split('\n');
+      const lines = wrapCanvasLines(ctx, sn.text, w - 24);
       lines.forEach((line, idx) => {
-        ctx.fillText(line, sn.x + 12, sn.y + 20 + idx * 26, w - 24);
+        ctx.fillText(line, sn.x + 12, sn.y + 20 + idx * 26);
       });
     }
     ctx.restore();

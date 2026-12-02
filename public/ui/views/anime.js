@@ -106,6 +106,15 @@ export class AnimeView {
     cacheMap.set(key, value);
   }
 
+  _safeStorageGet(key) {
+    if (typeof localStorage === 'undefined' || !key) return null;
+    try {
+      return localStorage.getItem(key);
+    } catch (_) {
+      return null;
+    }
+  }
+
   _safeStorageSet(key, value) {
     if (typeof localStorage === 'undefined' || !key) return;
     try {
@@ -141,6 +150,24 @@ export class AnimeView {
       return true;
     }
     return false;
+  }
+
+  _findEpisodeRow(hash) {
+    if (!this.container || !hash) return null;
+    const rows = this.container.querySelectorAll('.anime-episode-row');
+    for (const row of rows) {
+      if (row.getAttribute('data-hash') === hash) return row;
+    }
+    return null;
+  }
+
+  _findMergedSeries(seriesName) {
+    if (!seriesName) return null;
+    const targetLower = String(seriesName).toLowerCase();
+    const merged = this.deduplicateSeriesList(this.seriesList || []);
+    return merged.find(s => s.series === seriesName || s.series?.toLowerCase() === targetLower)
+      || (this.seriesList || []).find(s => s.series === seriesName || s.series?.toLowerCase() === targetLower)
+      || null;
   }
 
   getSeriesTitle(item, lang = this.titleLang) {
@@ -776,9 +803,9 @@ export class AnimeView {
         <div class="anime-poster-card" data-series="${seriesTitleAttr}">
           <div class="poster-image-wrap">
             ${poster 
-              ? `<img src="${escapeHtml(poster)}" alt="${displayTitleHtml}" class="poster-img" referrerpolicy="no-referrer" loading="lazy" onerror="if (!this.dataset.triedProxy && '${proxyUrl}') { this.dataset.triedProxy = '1'; this.src = '${escapeHtml(proxyUrl)}'; } else { this.onerror=null; this.style.display='none'; if (this.nextElementSibling) this.nextElementSibling.style.display='flex'; }" />
-                 <div class="poster-placeholder" style="display: none;"><span>${displayTitle.slice(0, 2).toUpperCase()}</span></div>` 
-              : `<div class="poster-placeholder"><span>${displayTitle.slice(0, 2).toUpperCase()}</span></div>`
+              ? `<img src="${escapeHtml(poster)}" alt="${displayTitleHtml}" class="poster-img" referrerpolicy="no-referrer" loading="lazy" data-proxy-url="${escapeHtml(proxyUrl)}" onerror="if (!this.dataset.triedProxy && this.dataset.proxyUrl) { this.dataset.triedProxy = '1'; this.src = this.dataset.proxyUrl; } else { this.onerror=null; this.style.display='none'; if (this.nextElementSibling) this.nextElementSibling.style.display='flex'; }" />
+                 <div class="poster-placeholder" style="display: none;"><span>${escapeHtml(displayTitle.slice(0, 2).toUpperCase())}</span></div>` 
+              : `<div class="poster-placeholder"><span>${escapeHtml(displayTitle.slice(0, 2).toUpperCase())}</span></div>`
             }
             <button type="button" class="anime-card-bookmark-btn ${isPinned ? 'has-bookmark is-active' : ''}" data-action="toggle-pin" data-series="${seriesTitleAttr}" title="${isPinned ? 'Unpin series from top' : 'Pin series to top of Anime tab'}">
               <svg class="anime-bookmark-svg" viewBox="0 0 24 24" width="15" height="15">
@@ -979,7 +1006,7 @@ export class AnimeView {
             this._setBoundedCache(this.episodeInspectorCache, targetEp.hash, data, 30);
             this._safeStorageSet(inspCacheKey, JSON.stringify(data));
             if (this.expandedEpisodeHash === targetEp.hash && this.selectedSeries?.series === targetSeriesName && this.container) {
-              const epGroup = this.container.querySelector(`.anime-episode-row[data-hash="${targetEp.hash}"]`)?.closest('.anime-episode-group');
+              const epGroup = this._findEpisodeRow(targetEp.hash)?.closest('.anime-episode-group');
               if (epGroup) {
                 const currentDrawer = epGroup.querySelector('.anime-inline-inspector');
                 const finalHtml = this._renderInlineEpisodeInspector(targetEp, data, false);
@@ -1139,9 +1166,9 @@ export class AnimeView {
             <aside class="anime-detail-left-col">
               <div class="detail-poster-wrap">
                 ${poster 
-                  ? `<img src="${escapeHtml(poster)}" alt="${titleHtml}" class="detail-poster-img" referrerpolicy="no-referrer" loading="lazy" onerror="if (!this.dataset.triedProxy && '${proxyUrl}') { this.dataset.triedProxy = '1'; this.src = '${escapeHtml(proxyUrl)}'; } else { this.onerror=null; this.style.display='none'; if (this.nextElementSibling) this.nextElementSibling.style.display='flex'; }" />
-                     <div class="poster-placeholder" style="display: none;"><span>${displayTitle.slice(0, 2).toUpperCase()}</span></div>` 
-                  : `<div class="poster-placeholder"><span>${displayTitle.slice(0, 2).toUpperCase()}</span></div>`
+                  ? `<img src="${escapeHtml(poster)}" alt="${titleHtml}" class="detail-poster-img" referrerpolicy="no-referrer" loading="lazy" data-proxy-url="${escapeHtml(proxyUrl)}" onerror="if (!this.dataset.triedProxy && this.dataset.proxyUrl) { this.dataset.triedProxy = '1'; this.src = this.dataset.proxyUrl; } else { this.onerror=null; this.style.display='none'; if (this.nextElementSibling) this.nextElementSibling.style.display='flex'; }" />
+                     <div class="poster-placeholder" style="display: none;"><span>${escapeHtml(displayTitle.slice(0, 2).toUpperCase())}</span></div>` 
+                  : `<div class="poster-placeholder"><span>${escapeHtml(displayTitle.slice(0, 2).toUpperCase())}</span></div>`
                 }
                 ${(() => {
                   if (watchPct >= 100) return '';
@@ -1961,7 +1988,7 @@ export class AnimeView {
       return;
     }
 
-    const epRow = this.container.querySelector(`.anime-episode-row[data-hash="${hash}"]`);
+    const epRow = this._findEpisodeRow(hash);
     const epGroup = epRow?.closest('.anime-episode-group');
     if (!epRow || !epGroup) {
       if (!forceReload && this.expandedEpisodeHash === hash) {
@@ -1996,7 +2023,7 @@ export class AnimeView {
 
     // 2. If another episode was expanded, collapse that one first
     if (this.expandedEpisodeHash && this.expandedEpisodeHash !== hash) {
-      const prevRow = this.container.querySelector(`.anime-episode-row[data-hash="${this.expandedEpisodeHash}"]`);
+      const prevRow = this._findEpisodeRow(this.expandedEpisodeHash);
       const prevGroup = prevRow?.closest('.anime-episode-group');
       if (prevGroup) {
         prevGroup.classList.remove('is-expanded');
@@ -2069,7 +2096,7 @@ export class AnimeView {
 
       if (this.expandedEpisodeHash === hash && this.selectedSeries && this.container) {
         this.loadingInspectorHash = null;
-        const liveRow = this.container.querySelector(`.anime-episode-row[data-hash="${hash}"]`);
+        const liveRow = this._findEpisodeRow(hash);
         const liveGroup = liveRow?.closest('.anime-episode-group');
         const liveBtn = liveRow?.querySelector('.ep-inspect-toggle-btn');
         if (liveBtn) liveBtn.textContent = 'Collapse';
@@ -2086,7 +2113,7 @@ export class AnimeView {
       this.loadingInspectorHash = null;
       console.warn('[AnimeView] Failed to load episode inspection:', err);
       if (this.expandedEpisodeHash === hash && this.selectedSeries && this.container) {
-        const liveRow = this.container.querySelector(`.anime-episode-row[data-hash="${hash}"]`);
+        const liveRow = this._findEpisodeRow(hash);
         const liveGroup = liveRow?.closest('.anime-episode-group');
         const liveBtn = liveRow?.querySelector('.ep-inspect-toggle-btn');
         if (liveBtn) liveBtn.textContent = 'Analytics';
@@ -3042,7 +3069,7 @@ export class AnimeView {
   _refreshLiveInspectorAfterReview(epHash) {
     if (!epHash || !this.container) return;
     if (this.expandedEpisodeHash === epHash && this.episodeInspectorCache.has(epHash)) {
-      const epGroup = this.container.querySelector(`.anime-episode-row[data-hash="${epHash}"]`)?.closest('.anime-episode-group');
+      const epGroup = this._findEpisodeRow(epHash)?.closest('.anime-episode-group');
       if (epGroup) {
         const ep = (this.selectedSeries?.episodes || []).find(e => e.hash === epHash) || { hash: epHash };
         const data = this.episodeInspectorCache.get(epHash);
@@ -3375,7 +3402,7 @@ export class AnimeView {
       openBtn.onclick = (e) => {
         e.stopPropagation();
         closePopover();
-        const found = this.seriesList.find(s => s.series === seriesName || s.series?.toLowerCase() === (seriesName || '').toLowerCase());
+        const found = this._findMergedSeries(seriesName);
         if (found) this.openSeriesDetail(found);
       };
     }
@@ -3561,7 +3588,7 @@ export class AnimeView {
         }
 
         const sName = card.getAttribute('data-series');
-        const found = this.seriesList.find(s => s.series === sName || s.series?.toLowerCase() === (sName || '').toLowerCase());
+        const found = this._findMergedSeries(sName);
         if (found) {
           const posterWrap = card.querySelector('.poster-image-wrap') || card;
           const rect = typeof posterWrap.getBoundingClientRect === 'function' ? posterWrap.getBoundingClientRect() : null;

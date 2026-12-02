@@ -589,6 +589,7 @@ export function Editor({
       });
     }
     const stamped = { ...nextPage, updatedAt: Date.now() };
+    setReadyPdfExport(null);
     setPagesMap((prev) => new Map(prev).set(stamped.pageNum, stamped));
     setRedoMap((prev) => {
       if (!prev.has(stamped.pageNum)) return prev;
@@ -697,12 +698,14 @@ export function Editor({
     const el = sheetRefs.current.get(target);
     if (!el) return;
     pendingScrollPageRef.current = null;
+    jumpingUntilRef.current = Date.now() + 550;
     el.scrollIntoView({ behavior: 'smooth', block: 'start' });
     setCurrentPageNum(target);
   }, [totalPages]);
 
   const handleAddPage = async () => {
     if (notebook.hasPdf) return;
+    setReadyPdfExport(null);
     const nextCount = totalPages + 1;
     const updatedNb: Notebook = { ...notebook, pageCount: nextCount, updatedAt: Date.now() };
     await persistNotebook(apiClient, updatedNb);
@@ -712,6 +715,8 @@ export function Editor({
 
   const handleDeletePage = async (pageNum: number) => {
     if (notebook.hasPdf || totalPages <= 1) return;
+    setReadyPdfExport(null);
+    setSelectedIds(new Set());
     const nextMap = new Map<number, NotePage>();
     const pagesToPersist: NotePage[] = [];
 
@@ -835,6 +840,7 @@ export function Editor({
       return;
     }
     const updated: Notebook = { ...notebook, title: clean, updatedAt: Date.now() };
+    setReadyPdfExport(null);
     await persistNotebook(apiClient, updated);
     onNotebookUpdated(updated);
   };

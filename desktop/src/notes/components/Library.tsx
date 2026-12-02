@@ -138,13 +138,20 @@ export function Library({
     return out;
   };
 
-  const buildFolderTree = (parentId: string | null = null, depth = 0, excluded?: Set<string>): Array<{ folder: NoteFolder; depth: number }> => {
+  const buildFolderTree = (
+    parentId: string | null = null,
+    depth = 0,
+    excluded?: Set<string>,
+    visited: Set<string> = new Set()
+  ): Array<{ folder: NoteFolder; depth: number }> => {
     const children = folders.filter((f) => (f.parentId || null) === parentId);
     const out: Array<{ folder: NoteFolder; depth: number }> = [];
     for (const child of children) {
+      if (visited.has(child.id)) continue;
       if (excluded && excluded.has(child.id)) continue;
+      visited.add(child.id);
       out.push({ folder: child, depth });
-      out.push(...buildFolderTree(child.id, depth + 1, excluded));
+      out.push(...buildFolderTree(child.id, depth + 1, excluded, visited));
     }
     return out;
   };
@@ -370,24 +377,38 @@ export function Library({
             <TemplateThumb template="dotted" />
           </div>
           <div class="notes-empty-title">
-            {activeFolderId ? 'This folder is empty' : 'No notebooks yet'}
+            {cleanSearch
+              ? 'No matching notebooks or folders'
+              : activeFolderId
+                ? 'This folder is empty'
+                : 'No notebooks yet'}
           </div>
           <p class="notes-empty-sub">
-            {activeFolderId
-              ? 'Create a notebook, subfolder, or import a PDF inside this folder.'
-              : 'Create a Lined, Grid, Dotted, or Blank notebook, organize with folders, or import a Japanese PDF.'}
+            {cleanSearch
+              ? `No results matched "${searchQuery.trim()}". Try another keyword or clear your search.`
+              : activeFolderId
+                ? 'Create a notebook, subfolder, or import a PDF inside this folder.'
+                : 'Create a Lined, Grid, Dotted, or Blank notebook, organize with folders, or import a Japanese PDF.'}
           </p>
           <div class="notes-empty-cta">
-            <button type="button" class="tactile-btn tactile-btn-primary" onClick={() => setShowNewModal(true)}>
-              {activeFolderId ? 'New Notebook Here' : 'Create First Notebook'}
-            </button>
-            <button type="button" class="tactile-btn tactile-btn-ghost" onClick={() => setShowFolderModal(true)}>
-              <FolderIcon size={14} />
-              <span>New Folder</span>
-            </button>
-            <button type="button" class="tactile-btn tactile-btn-ghost" onClick={() => fileInputRef.current?.click()}>
-              Import PDF
-            </button>
+            {cleanSearch ? (
+              <button type="button" class="tactile-btn tactile-btn-primary" onClick={() => setSearchQuery('')}>
+                Clear Search
+              </button>
+            ) : (
+              <>
+                <button type="button" class="tactile-btn tactile-btn-primary" onClick={() => setShowNewModal(true)}>
+                  {activeFolderId ? 'New Notebook Here' : 'Create First Notebook'}
+                </button>
+                <button type="button" class="tactile-btn tactile-btn-ghost" onClick={() => setShowFolderModal(true)}>
+                  <FolderIcon size={14} />
+                  <span>New Folder</span>
+                </button>
+                <button type="button" class="tactile-btn tactile-btn-ghost" onClick={() => fileInputRef.current?.click()}>
+                  Import PDF
+                </button>
+              </>
+            )}
           </div>
         </div>
       ) : (

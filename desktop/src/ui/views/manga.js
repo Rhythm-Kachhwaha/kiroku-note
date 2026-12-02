@@ -175,6 +175,15 @@ function katakanaToHiragana(str) {
   return str.replace(/[\u30a1-\u30f6]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60));
 }
 
+function safeCoverUrl(url) {
+  if (!url || typeof url !== 'string') return '';
+  const trimmed = url.trim();
+  if (/^(blob:|data:image\/|https?:\/\/|\/)/i.test(trimmed)) {
+    return trimmed;
+  }
+  return '';
+}
+
 function shouldShowReading(word, reading) {
   if (!reading || !word) return false;
   const cleanWord = String(word).trim();
@@ -508,6 +517,11 @@ export class MangaView {
       try { this._activePrefetchAbort.abort(); } catch (_) {}
       this._activePrefetchAbort = null;
     }
+    if (this._activeDetectAbort) {
+      try { this._activeDetectAbort.abort(); } catch (_) {}
+      this._activeDetectAbort = null;
+    }
+    this.isAutoDetecting = false;
     if (this.prefetchTimeout) {
       clearTimeout(this.prefetchTimeout);
       this.prefetchTimeout = null;
@@ -520,6 +534,16 @@ export class MangaView {
     if (this._resizeObserver) {
       try { this._resizeObserver.disconnect(); } catch (_) {}
       this._resizeObserver = null;
+    }
+    if (this._canvasResizeObserver) {
+      try { this._canvasResizeObserver.disconnect(); } catch (_) {}
+      this._canvasResizeObserver = null;
+    }
+    if (this.boundLibraryDragOver && this.container) {
+      this.container.removeEventListener('dragover', this.boundLibraryDragOver);
+    }
+    if (this.boundLibraryDrop && this.container) {
+      this.container.removeEventListener('drop', this.boundLibraryDrop);
     }
     if (this._resizeRafId) {
       if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this._resizeRafId);
@@ -596,17 +620,22 @@ export class MangaView {
 
   _applyBookCoverToDom(book) {
     if (!this.container || !book?.id || !book?.coverUrl) return;
-    const card = this.container.querySelector(`.manga-book-card[data-book-id="${book.id}"]`);
+    const safeUrl = safeCoverUrl(book.coverUrl);
+    if (!safeUrl) return;
+    const escapedId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+      ? CSS.escape(book.id)
+      : String(book.id).replace(/"/g, '\\"');
+    const card = this.container.querySelector(`.manga-book-card[data-book-id="${escapedId}"]`);
     if (!card) return;
     const existingImg = card.querySelector('.manga-book-cover-img');
     if (existingImg) {
-      existingImg.src = book.coverUrl;
+      existingImg.src = safeUrl;
       return;
     }
     const placeholder = card.querySelector('.manga-book-cover-placeholder');
     if (placeholder) {
       const img = document.createElement('img');
-      img.src = book.coverUrl;
+      img.src = safeUrl;
       img.className = `manga-book-cover-img${book.isCloudOnly ? ' manga-book-cover-grayscale' : ''}`;
       img.alt = book.title || '';
       placeholder.replaceWith(img);
@@ -680,7 +709,7 @@ export class MangaView {
           this.books.push({
             id: bookId,
             title: item.title || item.fileName || 'Imported Manga',
-            type: item.type || (String(item.fileName).endsWith('.cbz') ? 'cbz' : 'pdf'),
+            type: item.type || (/\.(cbz|zip)$/i.test(String(item.fileName || '')) ? 'cbz' : 'pdf'),
             folderId: item.folderId || 'default',
             pageCount: item.pageCount || 1,
             currentPage: item.currentPage || 1,
@@ -914,6 +943,22 @@ export class MangaView {
     }
     this._cleanupReaderResources();
     this._detachGlobalListeners();
+    this._detachSyncListeners();
+    if (Array.isArray(this.books)) {
+      for (const b of this.books) {
+        if (b && b._objectCoverUrl) {
+          try { URL.revokeObjectURL(b._objectCoverUrl); } catch (_) {}
+          if (b.coverUrl === b._objectCoverUrl) b.coverUrl = '';
+          b._objectCoverUrl = null;
+        }
+      }
+    }
+    if (this.boundLibraryDragOver && this.container) {
+      this.container.removeEventListener('dragover', this.boundLibraryDragOver);
+    }
+    if (this.boundLibraryDrop && this.container) {
+      this.container.removeEventListener('drop', this.boundLibraryDrop);
+    }
     if (this.boundMouseBackHandler) {
       window.removeEventListener('mouseup', this.boundMouseBackHandler);
       window.removeEventListener('auxclick', this.boundMouseBackHandler);
@@ -970,7 +1015,14 @@ export class MangaView {
             await cache.delete(req);
             const blob = await match.blob();
             const rawFilename = match.headers.get('X-Manga-Filename');
-            const filename = rawFilename ? decodeURIComponent(rawFilename) : 'shared_manga.pdf';
+            let filename = 'shared_manga.pdf';
+            if (rawFilename) {
+              try {
+                filename = decodeURIComponent(rawFilename);
+              } catch (_) {
+                filename = rawFilename;
+              }
+            }
             let file;
             if (typeof File !== 'undefined') {
               file = new File([blob], filename, { type: blob.type || 'application/pdf' });
@@ -1059,8 +1111,8 @@ export class MangaView {
       return `
         <div class="manga-book-card ${isCloudOnly ? 'is-cloud-only' : ''}" data-book-id="${escapeHtml(b.id)}">
           <div class="manga-book-cover-wrap">
-            ${b.coverUrl
-              ? `<img src="${b.coverUrl}" class="manga-book-cover-img ${isCloudOnly ? 'manga-book-cover-grayscale' : ''}" alt="${escapeHtml(b.title)}">`
+            ${safeCoverUrl(b.coverUrl)
+              ? `<img src="${escapeHtml(safeCoverUrl(b.coverUrl))}" class="manga-book-cover-img ${isCloudOnly ? 'manga-book-cover-grayscale' : ''}" alt="${escapeHtml(b.title)}">`
               : `<div class="manga-book-cover-placeholder manga-book-cover-grey-cloud">
                    <div class="manga-grey-cloud-icon">
                      <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor">
@@ -1250,15 +1302,23 @@ export class MangaView {
     });
 
     // Whole view drop listener: dropping anywhere in Manga view opens the file safely
-    this.container.addEventListener('dragover', (e) => {
-      e.preventDefault();
-    });
-    this.container.addEventListener('drop', async (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      const files = Array.from(e.dataTransfer?.files || []);
-      if (files.length > 0) await this.openFiles(files);
-    });
+    if (!this.boundLibraryDragOver) {
+      this.boundLibraryDragOver = (e) => {
+        e.preventDefault();
+      };
+    }
+    if (!this.boundLibraryDrop) {
+      this.boundLibraryDrop = async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const files = Array.from(e.dataTransfer?.files || []);
+        if (files.length > 0) await this.openFiles(files);
+      };
+    }
+    this.container.removeEventListener('dragover', this.boundLibraryDragOver);
+    this.container.addEventListener('dragover', this.boundLibraryDragOver);
+    this.container.removeEventListener('drop', this.boundLibraryDrop);
+    this.container.addEventListener('drop', this.boundLibraryDrop);
 
     // Folder navigation & actions
     const foldersStrip = this.container.querySelector('#manga-folders-strip');
@@ -1513,8 +1573,10 @@ export class MangaView {
         const ok = await this.syncSingleBookToCloud(bookId);
         if (syncLabel) syncLabel.textContent = ok ? 'Synced!' : 'Sync Failed';
         setTimeout(() => {
-          this.closeModal();
-          this.render();
+          if (this.container && this.activeMode === 'library') {
+            this.closeModal();
+            this.render();
+          }
         }, 700);
       });
 
@@ -1562,7 +1624,12 @@ export class MangaView {
       });
 
       this.container.querySelector('#btn-modal-delete-book')?.addEventListener('click', async () => {
+        if (book._objectCoverUrl) {
+          try { URL.revokeObjectURL(book._objectCoverUrl); } catch (_) {}
+          book._objectCoverUrl = null;
+        }
         this.books = this.books.filter(b => b.id !== bookId);
+        this.library = this.books;
         await deleteBookFile(bookId);
         await deleteBookCover(bookId);
         try { localStorage.removeItem(`kiroku_ocr_pages_${bookId}`); } catch (_) {}
@@ -1594,6 +1661,11 @@ export class MangaView {
   }
 
   closeModal() {
+    if (this._pendingConfirmResolve) {
+      const resolvePending = this._pendingConfirmResolve;
+      this._pendingConfirmResolve = null;
+      resolvePending(false);
+    }
     const host = this.container?.querySelector('#manga-modal-host');
     if (host) {
       host.innerHTML = '';
@@ -1603,6 +1675,18 @@ export class MangaView {
 
   showConfirmModal({ title = 'Confirm Action', message = 'Are you sure?', confirmText = 'Confirm', cancelText = 'Cancel', isDanger = false } = {}) {
     return new Promise((resolve) => {
+      let settled = false;
+      const settle = (val) => {
+        if (settled) return;
+        settled = true;
+        if (this._pendingConfirmResolve === settleFalse) {
+          this._pendingConfirmResolve = null;
+        }
+        resolve(val);
+      };
+      const settleFalse = () => settle(false);
+      this._pendingConfirmResolve = settleFalse;
+
       this.showModal(`
         <div class="tactile-modal-backdrop" id="manga-modal-backdrop">
           <div class="tactile-modal-card" style="max-width: 380px;">
@@ -1619,12 +1703,12 @@ export class MangaView {
         const confirmBtn = host?.querySelector('#btn-modal-confirm');
         const cancelBtn = host?.querySelector('#btn-modal-cancel');
         confirmBtn?.addEventListener('click', () => {
+          settle(true);
           this.closeModal();
-          resolve(true);
         });
         cancelBtn?.addEventListener('click', () => {
+          settle(false);
           this.closeModal();
-          resolve(false);
         });
       });
     });
@@ -1700,9 +1784,11 @@ export class MangaView {
           if (!lanBase) {
             if (isRemoteWeb) {
               lanBase = window.location.origin;
-            } else {
+            } else if (typeof this.apiClient?.getBackendInfo === 'function') {
               const info = await this.apiClient.getBackendInfo();
               lanBase = `http://${info?.host || '127.0.0.1'}:${info?.port || 21828}`;
+            } else {
+              lanBase = 'http://127.0.0.1:21828';
             }
           }
           streamUrl = `${lanBase}/api/manga/stream/${encodeURIComponent(bookId)}?ticket=${ticket || 'preview_ticket'}`;
@@ -1710,9 +1796,8 @@ export class MangaView {
 
         const qrSvg = await fetchOrGenerateQrSvg(streamUrl, this.apiClient);
         const qrTarget = this.container?.querySelector('#manga-qr-target');
-        if (qrTarget) {
-          qrTarget.innerHTML = qrSvg;
-        }
+        if (!qrTarget || !qrTarget.isConnected) return;
+        qrTarget.innerHTML = qrSvg;
 
         const modalDesc = this.container?.querySelector('.tactile-modal-card p');
         if (modalDesc) {
@@ -1725,15 +1810,16 @@ export class MangaView {
             <button type="button" class="tactile-btn tactile-btn-ghost tactile-btn-sm" id="btn-copy-stream-url">Copy Link</button>
             <button type="button" class="tactile-btn tactile-btn-primary tactile-btn-sm" id="btn-modal-done">Done</button>
           `;
+          let copyResetTimer = null;
           actionsRow.querySelector('#btn-copy-stream-url')?.addEventListener('click', async (e) => {
-            const btn = e.target;
+            const btn = e.currentTarget || e.target;
             try {
               if (navigator.clipboard?.writeText) {
                 await navigator.clipboard.writeText(streamUrl);
               }
-              const prev = btn.textContent;
               btn.textContent = 'Copied!';
-              setTimeout(() => { btn.textContent = prev; }, 1500);
+              if (copyResetTimer) clearTimeout(copyResetTimer);
+              copyResetTimer = setTimeout(() => { btn.textContent = 'Copy Link'; }, 1500);
             } catch (err) {
               console.warn('[Manga] Copy link failed:', err);
             }
@@ -1833,7 +1919,20 @@ export class MangaView {
           } catch {}
 
           const blob = new Blob(chunks, { type: 'application/octet-stream' });
-          const isPdf = rawUrl.toLowerCase().includes('.pdf') || (resp.headers.get('content-type') || '').includes('pdf');
+          const disp = resp.headers.get('content-disposition') || '';
+          const dispMatch = disp.match(/filename\*?=(?:UTF-8'')?["']?([^"';]+)["']?/i);
+          const dispFilename = dispMatch ? dispMatch[1] : '';
+          if (dispFilename) {
+            title = dispFilename.replace(/\.(pdf|cbz|zip)$/i, '');
+          }
+          let isPdf = rawUrl.toLowerCase().includes('.pdf') ||
+            dispFilename.toLowerCase().endsWith('.pdf') ||
+            (resp.headers.get('content-type') || '').includes('pdf');
+          if (!isPdf && chunks.length > 0) {
+            const headBytes = chunks[0].subarray(0, 5);
+            const magic = String.fromCharCode(...headBytes);
+            if (magic === '%PDF-') isPdf = true;
+          }
           const bookType = isPdf ? 'pdf' : 'cbz';
 
           await storeBookFile(bookId, blob, { title, type: bookType });
@@ -1893,39 +1992,45 @@ export class MangaView {
   }
 
   async refreshLibraryCoversIfNeeded() {
-    if (this._coversLoadPromise) {
-      try {
-        await this._coversLoadPromise;
-      } catch (_) {}
-    }
-    const outdatedBooks = this.books.filter(b => !b.isCloudOnly && (!b.coverUrl || (b.coverVersion || 0) < 2));
-    if (outdatedBooks.length === 0) return;
+    if (this._isRefreshingCovers) return;
+    this._isRefreshingCovers = true;
+    try {
+      if (this._coversLoadPromise) {
+        try {
+          await this._coversLoadPromise;
+        } catch (_) {}
+      }
+      const outdatedBooks = this.books.filter(b => !b.isCloudOnly && (!b.coverUrl || (b.coverVersion || 0) < 2));
+      if (outdatedBooks.length === 0) return;
 
-    for (const book of outdatedBooks) {
-      try {
-        const buffer = await getBookFileBuffer(book.id);
-        if (!buffer) continue;
+      for (const book of outdatedBooks) {
+        if (!this.container) break;
+        let doc = null;
+        let page1 = null;
+        try {
+          const buffer = await getBookFileBuffer(book.id);
+          if (!buffer || !this.container) continue;
 
-        if (book.type === 'pdf') {
-          ensurePdfWorker();
-          if (typeof window.pdfjsLib === 'undefined') continue;
-          const loadingTask = window.pdfjsLib.getDocument({ data: buffer });
-          const doc = await loadingTask.promise;
-          const page1 = await doc.getPage(1);
-          const vp = page1.getViewport({ scale: 1.0 });
-          const targetWidth = 720;
-          const scale = Math.max(1.5, targetWidth / vp.width);
-          const scaledVp = page1.getViewport({ scale });
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.round(scaledVp.width);
-          canvas.height = Math.round(scaledVp.height);
-          const ctx = canvas.getContext('2d', { alpha: false });
-          ctx.imageSmoothingEnabled = true;
-          ctx.imageSmoothingQuality = 'high';
-          await page1.render({ canvasContext: ctx, viewport: scaledVp }).promise;
+          if (book.type === 'pdf') {
+            ensurePdfWorker();
+            if (typeof window.pdfjsLib === 'undefined') continue;
+            const loadingTask = window.pdfjsLib.getDocument({ data: buffer });
+            doc = await loadingTask.promise;
+            page1 = await doc.getPage(1);
+            const vp = page1.getViewport({ scale: 1.0 });
+            const targetWidth = 720;
+            const scale = Math.max(1.5, targetWidth / vp.width);
+            const scaledVp = page1.getViewport({ scale });
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.round(scaledVp.width);
+            canvas.height = Math.round(scaledVp.height);
+            const ctx = canvas.getContext('2d', { alpha: false });
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+            await page1.render({ canvasContext: ctx, viewport: scaledVp }).promise;
 
-          await this._persistGeneratedCover(book, canvas, 2);
-        } else if (book.type === 'cbz') {
+            await this._persistGeneratedCover(book, canvas, 2);
+          } else if (book.type === 'cbz') {
           if (typeof window.JSZip === 'undefined') continue;
           const zip = new window.JSZip();
           const cbzZip = await zip.loadAsync(buffer);
@@ -1969,7 +2074,13 @@ export class MangaView {
         }
       } catch (err) {
         console.warn('[MangaView] Cover background upgrade error:', book.title, err);
+      } finally {
+        try { page1?.cleanup?.(); } catch (_) {}
+        try { await doc?.destroy?.(); } catch (_) {}
       }
+    }
+    } finally {
+      this._isRefreshingCovers = false;
     }
   }
 
@@ -2805,6 +2916,16 @@ export class MangaView {
       try { this._resizeObserver.disconnect(); } catch (_) {}
       this._resizeObserver = null;
     }
+    if (this._canvasResizeObserver) {
+      try { this._canvasResizeObserver.disconnect(); } catch (_) {}
+      this._canvasResizeObserver = null;
+    }
+    if (this.boundLibraryDragOver && this.container) {
+      this.container.removeEventListener('dragover', this.boundLibraryDragOver);
+    }
+    if (this.boundLibraryDrop && this.container) {
+      this.container.removeEventListener('drop', this.boundLibraryDrop);
+    }
     const mainCanvas = this.container.querySelector('#manga-canvas');
     if (mainCanvas && typeof ResizeObserver !== 'undefined') {
       this._resizeObserver = new ResizeObserver(() => {
@@ -3218,13 +3339,24 @@ export class MangaView {
         this.books.unshift(newBook);
       }
 
-      this.currentBook = newBook;
-      this.currentPage = newBook.currentPage || 1;
-      this.pageCount = newBook.pageCount || 1;
+      if (autoOpen) {
+        this.currentBook = newBook;
+        this.currentPage = newBook.currentPage || 1;
+        this.pageCount = newBook.pageCount || 1;
+      }
 
       this.updateLoadingStatus('Generating crisp cover...', 'Rendering high-resolution thumbnail');
       await new Promise(r => setTimeout(r, 20));
       await this.generateCrispCover(newBook, true);
+
+      if (!autoOpen) {
+        if (this.pdfDoc) {
+          try { await this.pdfDoc.destroy?.(); } catch (_) {}
+          this.pdfDoc = null;
+        }
+        this.cbzZip = null;
+        this.cbzImageEntries = [];
+      }
 
       this.saveLibrary();
 
@@ -3488,13 +3620,17 @@ export class MangaView {
         this.closeModal();
         await this.loadAndOpenBook(book.id);
       } else {
-        book.has_file = false;
-        this.saveLibrary();
+        if (res && res.notFound) {
+          book.has_file = false;
+          this.saveLibrary();
+        }
         if (btn) {
           btn.disabled = false;
           btn.textContent = 'Download from Cloud';
         }
-        this.showToast('Book pages are not stored in cloud (metadata only). Select file from device or sync from PC.');
+        this.showToast(res?.notFound
+          ? 'Book pages are not stored in cloud (metadata only). Select file from device or sync from PC.'
+          : 'Cloud download failed. Please check your connection and try again.');
         this.showCloudBookHelpModal(book);
       }
     });
@@ -3620,37 +3756,51 @@ export class MangaView {
       const MAX_THUMB_DIM = 480; // Crisp 480px thumbnail stored as WebP in IndexedDB
 
       if (book.type === 'pdf' && this.pdfDoc) {
-        const page1 = await this.pdfDoc.getPage(1);
-        const vp = page1.getViewport({ scale: 1.0 });
-        const scale = Math.min(MAX_THUMB_DIM / vp.width, MAX_THUMB_DIM / vp.height);
-        const scaledVp = page1.getViewport({ scale });
-        thumbCanvas.width = Math.round(scaledVp.width);
-        thumbCanvas.height = Math.round(scaledVp.height);
-        const ctx = thumbCanvas.getContext('2d', { alpha: false });
-        ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = 'high';
-        await page1.render({ canvasContext: ctx, viewport: scaledVp }).promise;
+        let page1 = null;
+        try {
+          page1 = await this.pdfDoc.getPage(1);
+          const vp = page1.getViewport({ scale: 1.0 });
+          const scale = Math.min(MAX_THUMB_DIM / vp.width, MAX_THUMB_DIM / vp.height);
+          const scaledVp = page1.getViewport({ scale });
+          thumbCanvas.width = Math.round(scaledVp.width);
+          thumbCanvas.height = Math.round(scaledVp.height);
+          const ctx = thumbCanvas.getContext('2d', { alpha: false });
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          await page1.render({ canvasContext: ctx, viewport: scaledVp }).promise;
 
-        // Store as Blob in IndexedDB
-        if (typeof thumbCanvas.toBlob === 'function') {
-          thumbCanvas.toBlob(async (blob) => {
-            if (blob) {
-              await storeBookCover(book.id, blob);
-              if (book._objectCoverUrl) URL.revokeObjectURL(book._objectCoverUrl);
-              book._objectCoverUrl = URL.createObjectURL(blob);
-              book.coverUrl = book._objectCoverUrl;
-              book.coverVersion = 4;
-              this.saveLibrary();
-              const cardImg = this.container?.querySelector(`[data-book-id="${book.id}"] .manga-book-cover-img`);
-              if (cardImg && book.coverUrl) cardImg.src = book.coverUrl;
-            }
-          }, 'image/webp', 0.85);
-        } else {
-          const dataUrl = thumbCanvas.toDataURL('image/jpeg', 0.85);
-          await storeBookCover(book.id, dataUrl);
-          book.coverUrl = dataUrl;
-          book.coverVersion = 4;
-          this.saveLibrary();
+          // Store as Blob in IndexedDB
+          if (typeof thumbCanvas.toBlob === 'function') {
+            await new Promise((resolve) => {
+              thumbCanvas.toBlob(async (blob) => {
+                try {
+                  if (blob) {
+                    await storeBookCover(book.id, blob);
+                    if (book._objectCoverUrl) URL.revokeObjectURL(book._objectCoverUrl);
+                    book._objectCoverUrl = URL.createObjectURL(blob);
+                    book.coverUrl = book._objectCoverUrl;
+                    book.coverVersion = 4;
+                    this.saveLibrary();
+                    const escapedId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+                      ? CSS.escape(book.id)
+                      : String(book.id).replace(/"/g, '\\"');
+                    const cardImg = this.container?.querySelector(`[data-book-id="${escapedId}"] .manga-book-cover-img`);
+                    if (cardImg && book.coverUrl) cardImg.src = book.coverUrl;
+                  }
+                } finally {
+                  resolve();
+                }
+              }, 'image/webp', 0.85);
+            });
+          } else {
+            const dataUrl = thumbCanvas.toDataURL('image/jpeg', 0.85);
+            await storeBookCover(book.id, dataUrl);
+            book.coverUrl = dataUrl;
+            book.coverVersion = 4;
+            this.saveLibrary();
+          }
+        } finally {
+          try { page1?.cleanup?.(); } catch (_) {}
         }
       } else if (book.type === 'cbz' && this.cbzImageEntries.length > 0) {
         const entry = this.cbzImageEntries[0];
@@ -3676,7 +3826,10 @@ export class MangaView {
                   book.coverUrl = book._objectCoverUrl;
                   book.coverVersion = 4;
                   this.saveLibrary();
-                  const cardImg = this.container?.querySelector(`[data-book-id="${book.id}"] .manga-book-cover-img`);
+                  const escapedBookId = (typeof CSS !== 'undefined' && typeof CSS.escape === 'function')
+                    ? CSS.escape(book.id)
+                    : String(book.id).replace(/"/g, '\\"');
+                  const cardImg = this.container?.querySelector(`[data-book-id="${escapedBookId}"] .manga-book-cover-img`);
                   if (cardImg && book.coverUrl) cardImg.src = book.coverUrl;
                 }
                 URL.revokeObjectURL(url);
@@ -3723,7 +3876,10 @@ export class MangaView {
                     book.coverUrl = book._objectCoverUrl;
                     book.coverVersion = 4;
                     this.saveLibrary();
-                    const cardImg = this.container?.querySelector(`[data-book-id="${book.id}"] .manga-book-cover-img`);
+                    const escapedBookId = (typeof CSS !== 'undefined' && typeof CSS.escape === 'function')
+                      ? CSS.escape(book.id)
+                      : String(book.id).replace(/"/g, '\\"');
+                    const cardImg = this.container?.querySelector(`[data-book-id="${escapedBookId}"] .manga-book-cover-img`);
                     if (cardImg && book.coverUrl) cardImg.src = book.coverUrl;
                   }
                   URL.revokeObjectURL(url);
@@ -3747,13 +3903,17 @@ export class MangaView {
   /* -------------------------------------------------------------------------
    * Page Navigation & Rendering (Supporting 2-Page Book Spreads)
    * ------------------------------------------------------------------------- */
-  getNavigationStep() {
+  isEffectiveDoubleSpread() {
     const isMobile = typeof window !== 'undefined' && window.innerWidth <= 768;
     const isPortraitTablet = typeof window !== 'undefined' && window.innerWidth <= 1024 && window.innerHeight > window.innerWidth;
     if (isMobile || isPortraitTablet || this.spreadMode !== 'double') {
-      return 1;
+      return false;
     }
-    return 2;
+    return true;
+  }
+
+  getNavigationStep() {
+    return this.isEffectiveDoubleSpread() ? 2 : 1;
   }
 
   nextPage(step = null) {
@@ -3826,12 +3986,12 @@ export class MangaView {
     } else if (this.currentBook?.type === 'cbz' && this.cbzImageEntries.length > 0) {
       await this.renderCbzPages(targetPage, canvas, renderSeq);
     } else if (this.currentBook?.file) {
-      await this.renderSingleImageFile(this.currentBook.file, canvas);
+      await this.renderSingleImageFile(this.currentBook.file, canvas, renderSeq);
     } else if (this.currentBook?.type === 'image') {
       const imgBuf = this._imageBuffer || await getBookFileBuffer(this.currentBook.id);
       if (imgBuf) {
         this._imageBuffer = imgBuf;
-        await this.renderSingleImageFile(new Blob([imgBuf]), canvas);
+        await this.renderSingleImageFile(new Blob([imgBuf]), canvas, renderSeq);
       }
     }
     if (renderSeq !== this._renderSeq || this.activeMode !== 'reader') return;
@@ -3867,7 +4027,22 @@ export class MangaView {
     this.scheduleNextPagePrefetch();
   }
 
+  _syncZoomScaleFromWidthMode() {
+    if (this.zoomMode === 'width') {
+      const canvas = this.container?.querySelector('#manga-canvas');
+      const stage = this.container?.querySelector('#manga-stage-card');
+      if (canvas && stage) {
+        const fit = this._computeFitCanvasSize(stage, canvas);
+        const rectW = canvas.getBoundingClientRect?.().width || parseFloat(canvas.style.width) || fit.width;
+        if (fit.width > 0 && rectW > 0) {
+          this.zoomScale = Math.min(4.0, Math.max(0.5, Math.round((rectW / fit.width) * 100) / 100));
+        }
+      }
+    }
+  }
+
   zoomIn() {
+    this._syncZoomScaleFromWidthMode();
     this.zoomMode = 'custom';
     this.zoomScale = Math.min(4.0, Math.round((this.zoomScale + 0.15) * 100) / 100);
     this.applyZoom();
@@ -3875,6 +4050,7 @@ export class MangaView {
   }
 
   zoomOut() {
+    this._syncZoomScaleFromWidthMode();
     this.zoomMode = 'custom';
     this.zoomScale = Math.max(0.5, Math.round((this.zoomScale - 0.15) * 100) / 100);
     this.applyZoom();
@@ -3968,14 +4144,17 @@ export class MangaView {
 
   /* PDF Rendering (Single or 2-Page Book Spread) */
   async renderPdfPages(pageNumber, canvas, renderSeq = null) {
-    const isDouble = this.spreadMode === 'double' && pageNumber < this.pageCount;
+    const isDouble = this.isEffectiveDoubleSpread() && pageNumber < this.pageCount;
     const isMainCanvas = !this.container || canvas === this.container?.querySelector('#manga-canvas');
     const isStale = () => (renderSeq !== null && renderSeq !== this._renderSeq) || !this.pdfDoc;
 
+    let page = null;
+    let rightPage = null;
+    let leftPage = null;
     try {
       if (!isDouble) {
         // Single Page
-        const page = await this.pdfDoc.getPage(pageNumber);
+        page = await this.pdfDoc.getPage(pageNumber);
         if (isStale()) return;
         const baseVp = page.getViewport({ scale: 1.0 });
         const clamped = this._clampCanvasDimensions(baseVp.width * 2.0, baseVp.height * 2.0);
@@ -3992,12 +4171,14 @@ export class MangaView {
         if (isStale()) return;
         if (isMainCanvas) {
           this._currentSpreadLeftPageWidth = 0;
+          this._currentSpreadLeftPageHeight = 0;
+          this._currentSpreadRightPageHeight = 0;
           this.currentImage = canvas;
         }
       } else {
-        const rightPage = await this.pdfDoc.getPage(pageNumber);
+        rightPage = await this.pdfDoc.getPage(pageNumber);
         if (isStale()) return;
-        const leftPage = await this.pdfDoc.getPage(pageNumber + 1);
+        leftPage = await this.pdfDoc.getPage(pageNumber + 1);
         if (isStale()) return;
 
         const baseVpR = rightPage.getViewport({ scale: 1.0 });
@@ -4036,19 +4217,25 @@ export class MangaView {
           return;
         }
 
+        const leftW = offCanvasL.width;
+        const leftH = offCanvasL.height;
+        const rightH = offCanvasR.height;
+
         canvas.width = totalWidth;
         canvas.height = maxHeight;
         const ctx = canvas.getContext('2d');
         if (!ctx) throw new Error('Canvas 2D context unavailable');
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(offCanvasL, 0, 0);
-        ctx.drawImage(offCanvasR, offCanvasL.width, 0);
+        ctx.drawImage(offCanvasR, leftW, 0);
 
         offCanvasL.width = 0; offCanvasL.height = 0;
         offCanvasR.width = 0; offCanvasR.height = 0;
 
         if (isMainCanvas) {
-          this._currentSpreadLeftPageWidth = offCanvasL.width || Math.round(vpL.width);
+          this._currentSpreadLeftPageWidth = leftW || Math.round(vpL.width);
+          this._currentSpreadLeftPageHeight = leftH || Math.round(vpL.height);
+          this._currentSpreadRightPageHeight = rightH || Math.round(vpR.height);
           this.currentImage = canvas;
         }
       }
@@ -4058,12 +4245,16 @@ export class MangaView {
       if (isMainCanvas) {
         this.showToast(`Failed to render PDF page ${pageNumber}: ${err?.message || 'Canvas error'}`);
       }
+    } finally {
+      try { page?.cleanup?.(); } catch (_) {}
+      try { rightPage?.cleanup?.(); } catch (_) {}
+      try { leftPage?.cleanup?.(); } catch (_) {}
     }
   }
 
   /* CBZ Rendering (Single or 2-Page Book Spread) */
   async renderCbzPages(pageNumber, canvas, renderSeq = null) {
-    const isDouble = this.spreadMode === 'double' && pageNumber < this.cbzImageEntries.length;
+    const isDouble = this.isEffectiveDoubleSpread() && pageNumber < this.cbzImageEntries.length;
     const isMainCanvas = !this.container || canvas === this.container?.querySelector('#manga-canvas');
     const isStale = () => renderSeq !== null && renderSeq !== this._renderSeq;
 
@@ -4136,15 +4327,24 @@ export class MangaView {
         cleanup();
         if (isMainCanvas) {
           this._currentSpreadLeftPageWidth = 0;
+          this._currentSpreadLeftPageHeight = 0;
+          this._currentSpreadRightPageHeight = 0;
           this.currentImage = canvas;
         }
       } else {
         const entryR = this.cbzImageEntries[pageNumber - 1];
         const entryL = this.cbzImageEntries[pageNumber];
-        const [{ img: imgRight, cleanup: cleanR }, { img: imgLeft, cleanup: cleanL }] = await Promise.all([
+        const [resR, resL] = await Promise.allSettled([
           loadImgFromEntry(entryR),
           loadImgFromEntry(entryL)
         ]);
+        if (resR.status === 'rejected' || resL.status === 'rejected') {
+          if (resR.status === 'fulfilled') resR.value.cleanup?.();
+          if (resL.status === 'fulfilled') resL.value.cleanup?.();
+          throw (resR.status === 'rejected' ? resR.reason : resL.reason);
+        }
+        const { img: imgRight, cleanup: cleanR } = resR.value;
+        const { img: imgLeft, cleanup: cleanL } = resL.value;
         if (isStale()) {
           cleanR();
           cleanL();
@@ -4178,6 +4378,8 @@ export class MangaView {
 
         if (isMainCanvas) {
           this._currentSpreadLeftPageWidth = scaledWL;
+          this._currentSpreadLeftPageHeight = scaledHL;
+          this._currentSpreadRightPageHeight = scaledHR;
           this.currentImage = canvas;
         }
       }
@@ -4189,13 +4391,47 @@ export class MangaView {
     }
   }
 
-  async renderSingleImageFile(file, canvas) {
+  async renderSingleImageFile(file, canvas, renderSeq = null) {
     this._currentSpreadLeftPageWidth = 0;
+    this._currentSpreadLeftPageHeight = 0;
+    this._currentSpreadRightPageHeight = 0;
+    const isStale = () => (renderSeq !== null && renderSeq !== this._renderSeq) || this.activeMode !== 'reader';
+    const objUrl = typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+      ? URL.createObjectURL(file)
+      : null;
+    if (objUrl) {
+      return new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+          try { URL.revokeObjectURL(objUrl); } catch (_) {}
+          if (isStale()) return resolve();
+          const natW = img.naturalWidth || img.width;
+          const natH = img.naturalHeight || img.height;
+          const clamped = this._clampCanvasDimensions(natW, natH);
+          canvas.width = clamped.width;
+          canvas.height = clamped.height;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          }
+          this.currentImage = canvas;
+          resolve();
+        };
+        img.onerror = () => {
+          try { URL.revokeObjectURL(objUrl); } catch (_) {}
+          resolve();
+        };
+        img.src = objUrl;
+      });
+    }
     return new Promise((resolve) => {
       const reader = new FileReader();
       reader.onload = (e) => {
+        if (isStale()) return resolve();
         const img = new Image();
         img.onload = () => {
+          if (isStale()) return resolve();
           const natW = img.naturalWidth || img.width;
           const natH = img.naturalHeight || img.height;
           const clamped = this._clampCanvasDimensions(natW, natH);
@@ -4243,6 +4479,8 @@ export class MangaView {
       return;
     }
 
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+
     if (e.key === 'h' || e.key === 'H' || e.key === 'm' || e.key === 'M') {
       this.setActiveTool('move');
     } else if (e.key === 's' || e.key === 'S' || e.key === 'o' || e.key === 'O') {
@@ -4263,10 +4501,6 @@ export class MangaView {
       this.resetZoom();
     } else if (e.key === 'f' || e.key === 'F') {
       this.toggleFullscreenFocus();
-    } else if (e.key === 'Meta' || e.key === 'OS' || e.code === 'MetaLeft' || e.code === 'MetaRight') {
-      if (this.isFullscreenFocus) {
-        this.toggleFullscreenFocus(false);
-      }
     } else if (e.key === 'Escape') {
       if (this.isFullscreenFocus) {
         this.toggleFullscreenFocus(false);
@@ -4319,7 +4553,7 @@ export class MangaView {
     }
     if (typeof requestAnimationFrame === 'function') {
       requestAnimationFrame(() => {
-        this.renderCurrentPage();
+        this.applyZoom();
       });
     }
   }
@@ -4864,6 +5098,7 @@ export class MangaView {
       this.openSidebar();
     }
 
+    let cropKey = '';
     const canvas = this.container?.querySelector('#manga-canvas');
     if (canvas) {
       // Add 8% adaptive padding around crop (clamped to 10-14px) for clean OCR margins
@@ -4879,6 +5114,10 @@ export class MangaView {
 
       const width = Math.round(cropX2 - cropX1);
       const height = Math.round(cropY2 - cropY1);
+      if (width <= 0 || height <= 0) {
+        this.activeCropDataUrl = null;
+        return;
+      }
 
       // Upscale small crops so MangaOCR receives crisp, readable strokes
       const minDim = Math.min(width, height);
@@ -4902,6 +5141,7 @@ export class MangaView {
       this.activeCropDataUrl = cropCanvas.toDataURL('image/jpeg', 0.92);
       cropCanvas.width = 0;
       cropCanvas.height = 0;
+      cropKey = `${this.currentBook?.id}_p${this.currentPage}_${Math.round(cropX1)}_${Math.round(cropY1)}_${width}x${height}`;
     }
 
     if (prebakedText && typeof prebakedText === 'string' && prebakedText.trim()) {
@@ -4911,8 +5151,11 @@ export class MangaView {
 
     if (!canvas || !this.activeCropDataUrl) return;
     const base64Data = this.activeCropDataUrl.split(',')[1];
+    if (!base64Data) return;
 
-    const cropKey = `${this.currentBook?.id}_p${this.currentPage}_${base64Data.slice(0, 48)}_${base64Data.length}`;
+    if (!cropKey) {
+      cropKey = `${this.currentBook?.id}_p${this.currentPage}_${base64Data.length}`;
+    }
     if (this.ocrTextCache.has(cropKey)) {
       this.recognizedText = this.ocrTextCache.get(cropKey);
       await this.processRecognizedSentence(this.recognizedText, anchor, ocrSeq);
@@ -5309,8 +5552,7 @@ export class MangaView {
       w.classList.toggle('is-active', isMatch);
     });
 
-    // Show Word and Definitions sections in Sidebar
-    const wordSection = this.container?.querySelector('#manga-word-section');
+    // Show Definitions section in Sidebar
     const defSection = this.container?.querySelector('#manga-definitions-section');
     const kanjiSection = this.container?.querySelector('#manga-kanji-section');
     const expEl = this.container?.querySelector('#manga-target-expression');
@@ -5321,7 +5563,6 @@ export class MangaView {
     const mineBtn = this.container?.querySelector('#btn-sidebar-mine-card');
     const mineLabel = this.container?.querySelector('#label-sidebar-mine-card');
 
-    if (wordSection) wordSection.style.display = 'flex';
     if (defSection) defSection.style.display = 'flex';
     if (expEl) expEl.textContent = targetWord;
     if (readEl) {
@@ -5427,7 +5668,8 @@ export class MangaView {
         }
       }
       if (inspectSeq !== this._inspectSeq) return;
-      this.activeCaptureData = captureData || {};
+      captureData = captureData || {};
+      this.activeCaptureData = captureData;
 
       const reading = captureData.reading || token.reading || '';
       const meaning = captureData.meaning || '';
@@ -5617,7 +5859,8 @@ export class MangaView {
 
   async mineActiveWord() {
     if (!this.activeToken) return;
-    const word = (this.activeToken.lemma || this.activeToken.surface || this.activeToken.text || '').trim();
+    const rawLemma = (this.activeToken.lemma && this.activeToken.lemma !== '*') ? this.activeToken.lemma : '';
+    const word = (rawLemma || this.activeToken.surface || this.activeToken.text || '').trim();
     if (!word) return;
 
     const reading = this.activeCaptureData?.reading || this.activeToken.reading || '';
@@ -5647,7 +5890,8 @@ export class MangaView {
   }
 
   speakWord(text = null) {
-    const word = text || (this.activeToken?.lemma || this.activeToken?.surface || this.activeToken?.text || '');
+    const rawLemma = (this.activeToken?.lemma && this.activeToken.lemma !== '*') ? this.activeToken.lemma : '';
+    const word = text || (rawLemma || this.activeToken?.surface || this.activeToken?.text || '');
     if (!word || typeof window === 'undefined' || !window.speechSynthesis) return;
 
     try {
@@ -5668,9 +5912,17 @@ export class MangaView {
     try {
       await navigator.clipboard.writeText(text);
       if (btn) {
-        const originalText = btn.innerHTML;
+        if (!btn.dataset.originalHtml) {
+          btn.dataset.originalHtml = btn.innerHTML;
+        }
+        if (this._copySentenceTimer) {
+          clearTimeout(this._copySentenceTimer);
+        }
         btn.innerHTML = `<span>Copied!</span>`;
-        setTimeout(() => { btn.innerHTML = originalText; }, 1500);
+        this._copySentenceTimer = setTimeout(() => {
+          btn.innerHTML = btn.dataset.originalHtml || 'Copy';
+          this._copySentenceTimer = null;
+        }, 1500);
       }
     } catch (err) {
       console.debug('[MangaView] Clipboard error:', err);
@@ -5761,8 +6013,6 @@ export class MangaView {
     if (sentenceEl) sentenceEl.innerHTML = `<span class="text-xs text-danger">${escapeHtml(msg)}</span>`;
     const sidebarSentenceEl = this.container?.querySelector('#manga-sidebar-sentence-text');
     if (sidebarSentenceEl) sidebarSentenceEl.innerHTML = `<span class="text-xs text-danger">${escapeHtml(msg)}</span>`;
-    const tokenContainer = this.container?.querySelector('#manga-sentence-tokens-container');
-    if (tokenContainer) tokenContainer.innerHTML = `<span class="text-xs text-danger">${escapeHtml(msg)}</span>`;
   }
 
   /* -------------------------------------------------------------------------
@@ -5830,6 +6080,11 @@ export class MangaView {
     const targetBookId = this.currentBook?.id;
     const targetPage = this.currentPage;
     const targetSpread = this.spreadMode;
+    if (this._activeDetectAbort) {
+      try { this._activeDetectAbort.abort(); } catch (_) {}
+    }
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    this._activeDetectAbort = controller;
     this.isAutoDetecting = true;
     if (label) label.textContent = 'Detecting...';
     if (btn) btn.disabled = true;
@@ -5864,8 +6119,14 @@ export class MangaView {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ image: fullPageB64, conf_threshold: 0.35 }),
+        signal: controller?.signal,
         timeoutMs: 30000
       });
+
+      const isStillSameView = this.activeMode === 'reader' &&
+        this.currentBook?.id === targetBookId &&
+        this.currentPage === targetPage &&
+        this.spreadMode === targetSpread;
 
       if (res && Array.isArray(res.boxes)) {
         const invScaleX = detectScale < 1 ? (canvas.width / (Math.max(1, Math.round(canvas.width * detectScale)))) : 1;
@@ -5886,20 +6147,28 @@ export class MangaView {
         });
         this._setBoundedCache(this.bubbleCache, cacheKey, scaledBoxes, 40);
         this._setBoundedCache(this.prefetchOcrCache, cacheKey, scaledBoxes, 40);
-        if (this.activeMode === 'reader' && this.currentBook?.id === targetBookId && this.currentPage === targetPage && this.spreadMode === targetSpread) {
+        if (isStillSameView) {
           this.detectedBubbles = scaledBoxes;
           this.renderBubbleOverlays();
           if (label) {
             label.textContent = scaledBoxes.length > 0 ? `${scaledBoxes.length} Bubbles Found` : 'No Bubbles Found';
           }
         }
-      } else {
+      } else if (isStillSameView) {
         if (label) label.textContent = 'No Bubbles Found';
       }
     } catch (err) {
+      if (err?.name === 'AbortError') return;
       console.warn('[MangaView] Bubble detection failed:', err);
-      if (label) label.textContent = 'Detection Failed';
+      const isStillSameView = this.activeMode === 'reader' &&
+        this.currentBook?.id === targetBookId &&
+        this.currentPage === targetPage &&
+        this.spreadMode === targetSpread;
+      if (isStillSameView && label) label.textContent = 'Detection Failed';
     } finally {
+      if (this._activeDetectAbort === controller) {
+        this._activeDetectAbort = null;
+      }
       this.isAutoDetecting = false;
       if (btn) btn.disabled = false;
       if (this._detectTimeoutId) {
@@ -5951,6 +6220,8 @@ export class MangaView {
     const leftPageWidth = this._currentSpreadLeftPageWidth || (canvas ? Math.round(canvas.width / 2) : 0);
     const canvasWidth = canvas?.width || (leftPageWidth * 2);
     const canvasHeight = canvas?.height || 0;
+    const rightPageHeight = this._currentSpreadRightPageHeight || canvasHeight;
+    const leftPageHeight = this._currentSpreadLeftPageHeight || canvasHeight;
 
     const mappedBubbles = [];
 
@@ -5962,11 +6233,11 @@ export class MangaView {
                  : [b.x || 0, b.y || 0, (b.x || 0) + (b.w || b.width || 0), (b.y || 0) + (b.h || b.height || 0)]);
       const [x1, y1, x2, y2] = box;
       const baseW = b.page_width || (canvasWidth - leftPageWidth);
-      const baseH = b.page_height || canvasHeight;
+      const baseH = b.page_height || rightPageHeight;
 
       const rightPageRenderWidth = canvasWidth - leftPageWidth;
       const scaleX = (baseW > 0 && rightPageRenderWidth > 0) ? (rightPageRenderWidth / baseW) : 1;
-      const scaleY = (baseH > 0 && canvasHeight > 0) ? (canvasHeight / baseH) : 1;
+      const scaleY = (baseH > 0 && rightPageHeight > 0) ? (rightPageHeight / baseH) : 1;
 
       mappedBubbles.push({
         ...b,
@@ -5989,10 +6260,10 @@ export class MangaView {
                  : [b.x || 0, b.y || 0, (b.x || 0) + (b.w || b.width || 0), (b.y || 0) + (b.h || b.height || 0)]);
       const [x1, y1, x2, y2] = box;
       const baseW = b.page_width || leftPageWidth;
-      const baseH = b.page_height || canvasHeight;
+      const baseH = b.page_height || leftPageHeight;
 
       const scaleX = (baseW > 0 && leftPageWidth > 0) ? (leftPageWidth / baseW) : 1;
-      const scaleY = (baseH > 0 && canvasHeight > 0) ? (canvasHeight / baseH) : 1;
+      const scaleY = (baseH > 0 && leftPageHeight > 0) ? (leftPageHeight / baseH) : 1;
 
       mappedBubbles.push({
         ...b,
@@ -6014,7 +6285,10 @@ export class MangaView {
     const overlayLayer = this.container?.querySelector('#manga-bubble-overlay-layer');
     const canvas = this.container?.querySelector('#manga-canvas');
     if (!overlayLayer || !canvas) return;
-    if ((this.currentBook?.bubbleDisplay || 'show') === 'hidden') return;
+    if ((this.currentBook?.bubbleDisplay || 'show') === 'hidden') {
+      overlayLayer.innerHTML = '';
+      return;
+    }
 
     const rect = canvas.getBoundingClientRect();
     if ((rect.width < 10 || rect.height < 10) && retryCount < 6) {
@@ -6404,17 +6678,19 @@ export class MangaView {
       return;
     }
 
-    listEl.innerHTML = bookmarks.map(bm => `
-      <div class="manga-bookmark-item ${bm.page === this.currentPage ? 'is-current-page' : ''}" data-bookmark-id="${escapeHtml(bm.id)}" data-page="${bm.page}">
+    listEl.innerHTML = bookmarks.map(bm => {
+      const safePage = Number(bm.page) || 1;
+      return `
+      <div class="manga-bookmark-item ${safePage === this.currentPage ? 'is-current-page' : ''}" data-bookmark-id="${escapeHtml(bm.id)}" data-page="${safePage}">
         <div class="flex items-center gap-2">
           <svg class="manga-bookmark-svg is-active" viewBox="0 0 24 24" width="12" height="12">
             <path class="manga-bookmark-ribbon" d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>
           </svg>
-          <span class="manga-bookmark-page-label">Page ${bm.page}</span>
-          ${bm.page === this.currentPage ? '<span class="manga-bookmark-current-tag">Current</span>' : ''}
+          <span class="manga-bookmark-page-label">Page ${safePage}</span>
+          ${safePage === this.currentPage ? '<span class="manga-bookmark-current-tag">Current</span>' : ''}
         </div>
         <div class="flex items-center gap-1">
-          <button type="button" class="tactile-btn tactile-btn-ghost tactile-btn-xs btn-jump-bookmark" data-page="${bm.page}" title="Jump to Page ${bm.page}">
+          <button type="button" class="tactile-btn tactile-btn-ghost tactile-btn-xs btn-jump-bookmark" data-page="${safePage}" title="Jump to Page ${safePage}">
             <span>Jump</span>
           </button>
           <button type="button" class="tactile-btn tactile-btn-ghost tactile-btn-xs text-red btn-delete-bookmark" data-bookmark-id="${escapeHtml(bm.id)}" title="Delete Bookmark">
@@ -6422,7 +6698,8 @@ export class MangaView {
           </button>
         </div>
       </div>
-    `).join('');
+    `;
+    }).join('');
 
     listEl.querySelectorAll('.btn-jump-bookmark').forEach(btn => {
       btn.addEventListener('click', (e) => {
@@ -6554,17 +6831,19 @@ export class MangaView {
    * ------------------------------------------------------------------------- */
   startAnnotationStroke(e) {
     if (this.activeTool !== 'draw' && this.activeTool !== 'eraser') return;
+    if (e.touches && e.touches.length === 0 && !e.changedTouches?.length) return;
     const annotCanvas = this.container?.querySelector('#manga-annotation-canvas');
     if (!annotCanvas) return;
     const rect = annotCanvas.getBoundingClientRect();
     const scaleX = annotCanvas.width / (rect.width || 1);
     const scaleY = annotCanvas.height / (rect.height || 1);
-    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
-    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+    const touch = e.touches?.length > 0 ? e.touches[0] : e.changedTouches?.[0];
+    const clientX = touch ? touch.clientX : e.clientX;
+    const clientY = touch ? touch.clientY : e.clientY;
     const x = Math.round((clientX - rect.left) * scaleX);
     const y = Math.round((clientY - rect.top) * scaleY);
 
-    const isDouble = this.spreadMode === 'double' && this.currentPage < this.pageCount && (this._currentSpreadLeftPageWidth || 0) > 0;
+    const isDouble = this.isEffectiveDoubleSpread() && this.currentPage < this.pageCount && (this._currentSpreadLeftPageWidth || 0) > 0;
     let targetPage = this.currentPage;
     let offsetX = 0;
     if (isDouble) {
@@ -6607,13 +6886,15 @@ export class MangaView {
 
   continueAnnotationStroke(e) {
     if (!this.isDrawing || !this.currentStroke) return;
+    if (e.touches && e.touches.length === 0 && !e.changedTouches?.length) return;
     const annotCanvas = this.container?.querySelector('#manga-annotation-canvas');
     if (!annotCanvas) return;
     const rect = annotCanvas.getBoundingClientRect();
     const scaleX = annotCanvas.width / (rect.width || 1);
     const scaleY = annotCanvas.height / (rect.height || 1);
-    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
-    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+    const touch = e.touches?.length > 0 ? e.touches[0] : e.changedTouches?.[0];
+    const clientX = touch ? touch.clientX : e.clientX;
+    const clientY = touch ? touch.clientY : e.clientY;
     const x = Math.round((clientX - rect.left) * scaleX);
     const y = Math.round((clientY - rect.top) * scaleY);
 
@@ -6870,16 +7151,20 @@ export class MangaView {
     if (!this.currentBook) return;
     const bookId = this.currentBook.id;
     const pageNum = this.currentPage;
-    const isDouble = this.spreadMode === 'double' && pageNum < this.pageCount && (this._currentSpreadLeftPageWidth || 0) > 0;
+    const isDouble = this.isEffectiveDoubleSpread() && pageNum < this.pageCount && (this._currentSpreadLeftPageWidth || 0) > 0;
 
     // 1. Right page (currentPage)
     const rightKey = `${bookId}_p${pageNum}`;
     let rightStrokes = this.pageAnnotationsMap.get(rightKey);
     if (!rightStrokes) {
       try {
-        rightStrokes = await getPageAnnotations(bookId, pageNum);
+        const fetchedRight = await getPageAnnotations(bookId, pageNum);
         if (this.currentBook?.id !== bookId || this.currentPage !== pageNum) return;
-        if (rightStrokes && rightStrokes.length) {
+        const currentRight = this.pageAnnotationsMap.get(rightKey);
+        if (currentRight && currentRight.length > 0) {
+          rightStrokes = currentRight;
+        } else if (fetchedRight && fetchedRight.length) {
+          rightStrokes = fetchedRight;
           this.pageAnnotationsMap.set(rightKey, rightStrokes);
         }
       } catch (_) {}
@@ -6892,9 +7177,13 @@ export class MangaView {
       leftStrokes = this.pageAnnotationsMap.get(leftKey);
       if (!leftStrokes) {
         try {
-          leftStrokes = await getPageAnnotations(bookId, pageNum + 1);
+          const fetchedLeft = await getPageAnnotations(bookId, pageNum + 1);
           if (this.currentBook?.id !== bookId || this.currentPage !== pageNum) return;
-          if (leftStrokes && leftStrokes.length) {
+          const currentLeft = this.pageAnnotationsMap.get(leftKey);
+          if (currentLeft && currentLeft.length > 0) {
+            leftStrokes = currentLeft;
+          } else if (fetchedLeft && fetchedLeft.length) {
+            leftStrokes = fetchedLeft;
             this.pageAnnotationsMap.set(leftKey, leftStrokes);
           }
         } catch (_) {}
@@ -6940,22 +7229,25 @@ export class MangaView {
     });
     if (!confirmed) return;
 
-    let allDeleted = true;
+    const deletedPages = [];
     for (const p of pagesToClear) {
       try {
         const ok = await deletePageAnnotations(this.currentBook.id, p);
-        if (!ok) allDeleted = false;
+        if (ok) deletedPages.push(p);
       } catch (err) {
-        allDeleted = false;
+        // Track per-page so successful deletions still stay consistent
       }
     }
 
-    if (!allDeleted) {
-      this.showToast('Failed to delete some annotations from storage');
+    if (deletedPages.length === 0) {
+      this.showToast('Failed to delete annotations from storage');
       return;
     }
+    if (deletedPages.length < pagesToClear.length) {
+      this.showToast('Failed to delete some annotations from storage');
+    }
 
-    for (const p of pagesToClear) {
+    for (const p of deletedPages) {
       const key = `${this.currentBook.id}_p${p}`;
       const previous = this.pageAnnotationsMap.get(key) || [];
       let redoList = this.annotationRedoMap.get(key) || [];
@@ -7045,14 +7337,17 @@ export class MangaView {
       return;
     }
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-    if (!this.apiClient) return;
     this._isFlushingOutbox = true;
+    const attemptedIds = new Set();
     try {
       for (let batch = 0; batch < 10; batch++) {
         const items = await peekSyncOutbox(25);
         if (!items || items.length === 0) break;
+        const pendingItems = items.filter(it => !attemptedIds.has(it.id));
+        if (pendingItems.length === 0) break;
         let halted = false;
-        for (const item of items) {
+        for (const item of pendingItems) {
+          attemptedIds.add(item.id);
           try {
             let responseData = null;
             if (item.type === 'reading_progress') {
@@ -7182,7 +7477,7 @@ export class MangaView {
     };
 
     const controller = new AbortController();
-    const timeoutMs = options.timeout || 25000;
+    const timeoutMs = options.timeout || options.timeoutMs || 25000;
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
     let resp;
@@ -7324,7 +7619,7 @@ export class MangaView {
 
     // 2. Fetch fresh pre-baked OCR pages from Cloudflare/Turso
     try {
-      const res = await this.requestCloudApi(`/api/user/manga/ocr/${bookId}`);
+      const res = await this.requestCloudApi(`/api/user/manga/ocr/${encodeURIComponent(bookId)}`);
       if (res && res.ok && Array.isArray(res.pages) && res.pages.length > 0) {
         res.pages.forEach(p => {
           const pageNum = Number(p.page_number ?? p.page ?? 1);
@@ -7554,6 +7849,7 @@ export class MangaView {
       allPageResults.sort((a, b) => a.page_number - b.page_number);
 
       let pendingBatch = [];
+      let cloudSyncFailed = false;
 
       for (let p = 1; p <= totalPages; p++) {
         if (this.cancelBakeRequested) {
@@ -7589,21 +7885,28 @@ export class MangaView {
         } else if (book.type === 'cbz' && cbzEntries[p - 1]) {
           const blob = await cbzEntries[p - 1].async('blob');
           const imgUrl = URL.createObjectURL(blob);
-          const img = new Image();
-          await new Promise((res, rej) => {
-            img.onload = res;
-            img.onerror = rej;
-            img.src = imgUrl;
-          });
-          offCanvas.width = img.width;
-          offCanvas.height = img.height;
-          const ctx = offCanvas.getContext('2d');
-          ctx.drawImage(img, 0, 0);
-          URL.revokeObjectURL(imgUrl);
+          try {
+            const img = new Image();
+            await new Promise((res, rej) => {
+              img.onload = res;
+              img.onerror = () => rej(new Error(`Failed to load CBZ page ${p}`));
+              img.src = imgUrl;
+            });
+            offCanvas.width = img.width;
+            offCanvas.height = img.height;
+            const ctx = offCanvas.getContext('2d');
+            ctx.drawImage(img, 0, 0);
+          } finally {
+            URL.revokeObjectURL(imgUrl);
+          }
         }
 
         const fullPageB64 = offCanvas.toDataURL('image/jpeg', 0.85).split(',')[1];
-        if (!fullPageB64) continue;
+        if (!fullPageB64) {
+          offCanvas.width = 0;
+          offCanvas.height = 0;
+          continue;
+        }
 
         // Detect bubbles on page
         let bubbles = [];
@@ -7647,6 +7950,8 @@ export class MangaView {
           cropCtx.drawImage(offCanvas, cropX1, cropY1, cropCanvas.width, cropCanvas.height, 0, 0, cropCanvas.width, cropCanvas.height);
 
           const cropB64 = cropCanvas.toDataURL('image/jpeg', 0.88).split(',')[1];
+          cropCanvas.width = 0;
+          cropCanvas.height = 0;
           if (cropB64) {
             cropB64List.push(cropB64);
             validBubbles.push(bubble);
@@ -7687,15 +7992,19 @@ export class MangaView {
         }
 
         // Attach reference page resolution to each bubble for bulletproof scaling on any device
+        const pageRefWidth = offCanvas.width;
+        const pageRefHeight = offCanvas.height;
+        offCanvas.width = 0;
+        offCanvas.height = 0;
         bubbles.forEach(b => {
-          b.page_width = offCanvas.width;
-          b.page_height = offCanvas.height;
+          b.page_width = pageRefWidth;
+          b.page_height = pageRefHeight;
         });
 
         const pageData = {
           page_number: p,
-          page_width: offCanvas.width,
-          page_height: offCanvas.height,
+          page_width: pageRefWidth,
+          page_height: pageRefHeight,
           bubbles
         };
         allPageResults.push(pageData);
@@ -7721,6 +8030,7 @@ export class MangaView {
             });
             pendingBatch = [];
           } catch (batchErr) {
+            cloudSyncFailed = true;
             console.warn('[Prebake] Cloud sync batch failed:', batchErr);
           }
         }
@@ -7735,7 +8045,9 @@ export class MangaView {
             body: JSON.stringify({ book_id: bookId, pages: pendingBatch })
           });
           pendingBatch = [];
-        } catch (_) {}
+        } catch (_) {
+          cloudSyncFailed = true;
+        }
       }
 
       // Save local cache with exact page sorting
@@ -7749,7 +8061,10 @@ export class MangaView {
       this.saveLibrary();
 
       if (!this.cancelBakeRequested) {
-        this.updateBakeProgressUI(100, 'Pre-bake complete! All pages synced to cloud.', book);
+        const doneMsg = cloudSyncFailed
+          ? 'Pre-bake complete locally (some pages failed cloud sync).'
+          : 'Pre-bake complete! All pages synced to cloud.';
+        this.updateBakeProgressUI(100, doneMsg, book);
         setTimeout(() => {
           this.hideBakeTopBar();
           this.closeModal();
@@ -7795,7 +8110,7 @@ export class MangaView {
       book.ocrPageCount = 0;
       this.saveLibrary();
 
-      await this.requestCloudApi(`/api/user/manga/ocr/${bookId}`, {
+      await this.requestCloudApi(`/api/user/manga/ocr/${encodeURIComponent(bookId)}`, {
         method: 'DELETE'
       });
 
@@ -7825,25 +8140,27 @@ export class MangaView {
           }
           if (stateRes.bookmarks && typeof stateRes.bookmarks === 'object') {
             this._cloudBookmarksByBook = stateRes.bookmarks;
-            let bmChanged = false;
+            let anyBmChanged = false;
             for (const b of (this.books || this.library || [])) {
               const cloudBms = stateRes.bookmarks[b.id];
               if (Array.isArray(cloudBms) && cloudBms.length > 0) {
                 const existing = Array.isArray(b.bookmarks) ? b.bookmarks : [];
                 const seenKeys = new Set(existing.map((bm) => (typeof bm === 'object' ? `${bm.page ?? bm.pageNumber ?? ''}:${bm.label ?? ''}` : String(bm))));
                 const merged = [...existing];
+                let bookBmChanged = false;
                 for (const bm of cloudBms) {
                   const key = typeof bm === 'object' ? `${bm.page ?? bm.pageNumber ?? ''}:${bm.label ?? ''}` : String(bm);
                   if (!seenKeys.has(key)) {
                     seenKeys.add(key);
                     merged.push(bm);
-                    bmChanged = true;
+                    bookBmChanged = true;
+                    anyBmChanged = true;
                   }
                 }
-                if (bmChanged) b.bookmarks = merged;
+                if (bookBmChanged) b.bookmarks = merged;
               }
             }
-            if (bmChanged) this.saveLibrary();
+            if (anyBmChanged) this.saveLibrary();
           }
         }
       } catch (_) {}
@@ -7962,7 +8279,10 @@ export class MangaView {
 
       if (downloadSuccess) {
         const buffer = await getBookFileBuffer(bookId);
-        let existing = (this.books || this.library || []).find(b => b.id === bookId);
+        const bookList = this.books || this.library || [];
+        this.books = bookList;
+        this.library = bookList;
+        let existing = bookList.find(b => b.id === bookId);
         if (!existing) {
           const cb = (this.cloudBooks || []).find(b => (b.book_id || b.id) === bookId) || {};
           existing = {
@@ -7977,7 +8297,7 @@ export class MangaView {
             bookmarks: [],
             coverUrl: cb.cover_url || ''
           };
-          (this.books || this.library).push(existing);
+          bookList.push(existing);
         }
 
         existing.isCloudOnly = false;
@@ -8007,18 +8327,24 @@ export class MangaView {
         } catch (e) {
           console.warn('[Manga] storeBookFile fallback error:', e);
         }
-        let existing = this.library.find(b => b.id === bookId);
+        const bookList = this.books || this.library || [];
+        this.books = bookList;
+        this.library = bookList;
+        let existing = bookList.find(b => b.id === bookId);
         if (!existing) {
           existing = {
             id: bookId,
-            title: res.title,
-            filename: res.filename,
-            type: res.file_type,
-            totalPages: res.total_pages || 1,
+            title: res.title || 'Manga',
+            filename: res.filename || `${bookId}.${res.file_type || 'pdf'}`,
+            type: res.file_type || 'pdf',
+            pageCount: Number(res.total_pages || 1),
+            totalPages: Number(res.total_pages || 1),
             currentPage: 1,
+            folderId: 'default',
+            bookmarks: [],
             addedAt: Date.now()
           };
-          this.library.unshift(existing);
+          bookList.unshift(existing);
         }
         existing.isCloudOnly = false;
         existing.has_file = true;
@@ -8036,7 +8362,6 @@ export class MangaView {
    * ------------------------------------------------------------------------- */
   async syncAllToCloud() {
     if (this.isSyncing) return;
-    if (!this.apiClient) return;
 
     this.isSyncing = true;
     this.syncStatus = 'syncing';
@@ -8145,6 +8470,7 @@ export class MangaView {
       this.syncProgress = { completed: 0, total: tasks.length };
       this.updateSyncButtonUI();
 
+      this.isSyncing = false;
       await this.processSyncQueue();
     } catch (err) {
       console.warn('[MangaSync] Sync initialization error:', err);
@@ -8162,6 +8488,7 @@ export class MangaView {
   }
 
   async processSyncQueue() {
+    if (this.isSyncing) return;
     let rawQueue = localStorage.getItem(STORAGE_KEY_SYNC_QUEUE);
     if (!rawQueue) {
       this.isSyncing = false;
@@ -8299,7 +8626,9 @@ export class MangaView {
 
       // Dequeue task and persist immediately for crash resilience
       queue.tasks.shift();
-      queue.completed = (queue.completed || 0) + 1;
+      if (!hasFailures) {
+        queue.completed = (queue.completed || 0) + 1;
+      }
       queue.updatedAt = Date.now();
       this.syncProgress = { completed: queue.completed, total: queue.total };
       localStorage.setItem(STORAGE_KEY_SYNC_QUEUE, JSON.stringify(queue));
@@ -8309,18 +8638,24 @@ export class MangaView {
       await new Promise(resolve => setTimeout(resolve, 40));
     }
 
-    if (queue.tasks.length === 0 && !hasFailures) {
+    if (queue.tasks.length === 0) {
       localStorage.removeItem(STORAGE_KEY_SYNC_QUEUE);
-      localStorage.setItem(STORAGE_KEY_LAST_SYNC, String(Date.now()));
-      this.isSyncing = false;
-      this.syncStatus = 'synced';
-      this.updateSyncButtonUI();
-      setTimeout(() => {
-        if (this.syncStatus === 'synced') {
-          this.syncStatus = 'idle';
-          this.updateSyncButtonUI();
-        }
-      }, 3000);
+      if (!hasFailures) {
+        localStorage.setItem(STORAGE_KEY_LAST_SYNC, String(Date.now()));
+        this.isSyncing = false;
+        this.syncStatus = 'synced';
+        this.updateSyncButtonUI();
+        setTimeout(() => {
+          if (this.syncStatus === 'synced') {
+            this.syncStatus = 'idle';
+            this.updateSyncButtonUI();
+          }
+        }, 3000);
+      } else {
+        this.isSyncing = false;
+        this.syncStatus = 'error';
+        this.updateSyncButtonUI();
+      }
     } else {
       this.isSyncing = false;
       this.syncStatus = 'error';
