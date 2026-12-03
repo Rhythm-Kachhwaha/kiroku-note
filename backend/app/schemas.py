@@ -240,6 +240,7 @@ class SaveCardRequest(BaseModel):
     jlpt_level: Optional[str] = None
     verb_metadata: Optional[VerbMetadataSchema] = None
     card_kind: str = Field(default="vocab", max_length=30)
+    skip_auto_image: bool = False
 
     @field_validator("expression")
     @classmethod

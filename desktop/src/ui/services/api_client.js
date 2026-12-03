@@ -296,6 +296,12 @@ export class ApiClient {
     });
   }
 
+  async clearCardImage(cardId) {
+    return this.request(`/api/cards/${encodeURIComponent(cardId)}/clear-image`, {
+      method: 'POST'
+    });
+  }
+
   /**
    * Persist card to SQLite first, then immediately attempt Anki sync.
    * Never drops the saved card if Anki is offline.

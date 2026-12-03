@@ -1433,34 +1433,42 @@ export class VocabMainView {
         const isEnglish = /^[a-zA-Z0-9\s.,'?!-]+$/.test(trimmed);
         const reqOpts = controller ? { signal: controller.signal } : {};
 
-        // Fire candidate search and exact lookup in parallel (both use edge-cached GETs)
-        const searchPromise = apiClient.searchEnglishDictionary(trimmed, reqOpts);
+        // Fire candidate search and exact lookup in parallel and render each as soon as it resolves
+        const searchPromise = apiClient.searchEnglishDictionary(trimmed, reqOpts).catch((err) => {
+          if (err?.name === 'AbortError') throw err;
+          return null;
+        }).then((res) => {
+          if (controller?.signal?.aborted || reqSeq !== this._searchSeq) return [];
+          const entries = res?.entries || (Array.isArray(res) ? res : []);
+          if (entries.length > 0) {
+            this.renderCandidates(entries);
+          } else {
+            this.hideCandidateDropdown();
+          }
+          return entries;
+        });
+
         const lookupPromise = !isEnglish
-          ? apiClient.lookupDictionary(trimmed, reqOpts).catch(() => null)
+          ? apiClient.lookupDictionary(trimmed, reqOpts).catch(() => null).then((captureRes) => {
+              if (controller?.signal?.aborted || reqSeq !== this._searchSeq) return null;
+              if (captureRes && (captureRes.expression || captureRes.reading || captureRes.meaning)) {
+                this.displayTerm(captureRes);
+                return captureRes;
+              }
+              return null;
+            })
           : Promise.resolve(null);
 
-        const res = await searchPromise;
+        const [entries, captureRes] = await Promise.all([searchPromise, lookupPromise]);
         if (controller?.signal?.aborted || reqSeq !== this._searchSeq) return;
-        const entries = res?.entries || (Array.isArray(res) ? res : []);
-        if (entries.length > 0) {
-          this.renderCandidates(entries);
-        } else {
-          this.hideCandidateDropdown();
-        }
 
-        let captureRes = await lookupPromise;
-        if (controller?.signal?.aborted || reqSeq !== this._searchSeq) return;
-        if (captureRes && (captureRes.expression || captureRes.reading || captureRes.meaning)) {
-          this.displayTerm(captureRes);
-        } else {
-          captureRes = null;
+        if (entries.length > 0 || captureRes) {
+          if (this._searchCache.size >= 100) {
+            const firstKey = this._searchCache.keys().next().value;
+            if (firstKey !== undefined) this._searchCache.delete(firstKey);
+          }
+          this._searchCache.set(trimmed, { entries, captureRes });
         }
-
-        if (this._searchCache.size >= 100) {
-          const firstKey = this._searchCache.keys().next().value;
-          if (firstKey !== undefined) this._searchCache.delete(firstKey);
-        }
-        this._searchCache.set(trimmed, { entries, captureRes });
       } catch (err) {
         if (err?.name === 'AbortError' || controller?.signal?.aborted) return;
         this.showError(`Search failed: ${err.message || 'Dictionary lookup error'}`);
@@ -1469,7 +1477,7 @@ export class VocabMainView {
           this.isLoading = false;
         }
       }
-    }, 150);
+    }, 60);
   }
 
   _isWordSaved(expr, item = null) {
@@ -1866,9 +1874,7 @@ export class VocabMainView {
 
     let savedOrDup = false;
     try {
-      const result = typeof apiClient.saveAndSyncCard === 'function'
-        ? await apiClient.saveAndSyncCard(cardPayload)
-        : await apiClient.saveCard(cardPayload);
+      const result = await apiClient.saveCard(cardPayload);
       this.knownWordsSet.add(cardPayload.expression);
       if (!this.savedWordsSet) this.savedWordsSet = new Set();
       this.savedWordsSet.add(cardPayload.expression.normalize('NFKC').trim());
@@ -1879,7 +1885,7 @@ export class VocabMainView {
         ? `Already Saved (${escapeHtml(result?.expression || cardPayload.expression)})`
         : (isSynced
           ? `Sent to Anki (${escapeHtml(result?.expression || cardPayload.expression)})`
-          : `Saved locally (${escapeHtml(result?.expression || cardPayload.expression)})`);
+          : `Saved (${escapeHtml(result?.expression || cardPayload.expression)})`);
       const dotColor = isDup ? 'var(--status-amber)' : 'var(--status-green)';
       const textClass = isDup ? 'text-warning' : 'text-green';
       if (statusPill) {
@@ -1891,6 +1897,19 @@ export class VocabMainView {
       }
       this._updateSaveButtonState(true);
       this.clearDraft();
+
+      // Sync to Anki in the background so Quick Add never blocks on AnkiConnect
+      if (!isDup && !isSynced && result?.id && typeof result.id === 'number' && typeof apiClient.syncCard === 'function') {
+        apiClient.syncCard(result.id).then((synced) => {
+          if (this._isUnmounted || !statusPill) return;
+          if (synced?.sync_status === 'synced') {
+            statusPill.innerHTML = `
+              <span class="anki-status-dot" style="background: var(--status-green);"></span>
+              <span class="anki-status-text text-green">Sent to Anki (${escapeHtml(result?.expression || cardPayload.expression)})</span>
+            `;
+          }
+        }).catch(() => {});
+      }
     } catch (err) {
       this.showError(`Save Failed: ${err.message}`);
       if (statusPill) {

@@ -855,6 +855,16 @@ class CardRepository:
             rows = conn.execute("SELECT DISTINCT deck_name FROM cards ORDER BY deck_name ASC").fetchall()
             return [row["deck_name"] for row in rows if row["deck_name"]]
 
+    def clear_image(self, card_id: int) -> bool:
+        """Clear the image field on a card row by id. Returns True if a row was updated."""
+        now_str = datetime.now(timezone.utc).isoformat()
+        with db_session(self._db_path) as conn:
+            cur = conn.execute(
+                "UPDATE cards SET image = '', updated_at = ? WHERE id = ?",
+                (now_str, card_id),
+            )
+            return cur.rowcount > 0
+
     def delete(self, card_id: int) -> bool:
         """Delete a card row from SQLite by id and record tombstone. Returns True if deleted, False if not found."""
         now_str = datetime.now(timezone.utc).isoformat()

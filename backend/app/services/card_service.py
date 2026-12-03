@@ -279,6 +279,26 @@ class CardService:
             except Exception as err:
                 logger.warning("Failed to save image media during card save: %s", err)
 
+        if (
+            not image_val
+            and request.id is None
+            and not getattr(request, "skip_auto_image", False)
+            and request.card_kind != "grammar"
+        ):
+            from app.services.irasutoya_service import IrasutoyaService, is_anime_source
+            if not is_anime_source(getattr(request, "source_type", ""), getattr(request, "source_url", "")):
+                ira = IrasutoyaService()
+                for candidate_term in (request.deinflected_text, request.expression):
+                    if not candidate_term:
+                        continue
+                    try:
+                        hit = ira.lookup_and_cache(candidate_term, media_dir=storage.media_dir)
+                        if hit:
+                            image_val = hit["filename"]
+                            break
+                    except Exception as err:
+                        logger.warning("Failed to auto-fetch Irasutoya image for %s: %s", candidate_term, err)
+
         audio_val = request.audio or ""
         if audio_val and "/api/media/" in audio_val:
             audio_val = audio_val.split("/api/media/")[-1]
@@ -1070,6 +1090,10 @@ class CardService:
             card_settings=record.card_settings,
             card_kind=record.card_kind,
         )
+
+    def clear_card_image(self, card_id: int) -> bool:
+        """Clear the image field on a saved card."""
+        return self.repository.clear_image(card_id)
 
     def delete_card(self, card_id: int) -> bool:
         """Delete a saved card from SQLite. Does not touch Anki notes."""

@@ -41,6 +41,8 @@ export class AppRouter {
       'review': () => import('./views/review_player.js').then(m => m.ReviewPlayer)
     };
     this._resolvedClasses = new Map([['home', HomeView]]);
+    this._inFlightMounts = new Map();
+    this._userNavigated = false;
 
     this.handlePopState = this.handlePopState.bind(this);
     this.handleHashChange = this.handleHashChange.bind(this);
@@ -59,39 +61,71 @@ export class AppRouter {
 
   prewarmViews() {
     if (typeof window === 'undefined') return;
-    const idleFn = typeof window.requestIdleCallback === 'function'
-      ? (cb) => window.requestIdleCallback(cb, { timeout: 1500 })
-      : (cb) => setTimeout(cb, 120);
+    const waitForIdle = () => new Promise((resolve) => {
+      if (typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(() => resolve(), { timeout: 2000 });
+      } else {
+        setTimeout(resolve, 120);
+      }
+    });
 
-    idleFn(async () => {
+    waitForIdle().then(async () => {
       // Let Home settle first so initial boot stays fast, then stagger-warm main tabs for instant switching
       await new Promise((r) => setTimeout(r, 1500));
       const warmTargets = ['vocab', 'grammar', 'kanji', 'anime', 'notes', 'study', 'manga'];
       for (const tabId of warmTargets) {
-        if (this.viewInstances.has(tabId) || !this.routes[tabId] || this.currentTab === tabId) {
+        if (this._userNavigated) break;
+        if (this.viewInstances.has(tabId) || this._inFlightMounts.has(tabId) || !this.routes[tabId] || this.currentTab === tabId) {
           continue;
         }
         try {
-          const ViewClass = await this._resolveViewClass(tabId);
-          const view = new ViewClass(this);
-          if (!view.keepAlive) continue;
-
-          // Yield between each prewarmed view to prevent frame drops
-          await new Promise((r) => setTimeout(r, 300));
-
-          const host = document.createElement('div');
-          host.className = 'router-view-host';
-          host.hidden = true;
-          this.viewContainer.appendChild(host);
-          await view.mount(host);
-
-          this.viewInstances.set(tabId, view);
-          this.viewHosts.set(tabId, host);
+          await waitForIdle();
+          if (this._userNavigated) break;
+          await this._mountKeepAliveView(tabId);
         } catch (err) {
           console.debug(`[Router] Prewarm view "${tabId}" skipped:`, err);
         }
       }
     });
+  }
+
+  async _mountKeepAliveView(tabId) {
+    if (this.viewInstances.has(tabId)) {
+      return { view: this.viewInstances.get(tabId), host: this.viewHosts.get(tabId), created: false };
+    }
+    if (this._inFlightMounts.has(tabId)) {
+      return this._inFlightMounts.get(tabId);
+    }
+
+    const mountPromise = (async () => {
+      const ViewClass = await this._resolveViewClass(tabId);
+      const view = new ViewClass(this);
+      if (!view.keepAlive) {
+        return { view, host: null, created: false, keepAlive: false };
+      }
+      const host = document.createElement('div');
+      host.className = 'router-view-host';
+      host.hidden = true;
+      this.viewContainer.appendChild(host);
+      try {
+        await view.mount(host);
+        this.viewInstances.set(tabId, view);
+        this.viewHosts.set(tabId, host);
+        return { view, host, created: true, keepAlive: true };
+      } catch (err) {
+        this.cleanupFailedMount(view, host, true);
+        throw err;
+      }
+    })();
+
+    this._inFlightMounts.set(tabId, mountPromise);
+    try {
+      return await mountPromise;
+    } finally {
+      if (this._inFlightMounts.get(tabId) === mountPromise) {
+        this._inFlightMounts.delete(tabId);
+      }
+    }
   }
 
   async _resolveViewClass(tabId) {
@@ -130,6 +164,9 @@ export class AppRouter {
   }
 
   navigateToTab(tabId, updateHistory = true) {
+    if (!this.isInitialNavigation) {
+      this._userNavigated = true;
+    }
     if (this.currentTab === tabId && this.currentViewInstance) {
       return Promise.resolve();
     }
@@ -179,6 +216,14 @@ export class AppRouter {
 
     // Pre-mount view outside transition callback so startViewTransition isn't blocked by async mounting
     const previousView = this.currentViewInstance;
+    if (this._inFlightMounts.has(tabId)) {
+      try {
+        await this._inFlightMounts.get(tabId);
+      } catch (error) {
+        this.showErrorState(previousView, error, tabId);
+        return;
+      }
+    }
     const ViewClass = await this._resolveViewClass(tabId);
     let view = this.viewInstances.get(tabId);
     let host = this.viewHosts.get(tabId);

@@ -1828,6 +1828,8 @@ async function identify(text) {
 
       if (!body.image && shouldAutoCaptureFrame && isVideoMiningActive()) {
         retakeScreenshot(requestId, options.targetTime);
+      } else if (!body.image && !body.id && !body.is_duplicate && !isVideoMiningActive() && !isAnimeCaptureSource()) {
+        autoFetchIrasutoyaImage(requestId, body.deinflected_text || body.expression || capturedText);
       }
 
       // Sync state update
@@ -2057,10 +2059,55 @@ function updateMediaPreviews() {
   if (typeof scheduleCardPreviewUpdate === "function") scheduleCardPreviewUpdate();
 }
 
-function clearImageMedia() {
+function isAnimeCaptureSource() {
+  const srcType = (typeof lastCaptureSource !== "undefined" && lastCaptureSource?.type) || "";
+  const srcUrl = (typeof lastCaptureSource !== "undefined" && lastCaptureSource?.url) || "";
+  const combined = `${srcType} ${srcUrl}`.toLowerCase();
+  return /(anime|video|subtitle|youtube|netflix|crunchyroll|bilibili|mpv|asbplayer)/.test(combined);
+}
+
+async function autoFetchIrasutoyaImage(requestId, term) {
+  const query = typeof term === "string" ? term.trim() : "";
+  if (!query || currentDraftMedia.imageDismissed || currentDraftMedia.imageBase64) return;
+  try {
+    const resp = await fetch(`${BACKEND_BASE_URL}/api/irasutoya/lookup?term=${encodeURIComponent(query)}`);
+    if (!resp.ok) return;
+    const data = await resp.json().catch(() => null);
+    if (!data || !data.found || !data.filename) return;
+    if (requestId !== currentCaptureId || currentDraftMedia.imageDismissed || currentDraftMedia.imageBase64) return;
+    if (fieldImage) fieldImage.value = data.filename;
+    currentDraftMedia.imageBase64 = `${BACKEND_BASE_URL}${data.media_url}`;
+    updateMediaPreviews();
+    if (typeof scheduleCardPreviewUpdate === "function") scheduleCardPreviewUpdate();
+  } catch (err) {
+    console.warn("Irasutoya preview lookup failed:", err);
+  }
+}
+
+async function clearImageMedia() {
+  const prevImageBase64 = currentDraftMedia.imageBase64;
+  const prevFieldImage = fieldImage ? fieldImage.value : "";
   currentDraftMedia.imageBase64 = null;
+  currentDraftMedia.imageDismissed = true;
   if (fieldImage) fieldImage.value = "";
   updateMediaPreviews();
+  if (typeof scheduleCardPreviewUpdate === "function") scheduleCardPreviewUpdate();
+  if (typeof fieldCardId !== "undefined" && fieldCardId && fieldCardId.value) {
+    try {
+      const resp = await fetch(`${BACKEND_BASE_URL}/api/cards/${encodeURIComponent(fieldCardId.value)}/clear-image`, {
+        method: "POST",
+      });
+      if (!resp.ok) {
+        throw new Error(`HTTP ${resp.status}`);
+      }
+    } catch (err) {
+      currentDraftMedia.imageBase64 = prevImageBase64;
+      if (fieldImage) fieldImage.value = prevFieldImage;
+      updateMediaPreviews();
+      setStatus(`Failed to clear saved image: ${err.message}`, true);
+      return;
+    }
+  }
   setStatus("Image cleared.");
 }
 
@@ -2074,6 +2121,7 @@ function clearAudioMedia() {
 
 function clearAllMedia() {
   currentDraftMedia.imageBase64 = null;
+  currentDraftMedia.imageDismissed = false;
   currentDraftMedia.audioBase64 = null;
   currentDraftMedia.audioStatus = "idle";
   currentDraftMedia.captureId = null;

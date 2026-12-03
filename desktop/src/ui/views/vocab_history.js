@@ -1000,10 +1000,11 @@ export class VocabHistoryView {
       ${(() => {
         const rawImg = card.image_url || (card.image ? (card.image.startsWith('data:') || card.image.startsWith('http') || card.image.startsWith('/api/media/') ? card.image : `/api/media/${encodeURIComponent(card.image)}`) : (card.image_filename ? `/api/media/${encodeURIComponent(card.image_filename)}` : ''));
         return rawImg ? `
-        <div class="inspector-field">
+        <div class="inspector-field" id="drawer-image-field">
           <label>Image Context</label>
-          <div class="inspector-media-row">
+          <div class="inspector-media-row" style="position: relative; display: inline-flex; align-items: flex-start; gap: 8px;">
             <img src="${escapeHtml(rawImg)}" alt="Card visual context" class="inspector-image-preview" />
+            ${isCloudWebMode() ? '' : '<button type="button" class="tactile-btn" id="btn-drawer-clear-image" title="Remove image" aria-label="Remove image" style="padding: 2px 8px; line-height: 1.2;">&times;</button>'}
           </div>
         </div>
       ` : '';
@@ -1062,6 +1063,27 @@ export class VocabHistoryView {
       const firstAction = drawer.querySelector('#btn-drawer-save-card') || drawer.querySelector('#btn-drawer-sync') || drawer.querySelector('#btn-close-drawer');
       if (firstAction) firstAction.focus();
     }, 50);
+
+    const btnClearImg = document.getElementById('btn-drawer-clear-image');
+    if (btnClearImg) {
+      btnClearImg.addEventListener('click', async () => {
+        if (btnClearImg.disabled) return;
+        btnClearImg.disabled = true;
+        this._suppressDataChangeCount++;
+        try {
+          await apiClient.clearCardImage(card.id);
+          card.image = '';
+          card.image_url = '';
+          card.image_filename = '';
+          const field = document.getElementById('drawer-image-field');
+          if (field) field.remove();
+          await this.loadData();
+        } catch (err) {
+          this.showError(`Remove image failed: ${err.message}`);
+          btnClearImg.disabled = false;
+        }
+      });
+    }
 
     const btnSave = document.getElementById('btn-drawer-save-card');
     if (btnSave) {

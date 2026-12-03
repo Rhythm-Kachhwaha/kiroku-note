@@ -760,6 +760,10 @@ class AnkiConnectService:
         if env_model and env_model in available:
             return env_model, self.get_model_field_names(env_model)
 
+        # 1b. Prefer Kiroku-managed model if created
+        if "Kiroku" in available:
+            return "Kiroku", self.get_model_field_names("Kiroku")
+
         # 2. Prefer mining/vocab models that support cards
         for name in available:
             lower = name.lower()
@@ -1270,3 +1274,74 @@ class AnkiConnectService:
         if not note_id or not isinstance(note_id, int):
             raise AnkiActionError(f"AnkiConnect returned invalid note id: {note_id}")
         return int(note_id)
+
+    def get_model_names(self) -> list[str]:
+        """Return all Anki note type (model) names."""
+        result = self._invoke("modelNames")
+        return list(result) if isinstance(result, list) else []
+
+    def create_model(
+        self,
+        model_name: str,
+        in_order_fields: list[str],
+        css: str,
+        card_templates: list[dict[str, str]],
+    ) -> dict[str, Any]:
+        """Create a new Anki note type via AnkiConnect createModel."""
+        return self._invoke(
+            "createModel",
+            modelName=model_name,
+            inOrderFields=in_order_fields,
+            css=css,
+            cardTemplates=card_templates,
+        )
+
+    def update_model_templates(
+        self,
+        model_name: str,
+        templates: dict[str, dict[str, str]],
+    ) -> None:
+        """Update Front/Back HTML templates for an existing Anki note type."""
+        self._invoke(
+            "updateModelTemplates",
+            model={
+                "name": model_name,
+                "templates": templates,
+            },
+        )
+
+    def update_model_styling(self, model_name: str, css: str) -> None:
+        """Update CSS styling for an existing Anki note type."""
+        self._invoke(
+            "updateModelStyling",
+            model={
+                "name": model_name,
+                "css": css,
+            },
+        )
+
+    def ensure_kiroku_model(
+        self,
+        model_name: str,
+        fields: list[str],
+        css: str,
+        front_html: str,
+        back_html: str,
+        card_name: str = "Kiroku Card",
+    ) -> str:
+        """Create the Kiroku model if missing, or update its templates & styling."""
+        existing = self.get_model_names()
+        if model_name not in existing:
+            self.create_model(
+                model_name=model_name,
+                in_order_fields=fields,
+                css=css,
+                card_templates=[{"Name": card_name, "Front": front_html, "Back": back_html}],
+            )
+            return "created"
+        self.update_model_templates(
+            model_name=model_name,
+            templates={card_name: {"Front": front_html, "Back": back_html}},
+        )
+        self.update_model_styling(model_name=model_name, css=css)
+        return "updated"

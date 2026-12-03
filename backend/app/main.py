@@ -466,6 +466,8 @@ app.include_router(subtitle_router)
 app.include_router(grammar_router)
 app.include_router(study_router)
 app.include_router(review_router)
+from app.api.anki_template_routes import router as anki_template_router
+app.include_router(anki_template_router)
 
 for _r in discover_routers():
     app.include_router(_r)
@@ -831,6 +833,29 @@ def get_card(card_id: int) -> CardDetailResponse:
     if not card:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Card with ID {card_id} does not exist.")
     return card
+
+
+@app.get("/api/irasutoya/lookup")
+def lookup_irasutoya(term: str = Query(default="", max_length=200)) -> dict[str, Any]:
+    from app.services.irasutoya_service import IrasutoyaService
+    service = IrasutoyaService()
+    try:
+        hit = service.lookup_and_cache(term)
+    except Exception as err:
+        logger.warning("Irasutoya lookup failed for term=%r: %s", term, err)
+        return {"found": False, "title": "", "url": "", "filename": "", "media_url": ""}
+    if not hit:
+        return {"found": False, "title": "", "url": "", "filename": "", "media_url": ""}
+    return {"found": True, **hit}
+
+
+@app.post("/api/cards/{card_id}/clear-image")
+def clear_card_image(card_id: int) -> dict[str, Any]:
+    service = CardService()
+    updated = service.clear_card_image(card_id)
+    if not updated:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Card with ID {card_id} does not exist.")
+    return {"id": card_id, "cleared": True}
 
 
 @app.delete("/api/cards/{card_id}", response_model=DeleteCardResponse)

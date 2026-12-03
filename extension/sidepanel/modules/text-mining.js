@@ -77,6 +77,7 @@ async function saveCard() {
       : (typeof currentCardTemplateSettings !== "undefined" ? currentCardTemplateSettings : null),
     source_type: (typeof lastCaptureSource !== "undefined" && lastCaptureSource?.type) || "text",
     source_url: (typeof lastCaptureSource !== "undefined" && lastCaptureSource?.url) || "",
+    skip_auto_image: Boolean(typeof currentDraftMedia !== "undefined" && currentDraftMedia.imageDismissed),
     card_kind: (typeof currentGrammarCard !== "undefined" && currentGrammarCard)
       ? "grammar"
       : (typeof currentCardKind !== "undefined" ? currentCardKind : "vocab"),
@@ -293,7 +294,7 @@ async function triggerAnkiSync() {
         example_translation: fieldExampleTranslation ? fieldExampleTranslation.value.trim() : "",
         image: fieldImage ? fieldImage.value.trim() : "",
         audio: fieldAudio ? fieldAudio.value.trim() : "",
-        image_data: currentDraftMedia.imageBase64 || null,
+        image_data: (typeof currentDraftMedia.imageBase64 === "string" && currentDraftMedia.imageBase64.startsWith("data:image/") && currentDraftMedia.imageBase64.length > 50) ? currentDraftMedia.imageBase64 : null,
         audio_data: currentDraftMedia.audioBase64 || null,
         media_mime_type: currentDraftMedia.mimeType || null,
         tags: fieldTags ? fieldTags.value.trim() : "",
