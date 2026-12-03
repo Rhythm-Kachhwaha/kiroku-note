@@ -283,34 +283,41 @@ async function annotateLoadedSubtitles(cues) {
 }
 
 function initSubAnnotatorColorToggle() {
+  const applyColorToggleState = (enabled) => {
+    if (typeof document !== "undefined" && document.body) {
+      document.body.classList.toggle("no-sub-annotator-colors", !enabled);
+    }
+    if (typeof document !== "undefined") {
+      ["#setting-sub-annotator-colors", "#video-sub-annotator-colors"].forEach((sel) => {
+        const el = document.querySelector(sel);
+        if (el) el.checked = enabled;
+      });
+    }
+  };
+
   if (typeof chrome !== "undefined" && chrome.storage?.local) {
     chrome.storage.local.get(["sub_annotator_colors_enabled"], (res) => {
-      const enabled = res?.sub_annotator_colors_enabled !== false;
-      if (typeof document !== "undefined" && document.body) {
-        document.body.classList.toggle("no-sub-annotator-colors", !enabled);
-      }
-      const toggle = typeof document !== "undefined" ? document.querySelector("#setting-sub-annotator-colors") : null;
-      if (toggle) toggle.checked = enabled;
+      applyColorToggleState(res?.sub_annotator_colors_enabled !== false);
     });
   }
 
   if (typeof document !== "undefined") {
-    const colorToggle = document.querySelector("#setting-sub-annotator-colors");
-    if (colorToggle && colorToggle.dataset && !colorToggle.dataset.boundColorToggle) {
-      colorToggle.dataset.boundColorToggle = "1";
-      colorToggle.addEventListener("change", () => {
-        const enabled = Boolean(colorToggle.checked);
-        if (document.body) {
-          document.body.classList.toggle("no-sub-annotator-colors", !enabled);
-        }
-        if (typeof chrome !== "undefined" && chrome.storage?.local) {
-          chrome.storage.local.set({ sub_annotator_colors_enabled: enabled });
-        }
-        if (typeof broadcastToActiveVideo === "function") {
-          broadcastToActiveVideo({ type: "SET_SUB_ANNOTATOR_COLORS", enabled }).catch(() => {});
-        }
-      });
-    }
+    ["#setting-sub-annotator-colors", "#video-sub-annotator-colors"].forEach((sel) => {
+      const colorToggle = document.querySelector(sel);
+      if (colorToggle && colorToggle.dataset && !colorToggle.dataset.boundColorToggle) {
+        colorToggle.dataset.boundColorToggle = "1";
+        colorToggle.addEventListener("change", () => {
+          const enabled = Boolean(colorToggle.checked);
+          applyColorToggleState(enabled);
+          if (typeof chrome !== "undefined" && chrome.storage?.local) {
+            chrome.storage.local.set({ sub_annotator_colors_enabled: enabled });
+          }
+          if (typeof broadcastToActiveVideo === "function") {
+            broadcastToActiveVideo({ type: "SET_SUB_ANNOTATOR_COLORS", enabled }).catch(() => {});
+          }
+        });
+      }
+    });
   }
 }
 

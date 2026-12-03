@@ -474,6 +474,21 @@
           letter-spacing: 0.08em;
           text-transform: uppercase;
           color: var(--nb-muted);
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          width: 100%;
+          background: transparent;
+          border: none;
+          padding: 0;
+          cursor: pointer;
+          text-align: left;
+        }
+        .hud-context-caption:hover {
+          color: var(--nb-ink, #f5f5f5);
+        }
+        .hud-context-box.is-collapsed .hud-sentence-words-box {
+          display: none;
         }
 
         .hud-sentence-words-box {
@@ -1039,10 +1054,18 @@
       const jlptLevel = this.currentTargetToken.jlpt_level || "";
       const sentence = this.activeContextSentence || this.activeCue?.text || "";
 
+      let contextCollapsed = false;
+      try {
+        contextCollapsed = typeof localStorage !== "undefined" && localStorage.getItem("kiroku.hud.contextCollapsed") === "1";
+      } catch (_) {}
+
       const contextHtml = sentence && sentence !== surface
         ? `
-          <div class="hud-context-box">
-            <div class="hud-context-caption">CONTEXT</div>
+          <div class="hud-context-box${contextCollapsed ? " is-collapsed" : ""}">
+            <button type="button" class="hud-context-caption" aria-expanded="${contextCollapsed ? "false" : "true"}" title="Toggle context sentence">
+              <span>CONTEXT</span>
+              <span class="hud-context-chevron">${contextCollapsed ? "▸" : "▾"}</span>
+            </button>
             ${this._renderSentenceWordsBox(sentence, surface)}
           </div>
         `
@@ -1162,6 +1185,21 @@
           });
         });
       }
+
+      this.popupEl.querySelector?.(".hud-context-caption")?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const box = e.currentTarget?.closest?.(".hud-context-box");
+        if (!box) return;
+        const collapsed = box.classList.toggle("is-collapsed");
+        e.currentTarget.setAttribute("aria-expanded", collapsed ? "false" : "true");
+        const chev = e.currentTarget.querySelector?.(".hud-context-chevron");
+        if (chev) chev.textContent = collapsed ? "▸" : "▾";
+        try {
+          if (typeof localStorage !== "undefined") {
+            localStorage.setItem("kiroku.hud.contextCollapsed", collapsed ? "1" : "0");
+          }
+        } catch (_) {}
+      });
 
       this.popupEl.querySelector?.(".hud-popup-close-btn")?.addEventListener("click", (e) => {
         e.stopPropagation();
