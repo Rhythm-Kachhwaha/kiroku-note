@@ -72,6 +72,8 @@ class IrasutoyaService:
         query = (term or "").strip()
         if not query:
             return None
+        if len(query) <= 1 and all("\u3040" <= ch <= "\u30ff" for ch in query):
+            return None
 
         entries = self._load_index()
         if not entries:
@@ -113,7 +115,7 @@ class IrasutoyaService:
             ext = "gif"
 
         # Check if already cached under any common image extension
-        for candidate_ext in (ext, "png", "jpg", "webp"):
+        for candidate_ext in (ext, "png", "jpg", "webp", "gif"):
             existing = target_dir / f"irasutoya_{digest}.{candidate_ext}"
             if existing.is_file() and existing.stat().st_size > 0:
                 return existing.name

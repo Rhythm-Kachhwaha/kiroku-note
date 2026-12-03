@@ -185,11 +185,12 @@ def _render_field_block(field: str, furigana_mode: str, is_front: bool) -> str:
     if field == "Hint":
         return "{{#Hint}}<div class='kiroku-hint'>{{Hint}}</div>{{/Hint}}"
     if field == "Sentence":
+        trans_inner = "{{#SentenceTranslation}}<div class='kiroku-sentence-trans'>{{SentenceTranslation}}</div>{{/SentenceTranslation}}" if not is_front else ""
         if furigana_mode == "hover":
-            return "{{#SentenceFurigana}}<div class='kiroku-sentence kiroku-furi-hover'>{{furigana:SentenceFurigana}}</div>{{/SentenceFurigana}}{{^SentenceFurigana}}{{#Sentence}}<div class='kiroku-sentence'>{{Sentence}}</div>{{/Sentence}}{{/SentenceFurigana}}"
+            return f"{{{{#SentenceFurigana}}}}<div class='kiroku-sentence kiroku-furi-hover'>{{{{furigana:SentenceFurigana}}}}{trans_inner}</div>{{{{/SentenceFurigana}}}}{{{{^SentenceFurigana}}}}{{{{#Sentence}}}}<div class='kiroku-sentence kiroku-furi-hover'>{{{{Sentence}}}}{trans_inner}</div>{{{{/Sentence}}}}{{{{/SentenceFurigana}}}}"
         if furigana_mode == "always":
-            return "{{#SentenceFurigana}}<div class='kiroku-sentence'>{{furigana:SentenceFurigana}}</div>{{/SentenceFurigana}}{{^SentenceFurigana}}{{#Sentence}}<div class='kiroku-sentence'>{{Sentence}}</div>{{/Sentence}}{{/SentenceFurigana}}"
-        return "{{#Sentence}}<div class='kiroku-sentence'>{{Sentence}}</div>{{/Sentence}}"
+            return f"{{{{#SentenceFurigana}}}}<div class='kiroku-sentence'>{{{{furigana:SentenceFurigana}}}}{trans_inner}</div>{{{{/SentenceFurigana}}}}{{{{^SentenceFurigana}}}}{{{{#Sentence}}}}<div class='kiroku-sentence'>{{{{Sentence}}}}{trans_inner}</div>{{{{/Sentence}}}}{{{{/SentenceFurigana}}}}"
+        return f"{{{{#Sentence}}}}<div class='kiroku-sentence'>{{{{Sentence}}}}{trans_inner}</div>{{{{/Sentence}}}}"
     if field == "SentenceTranslation":
         return "{{#SentenceTranslation}}<div class='kiroku-sentence-trans'>{{SentenceTranslation}}</div>{{/SentenceTranslation}}"
     if field == "Meaning":
@@ -225,7 +226,10 @@ def compile_template(config: dict[str, Any]) -> dict[str, str]:
     def _join_blocks(fields: list[str], is_front: bool) -> str:
         parts: list[str] = []
         meta_buf: list[str] = []
+        has_sentence = "Sentence" in fields
         for f in fields:
+            if f == "SentenceTranslation" and has_sentence and not is_front:
+                continue
             if f in ("WordType", "JLPT"):
                 meta_buf.append(_render_field_block(f, furigana_mode, is_front))
             else:
@@ -354,7 +358,7 @@ def compile_template(config: dict[str, Any]) -> dict[str, str]:
 .kiroku-sentence-trans {{
   font-size: 14px;
   color: var(--kiroku-muted);
-  margin-top: -6px;
+  margin-top: 6px;
 }}
 
 .kiroku-kanji-box {{
@@ -364,6 +368,53 @@ def compile_template(config: dict[str, Any]) -> dict[str, str]:
   border-radius: 8px;
   background: rgba(128, 128, 128, 0.06);
   border: 1px solid rgba(128, 128, 128, 0.22);
+}}
+
+.kn-kanji-card + .kn-kanji-card {{
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(128, 128, 128, 0.16);
+}}
+
+.kn-kanji-readings {{
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}}
+
+.kn-kanji-reading-row {{
+  line-height: 1.5;
+}}
+
+.kn-reading-lbl {{
+  display: inline-block;
+  min-width: 62px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--kiroku-muted);
+}}
+
+.kn-onyomi {{
+  color: #F59E0B;
+  font-weight: 600;
+}}
+
+.kn-kunyomi {{
+  color: #38BDF8;
+  font-weight: 600;
+}}
+
+.kn-nanori {{
+  color: #C084FC;
+  font-weight: 600;
+}}
+
+.kn-kanji-meanings {{
+  margin-top: 6px;
+  color: var(--kiroku-text);
+  opacity: 0.92;
 }}
 
 .kn-kanji-header {{
@@ -424,7 +475,8 @@ def compile_template(config: dict[str, Any]) -> dict[str, str]:
   transition: opacity 0.18s ease;
 }}
 
-.kiroku-furi-hover:hover ruby rt {{
+.kiroku-furi-hover:hover ruby rt,
+.kiroku-furi-hover:active ruby rt {{
   opacity: 1;
 }}
 

@@ -359,6 +359,8 @@ def format_example_html(
     *,
     example: Any = None,
     furigana_mode: str = "all",
+    highlight_term: str | None = None,
+    include_label: bool = True,
 ) -> str:
     """Convert example sentence and translation into clean Anki HTML.
 
@@ -383,10 +385,32 @@ def format_example_html(
         trans_text = str(trans_text).strip()
 
     ja_html = format_ruby_html(text=ja_text, reading=reading_text, furigana_mode=furigana_mode)
+    if ja_html and highlight_term and highlight_term.strip():
+        raw_term = highlight_term.strip()
+        if raw_term:
+            # Allow ruby/rt tags between characters of the target word (e.g. <ruby>頭<rt>あたま</rt></ruby>がいい)
+            # while skipping <rt>...</rt> contents and HTML tags as match starts.
+            ruby_sep = r"(?:</?ruby>|<rt>[^<]*</rt>)*"
+            term_pattern = ruby_sep.join(re.escape(escape_html(ch)) for ch in raw_term)
+            full_re = re.compile(rf"(<rt>[^<]*</rt>|<(?!ruby\b)[^>]+>)|((?:<ruby>)?{term_pattern}(?:</ruby>)?)")
+
+            def _hl_repl(m: re.Match[str]) -> str:
+                if m.group(1) is not None:
+                    return m.group(1)
+                return f"<b>{m.group(2)}</b>"
+
+            ja_html = full_re.sub(_hl_repl, ja_html)
     trans_html = escape_html(trans_text)
 
     if not ja_html and not trans_html:
         return ""
+
+    if not include_label:
+        if ja_html and trans_html:
+            return f'<span class="kn-example-ja">{ja_html}</span><div class="kn-example-en">{trans_html}</div>'
+        if ja_html:
+            return f'<span class="kn-example-ja">{ja_html}</span>'
+        return f'<span class="kn-example-en">{trans_html}</span>'
 
     parts = ['<div class="kn-example-block">', '  <p class="kn-example-label">Example:</p>']
     if ja_html:
@@ -520,6 +544,11 @@ def format_kanji_html(
     is_isolated: bool = False,
     show_jlpt: bool = True,
     show_strokes: bool = True,
+    show_grade: bool = True,
+    show_stroke_count: bool = True,
+    show_freq: bool = True,
+    show_dict_tag: bool = True,
+    jlpt_prefix: bool = True,
     furigana_mode: str = "all",
     kanji_strokes_service: Any = None,
 ) -> str:
@@ -549,13 +578,13 @@ def format_kanji_html(
         header_parts: list[str] = ['  <div class="kn-kanji-header">']
         if char:
             header_parts.append(f'    <span class="kn-kanji-char">{escape_html(char)}</span>')
-        if dict_name:
+        if show_dict_tag and dict_name:
             header_parts.append(f'    <span class="kn-tag">{escape_html(dict_name)}</span>')
 
         if isinstance(stats, dict):
-            if strokes := stats.get("strokes"):
+            if show_stroke_count and (strokes := stats.get("strokes")):
                 header_parts.append(f'    <span class="kn-tag">{escape_html(str(strokes))} strokes</span>')
-            if grade := stats.get("grade"):
+            if show_grade and (grade := stats.get("grade")):
                 header_parts.append(f'    <span class="kn-tag">Grade {escape_html(str(grade))}</span>')
             
             # JLPT check: check tags for modern jlpt-n*, else check stats
@@ -574,9 +603,10 @@ def format_kanji_html(
                     modern_jlpt = jlpt_str.upper()
 
             if show_jlpt and modern_jlpt:
-                header_parts.append(f'    <span class="kn-tag kn-jlpt">JLPT {escape_html(modern_jlpt)}</span>')
+                jlpt_label = f"JLPT {modern_jlpt}" if jlpt_prefix else modern_jlpt
+                header_parts.append(f'    <span class="kn-tag kn-jlpt">{escape_html(jlpt_label)}</span>')
             
-            if freq := stats.get("freq"):
+            if show_freq and (freq := stats.get("freq")):
                 header_parts.append(f'    <span class="kn-tag">Freq #{escape_html(str(freq))}</span>')
 
         header_parts.append('  </div>')

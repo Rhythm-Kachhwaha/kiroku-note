@@ -1079,6 +1079,7 @@ export class VocabHistoryView {
           if (field) field.remove();
           await this.loadData();
         } catch (err) {
+          this._suppressDataChangeCount = Math.max(0, this._suppressDataChangeCount - 1);
           this.showError(`Remove image failed: ${err.message}`);
           btnClearImg.disabled = false;
         }

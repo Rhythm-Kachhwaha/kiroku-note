@@ -97,10 +97,26 @@ def test_kiroku_note_model_maps_irasutoya_image() -> None:
             "reading": "りんご",
             "meaning": "apple",
             "image": "irasutoya_abc123def456.png",
+            "jlpt_level": "N5",
+            "entries": [{"parts_of_speech": ["noun"]}],
+            "kanji_entries": [{
+                "character": "頭",
+                "dictionary": "KANJIDIC",
+                "onyomi": ["トウ"],
+                "kunyomi": ["あたま"],
+                "meanings": ["head"],
+                "stats": {"strokes": 16, "grade": 2, "jlpt": "N3", "freq": 433},
+            }],
         },
         model_fields,
     )
     assert mapped["Image"] == '<img src="irasutoya_abc123def456.png">'
+    assert mapped["WordType"] == "Noun"
+    assert mapped["JLPT"] == "N5"
+    assert "16 strokes" not in mapped["KanjiBreakdown"]
+    assert "Grade 2" not in mapped["KanjiBreakdown"]
+    assert "<svg" not in mapped["KanjiBreakdown"]
+    assert "頭" in mapped["KanjiBreakdown"]
 
 
 def test_ensure_local_image_rejects_bad_scheme_and_non_image(tmp_path: Path) -> None:

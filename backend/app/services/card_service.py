@@ -281,6 +281,7 @@ class CardService:
 
         if (
             not image_val
+            and not request.image_data
             and request.id is None
             and not getattr(request, "skip_auto_image", False)
             and request.card_kind != "grammar"
@@ -562,18 +563,69 @@ class CardService:
         example_sentence = card.example_sentence
         example_translation = card.example_translation
         examples = card.examples
-        if not example_sentence and not examples and card.expression and hasattr(self.yomitan, "identify") and hasattr(self.yomitan, "enrich"):
+        card_verb_meta = card.verb_metadata
+        card_word_type = ""
+        if (not card.entries or (not example_sentence and not examples)) and card.expression and hasattr(self.yomitan, "identify") and hasattr(self.yomitan, "enrich"):
             try:
                 term = self.yomitan.identify(card.expression)
                 enriched = self.yomitan.enrich(term)
-                if enriched and getattr(enriched, "examples", None):
-                    examples = enriched.examples
-                    first_ex = examples[0] if isinstance(examples, list) and examples else None
-                    if isinstance(first_ex, dict):
-                        example_sentence = str(first_ex.get("japanese") or first_ex.get("ja") or first_ex.get("sentence") or "").strip()
-                        example_translation = str(first_ex.get("english") or first_ex.get("en") or first_ex.get("translation") or "").strip()
+                if enriched:
+                    if not card_jlpt and getattr(enriched, "expression", None):
+                        try:
+                            from app.services.jlpt_reference import JlptReferenceService
+                            card_jlpt = JlptReferenceService().lookup_word(enriched.expression)
+                        except Exception as exc:
+                            record_operational_failure("cards.jlpt_lookup", exc, level=logging.DEBUG)
+                    if not card_verb_meta and getattr(enriched, "verb_metadata", None):
+                        card_verb_meta = enriched.verb_metadata
+                    if getattr(enriched, "entries", None):
+                        from app.services.anki_connect import _extract_word_type
+                        card_word_type = _extract_word_type({}, enriched.entries, card_verb_meta)
+                    if not example_sentence and not examples and getattr(enriched, "examples", None):
+                        examples = enriched.examples
+                        first_ex = examples[0] if isinstance(examples, list) and examples else None
+                        if isinstance(first_ex, dict):
+                            example_sentence = str(first_ex.get("japanese") or first_ex.get("ja") or first_ex.get("sentence") or "").strip()
+                            example_translation = str(first_ex.get("english") or first_ex.get("en") or first_ex.get("translation") or "").strip()
             except Exception as ex_err:
                 logger.debug("Lazy example lookup failed on sync for '%s': %s", card.expression, ex_err)
+
+        if not card_jlpt and card.deck_name:
+            if dm := re.search(r"\b(N[1-5])\b", card.deck_name, re.IGNORECASE):
+                card_jlpt = dm.group(1).upper()
+
+        example_reading_auto: str | None = None
+        if example_sentence and any("\u4e00" <= ch <= "\u9fff" or "\u3400" <= ch <= "\u4dbf" for ch in example_sentence):
+            has_bracket_reading = False
+            if isinstance(examples, list):
+                for eg in examples:
+                    if isinstance(eg, dict) and eg.get("reading") and "[" in str(eg.get("reading")):
+                        has_bracket_reading = True
+                        break
+            if not has_bracket_reading:
+                try:
+                    from app.services.tokenizers.sudachi import get_sudachi_tokenizer
+                    toks = get_sudachi_tokenizer().tokenize(example_sentence)
+                    buf: list[str] = []
+                    for tok in toks:
+                        surf = getattr(tok, "surface", "") or ""
+                        rd_kata = getattr(tok, "reading", "") or ""
+                        if surf and rd_kata and any("\u4e00" <= ch <= "\u9fff" or "\u3400" <= ch <= "\u4dbf" for ch in surf):
+                            rd_hira = "".join(
+                                chr(ord(c) - 0x60) if "\u30a1" <= c <= "\u30f6" else c
+                                for c in rd_kata
+                            )
+                            if rd_hira and rd_hira != surf:
+                                buf.append(f"{surf}[{rd_hira}]")
+                            else:
+                                buf.append(surf)
+                        else:
+                            buf.append(surf)
+                    joined = "".join(buf)
+                    if "[" in joined:
+                        example_reading_auto = joined
+                except Exception as tok_err:
+                    logger.debug("Sudachi example furigana generation skipped: %s", tok_err)
 
         return {
             "expression": card.expression,
@@ -581,6 +633,7 @@ class CardService:
             "meaning": card.meaning,
             "hint": card.hint,
             "example_sentence": example_sentence,
+            "example_reading": example_reading_auto,
             "example_translation": example_translation,
             "image": clean_image_file or card.image,
             "audio": clean_audio_file or card.audio,
@@ -589,6 +642,8 @@ class CardService:
             "entries": card.entries,
             "examples": examples,
             "kanji_entries": kanji_entries,
+            "verb_metadata": card_verb_meta,
+            "word_type": card_word_type,
             "card_settings": card.card_settings,
             "jlpt_level": card_jlpt,
             "card_kind": card.card_kind,

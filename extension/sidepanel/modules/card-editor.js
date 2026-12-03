@@ -2086,6 +2086,7 @@ async function autoFetchIrasutoyaImage(requestId, term) {
 
 async function clearImageMedia() {
   const prevImageBase64 = currentDraftMedia.imageBase64;
+  const prevImageDismissed = Boolean(currentDraftMedia.imageDismissed);
   const prevFieldImage = fieldImage ? fieldImage.value : "";
   currentDraftMedia.imageBase64 = null;
   currentDraftMedia.imageDismissed = true;
@@ -2102,6 +2103,7 @@ async function clearImageMedia() {
       }
     } catch (err) {
       currentDraftMedia.imageBase64 = prevImageBase64;
+      currentDraftMedia.imageDismissed = prevImageDismissed;
       if (fieldImage) fieldImage.value = prevFieldImage;
       updateMediaPreviews();
       setStatus(`Failed to clear saved image: ${err.message}`, true);

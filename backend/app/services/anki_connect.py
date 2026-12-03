@@ -49,6 +49,84 @@ def _get_field(obj: Any, field_name: str) -> Any:
     return getattr(obj, field_name, None)
 
 
+_POS_LABELS: dict[str, str] = {
+    "v1": "Ichidan verb",
+    "1-dan": "Ichidan verb",
+    "ichidan": "Ichidan verb",
+    "ichidan verb": "Ichidan verb",
+    "5-dan": "Godan verb",
+    "godan": "Godan verb",
+    "godan verb": "Godan verb",
+    "vs": "Suru verb",
+    "suru": "Suru verb",
+    "suru verb": "Suru verb",
+    "vk": "Kuru verb",
+    "kuru": "Kuru verb",
+    "adj-i": "i-adjective",
+    "i-adj": "i-adjective",
+    "i-adjective": "i-adjective",
+    "adj-na": "na-adjective",
+    "na-adj": "na-adjective",
+    "na-adjective": "na-adjective",
+    "adj-no": "no-adjective",
+    "no-adj": "no-adjective",
+    "n": "Noun",
+    "noun": "Noun",
+    "adv": "Adverb",
+    "adv-to": "Adverb",
+    "adverb": "Adverb",
+    "ctr": "Counter",
+    "counter": "Counter",
+    "exp": "Expression",
+    "conj": "Conjunction",
+    "pn": "Pronoun",
+    "prt": "Particle",
+}
+
+
+def _extract_word_type(card: dict[str, Any], entries: Any, verb_metadata: Any) -> str:
+    explicit = str(_get_field(card, "word_type") or "").strip()
+    if explicit:
+        return explicit
+
+    if entries and isinstance(entries, list):
+        for entry in entries:
+            pos_list = list(_get_field(entry, "parts_of_speech") or [])
+            if not pos_list:
+                for sense in (_get_field(entry, "senses") or []):
+                    pos_list.extend(_get_field(sense, "parts_of_speech") or _get_field(sense, "pos") or [])
+            for raw_pos in pos_list:
+                pos_str = str(raw_pos or "").strip()
+                if not pos_str:
+                    continue
+                low = pos_str.lower()
+                if low in _POS_LABELS:
+                    return _POS_LABELS[low]
+                if low.startswith("v5") or low.startswith("5-dan"):
+                    return "Godan verb"
+                if low.startswith("v1") or low.startswith("1-dan"):
+                    return "Ichidan verb"
+                if low.startswith("vs-"):
+                    return "Suru verb"
+                if low.startswith("godan"):
+                    return "Godan verb"
+                if low.startswith("ichidan"):
+                    return "Ichidan verb"
+                if "adverb" in low:
+                    return "Adverb"
+                return pos_str[:1].upper() + pos_str[1:]
+
+    if verb_metadata and _get_field(verb_metadata, "is_verb"):
+        vtype = str(_get_field(verb_metadata, "verb_type") or "").strip()
+        if vtype:
+            low = vtype.lower()
+            if low in _POS_LABELS:
+                return _POS_LABELS[low]
+            return f"{vtype.capitalize()} verb" if "verb" not in low else vtype
+        return "Verb"
+    return ""
+
+
 def _extract_raw_expression_and_reading(fields: dict[str, Any]) -> tuple[str, str]:
     """Extract raw cleaned expression and reading text from an AnkiConnect fields dict."""
     if not isinstance(fields, dict):
@@ -1130,10 +1208,13 @@ class AnkiConnectService:
 
         # Formatted example sentence HTML
         # If model has a dedicated translation field, don't duplicate translation in example sentence block
+        is_kiroku_model = "wordtype" in fields_lower or "sentencefurigana" in fields_lower
         formatted_example = format_example_html(
             japanese=example,
             translation=None if has_trans_field else example_trans,
             reading=example_reading,
+            highlight_term=expr if is_kiroku_model else None,
+            include_label=not is_kiroku_model,
         )
 
         # Specialized or multi-field model: match fields deterministically
@@ -1153,7 +1234,7 @@ class AnkiConnectService:
         escaped_hint = escape_html(hint)
         formatted_meaning = format_meaning_html(
             meaning_text=meaning,
-            entries=[] if "meaning" in front_text or "meaning" in back_text else entries,
+            entries=[] if ("meaning" in front_text or "meaning" in back_text or ("wordtype" in fields_lower and meaning)) else entries,
         )
 
         def assign(keys: tuple[str, ...], value: str) -> bool:
@@ -1169,12 +1250,35 @@ class AnkiConnectService:
             return False
 
         assign(("expression", "japanese", "word", "front", "kanji", "vocabkanji", "vocab", "targetword", "vocabulary", "headword"), escaped_expr)
+        if is_kiroku_model and "furigana" in fields_lower and escaped_expr and escaped_reading and escaped_reading != escaped_expr:
+            has_kanji = any("\u4e00" <= ch <= "\u9fff" or "\u3400" <= ch <= "\u4dbf" or "\uf900" <= ch <= "\ufaff" for ch in expr)
+            if has_kanji:
+                assign(("furigana",), f"{escaped_expr}[{escaped_reading}]")
         assign(("reading", "furigana", "kana", "vocabfurigana", "vocabreading", "kanareading", "readingfurigana"), escaped_reading)
+        if is_kiroku_model and "sentencefurigana" in fields_lower:
+            # Sentence already carries <ruby> furigana + <b> highlight; clear SentenceFurigana so Anki renders Sentence directly
+            field_map[fields_lower["sentencefurigana"]] = ""
         assign(("meaning", "glossary", "english", "definition", "back", "vocabdef", "vocabmeaning", "meaningglossary", "primarymeaning", "englishmeaning"), formatted_meaning)
         assign(("hint",), escaped_hint)
         assign(("examplesentence", "sentenceexpression", "sentence", "sentences", "example", "examples"), formatted_example)
         assign(("exampletranslation", "sentencetranslation", "sentenceenglish", "examplesentencemeaning", "translation"), escaped_trans)
         assign(("notes", "note", "comment"), formatted_notes)
+        tags_raw = str(_get_field(card, "tags") or "").strip()
+        if tags_raw:
+            assign(("tags",), escape_html(tags_raw))
+
+        # WordType (POS / verb group) for Kiroku-style templates
+        word_type_str = _extract_word_type(card, entries, _get_field(card, "verb_metadata"))
+        if word_type_str:
+            assign(("wordtype", "word_type", "pos", "partofspeech"), escape_html(word_type_str))
+
+        # JLPT badge (e.g. "N5", "N3")
+        if jlpt_level:
+            jlpt_clean = str(jlpt_level).strip().upper()
+            if jlpt_clean.startswith("JLPT"):
+                jlpt_clean = jlpt_clean[4:].strip()
+            if jlpt_clean:
+                assign(("jlpt", "jlptlevel", "jlpt_level"), escape_html(jlpt_clean))
 
         # Pitch field if supported by model
         if pitches and isinstance(pitches, list) and pitches[0]:
@@ -1182,9 +1286,21 @@ class AnkiConnectService:
             if pitch_badge:
                 assign(("pitch", "pitchaccent", "vocabpitch"), pitch_badge)
 
-        # Kanji fields if supported by model
+        # Kanji fields if supported by model (clean breakdown for Kiroku: no stroke order SVG, grade, or stroke count)
         if kanji_entries and isinstance(kanji_entries, list):
-            formatted_kanji = format_kanji_html(kanji_entries)
+            formatted_kanji = (
+                format_kanji_html(
+                    kanji_entries,
+                    show_strokes=False,
+                    show_grade=False,
+                    show_stroke_count=False,
+                    show_freq=False,
+                    show_dict_tag=False,
+                    jlpt_prefix=False,
+                )
+                if is_kiroku_model
+                else format_kanji_html(kanji_entries)
+            )
             if formatted_kanji:
                 assign(
                     (
@@ -1339,6 +1455,11 @@ class AnkiConnectService:
                 card_templates=[{"Name": card_name, "Front": front_html, "Back": back_html}],
             )
             return "created"
+        current_fields = set(self.get_model_field_names(model_name))
+        for field_name in fields:
+            if field_name not in current_fields:
+                self._invoke("modelFieldAdd", modelName=model_name, fieldName=field_name)
+                current_fields.add(field_name)
         self.update_model_templates(
             model_name=model_name,
             templates={card_name: {"Front": front_html, "Back": back_html}},

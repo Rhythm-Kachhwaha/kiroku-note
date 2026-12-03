@@ -275,6 +275,9 @@ export class SettingsView {
                     <label for="anki-url-input">AnkiConnect URL</label>
                     <input type="text" id="anki-url-input" class="tactile-input font-mono text-xs" value="http://127.0.0.1:8765" />
                   </div>
+                  <div class="bento-field mt-3">
+                    <button type="button" class="tactile-btn tactile-btn-primary w-full" id="btn-open-anki-card-editor">Anki Card Editor</button>
+                  </div>
                 </div>
 
                 <!-- Built-in Offline Dictionary Card -->
@@ -772,6 +775,15 @@ export class SettingsView {
     }
 
     // Test Anki button
+    const btnCardEditor = document.getElementById('btn-open-anki-card-editor');
+    if (btnCardEditor) {
+      btnCardEditor.addEventListener('click', () => {
+        if (window.KirokuAnkiCardEditor) {
+          window.KirokuAnkiCardEditor.open();
+        }
+      });
+    }
+
     const btnAnki = document.getElementById('btn-test-anki');
     if (btnAnki) {
       btnAnki.addEventListener('click', async () => {
