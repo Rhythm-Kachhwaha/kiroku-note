@@ -1433,31 +1433,34 @@ export class VocabMainView {
         const isEnglish = /^[a-zA-Z0-9\s.,'?!-]+$/.test(trimmed);
         const reqOpts = controller ? { signal: controller.signal } : {};
 
-        // Fire candidate search and exact lookup in parallel (both use edge-cached GETs)
+        // Fire candidate search and exact lookup in parallel and render each as soon as it resolves
         const searchPromise = apiClient.searchEnglishDictionary(trimmed, reqOpts).catch((err) => {
           if (err?.name === 'AbortError') throw err;
           return null;
+        }).then((res) => {
+          if (controller?.signal?.aborted || reqSeq !== this._searchSeq) return [];
+          const entries = res?.entries || (Array.isArray(res) ? res : []);
+          if (entries.length > 0) {
+            this.renderCandidates(entries);
+          } else {
+            this.hideCandidateDropdown();
+          }
+          return entries;
         });
+
         const lookupPromise = !isEnglish
-          ? apiClient.lookupDictionary(trimmed, reqOpts).catch(() => null)
+          ? apiClient.lookupDictionary(trimmed, reqOpts).catch(() => null).then((captureRes) => {
+              if (controller?.signal?.aborted || reqSeq !== this._searchSeq) return null;
+              if (captureRes && (captureRes.expression || captureRes.reading || captureRes.meaning)) {
+                this.displayTerm(captureRes);
+                return captureRes;
+              }
+              return null;
+            })
           : Promise.resolve(null);
 
-        const res = await searchPromise;
+        const [entries, captureRes] = await Promise.all([searchPromise, lookupPromise]);
         if (controller?.signal?.aborted || reqSeq !== this._searchSeq) return;
-        const entries = res?.entries || (Array.isArray(res) ? res : []);
-        if (entries.length > 0) {
-          this.renderCandidates(entries);
-        } else {
-          this.hideCandidateDropdown();
-        }
-
-        let captureRes = await lookupPromise;
-        if (controller?.signal?.aborted || reqSeq !== this._searchSeq) return;
-        if (captureRes && (captureRes.expression || captureRes.reading || captureRes.meaning)) {
-          this.displayTerm(captureRes);
-        } else {
-          captureRes = null;
-        }
 
         if (entries.length > 0 || captureRes) {
           if (this._searchCache.size >= 100) {
@@ -1474,7 +1477,7 @@ export class VocabMainView {
           this.isLoading = false;
         }
       }
-    }, 150);
+    }, 60);
   }
 
   _isWordSaved(expr, item = null) {
