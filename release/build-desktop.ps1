@@ -6,7 +6,8 @@
 # ==============================================================================
 
 param (
-    [switch]$SkipBackendCheck = $false
+    [switch]$SkipBackendCheck = $false,
+    [switch]$IncludeOcr = $false
 )
 
 $ErrorActionPreference = "Stop"
@@ -85,6 +86,16 @@ if (-not (Test-Path $TargetKirokuExe)) {
     Write-Error "[FATAL] Failed to stage kiroku.exe at $TargetKirokuExe"
     exit 1
 }
+$IconPath = Join-Path $PROJECT_ROOT "assets\icon.ico"
+if (Test-Path $IconPath) {
+    Write-Host "  Embedding Kiroku icon into kiroku.exe..." -ForegroundColor Yellow
+    Push-Location $DESKTOP_DIR
+    try {
+        & node -e "import('rcedit').then(m => m.rcedit(process.argv[1], { icon: process.argv[2] }))" $TargetKirokuExe $IconPath
+    } finally {
+        Pop-Location
+    }
+}
 Write-Host "  Created desktop executable: $TargetKirokuExe" -ForegroundColor Green
 
 # 5. Package application resources into resources/app
@@ -126,6 +137,30 @@ if (Test-Path $DIST_BACKEND) {
     New-Item -ItemType Directory -Path $BackendTarget -Force | Out-Null
     Copy-Item -Path "$DIST_BACKEND\*" -Destination $BackendTarget -Recurse -Force
     Write-Host "  Bundled backend executable into $BackendTarget" -ForegroundColor Green
+
+    # Bundle integrated OCR only when -IncludeOcr is specified (avoids 4 GB CUDA duplication for local builds)
+    if ($IncludeOcr) {
+        $DistOcr = Join-Path $PROJECT_ROOT "dist\ocr\KirokuOCR"
+        $OcrExe = Join-Path $DistOcr "KirokuOCR.exe"
+        if (-not (Test-Path $OcrExe)) {
+            Write-Host "  OCR executable not found at $OcrExe. Building OCR with release/build-ocr.ps1..." -ForegroundColor Yellow
+            & powershell -ExecutionPolicy Bypass -File (Join-Path $SCRIPT_DIR "build-ocr.ps1")
+        }
+        if (Test-Path $OcrExe) {
+            $OcrTarget = Join-Path $BackendTarget "ocr\KirokuOCR"
+            New-Item -ItemType Directory -Path $OcrTarget -Force | Out-Null
+            Copy-Item -Path "$DistOcr\*" -Destination $OcrTarget -Recurse -Force
+            $OcrDetectorModel = Join-Path $PROJECT_ROOT "ocr_server\models\comictextdetector.onnx"
+            if (Test-Path $OcrDetectorModel) {
+                $OcrModelsTarget = Join-Path $OcrTarget "_internal\ocr_server\models"
+                New-Item -ItemType Directory -Path $OcrModelsTarget -Force | Out-Null
+                Copy-Item -Path $OcrDetectorModel -Destination $OcrModelsTarget -Force
+            }
+            Write-Host "  Bundled integrated OCR executable into $OcrTarget" -ForegroundColor Green
+        } else {
+            Write-Host "  [WARN] OCR executable not found at $OcrExe; desktop build will proceed without integrated OCR." -ForegroundColor DarkYellow
+        }
+    }
 }
 
 # 6. Verify build artifacts
