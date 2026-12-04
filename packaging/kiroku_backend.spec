@@ -9,6 +9,7 @@ User data, media, SQLite databases, tests, and development docs are NOT bundled.
 """
 
 import os
+import sys
 from pathlib import Path
 
 block_cipher = None
@@ -16,6 +17,12 @@ block_cipher = None
 SPEC_DIR = Path(SPEC).resolve().parent
 PROJECT_ROOT = SPEC_DIR.parent
 BACKEND_DIR = PROJECT_ROOT / "backend"
+
+# Ensure project root and backend/ are on sys.path so collect_submodules("app")
+# discovers all 200+ backend submodules instead of returning [].
+for _p in (str(BACKEND_DIR), str(PROJECT_ROOT)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 

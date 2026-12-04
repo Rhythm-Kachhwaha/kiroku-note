@@ -716,6 +716,39 @@ def merge_morphemes(
                 index += 2
                 continue
 
+        # 3c. All-kana te-form verb split by Sudachi as <1-kana> + って + <auxiliary verb>
+        # e.g. カメラ か って もらった -> カメラ かって もらった
+        if (
+            index + 2 < len(morphemes)
+            and len(head.surface) == 1
+            and "\u3041" <= head.surface <= "\u3096"
+            and bool(head.pos)
+            and head.pos[0] in {"助詞", "名詞"}
+            and morphemes[index + 1].surface == "って"
+            and bool(morphemes[index + 2].pos)
+            and morphemes[index + 2].pos[0] == "動詞"
+            and morphemes[index + 2].lemma in _AUXILIARY_VERBS
+        ):
+            te_m = morphemes[index + 1]
+            cand_surface = head.surface + te_m.surface
+            _TE_LEMMA_HINTS = {"か": "かう", "あ": "あう", "と": "とる", "ま": "まつ", "よ": "よる", "し": "しる", "や": "やる", "の": "のる"}
+            cand_lemma = _TE_LEMMA_HINTS.get(head.surface, cand_surface)
+            merged_te = _merged(head, [te_m], lemma=cand_lemma, normalized=cand_lemma)
+            result.append(
+                Morpheme(
+                    surface=merged_te.surface,
+                    lemma=merged_te.lemma,
+                    reading=merged_te.reading,
+                    pos=("動詞", "一般", "*", "*", "*", "*"),
+                    start=merged_te.start,
+                    end=merged_te.end,
+                    normalized=merged_te.normalized,
+                    is_oov=merged_te.is_oov,
+                )
+            )
+            index += 2
+            continue
+
         # 4. Katakana loanword merging (e.g. スマート + フォン -> スマートフォン)
         if _is_katakana_word(head):
             end = index + 1
@@ -751,7 +784,13 @@ def merge_morphemes(
             continue
 
         # 5. Consecutive noun merging (compound nouns like 地域社会, 高齢者, 情報共有, 個人情報)
-        if _is_noun(head) and not _is_separated(head) and head.surface not in _GENERIC_FORMAL_NOUNS:
+        _head_is_adv_noun = len(head.pos) >= 3 and head.pos[2] == "副詞可能"
+        if (
+            _is_noun(head)
+            and not _is_separated(head)
+            and not _head_is_adv_noun
+            and head.surface not in _GENERIC_FORMAL_NOUNS
+        ):
             is_proper = _is_proper_noun(head)
             end = index + 1
             saw_suffix = False
@@ -767,6 +806,7 @@ def merge_morphemes(
                     and _is_noun(curr)
                     and not _is_proper_noun(curr)
                     and not _is_pronoun(curr)
+                    and not (len(curr.pos) >= 3 and curr.pos[2] == "副詞可能")
                     and curr.surface not in _GENERIC_FORMAL_NOUNS
                     and (
                         (head.surface + curr.surface) in vocab

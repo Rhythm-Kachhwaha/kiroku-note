@@ -278,3 +278,17 @@ def test_audit_regressions_fixed(sudachi):
 
     m_tabecha = merge_morphemes(sudachi.tokenize("食べちゃったの！？"))
     assert [(m.surface, m.lemma) for m in m_tabecha] == [("食べちゃった", "食べる"), ("の", "の"), ("！", "!"), ("？", "?")]
+
+    # 14. Adverbial/time noun + katakana noun must not merge (きょう + リボン),
+    # and all-kana te-form verb before auxiliary verb must not split as か + って
+    m_ribbon = merge_morphemes(sudachi.tokenize("きょうリボンもつけてくれた！"))
+    surfaces_ribbon = [m.surface for m in m_ribbon]
+    assert "きょう" in surfaces_ribbon
+    assert "リボン" in surfaces_ribbon
+    assert "きょうリボン" not in surfaces_ribbon
+
+    m_katte = merge_morphemes(sudachi.tokenize("カメラかってもらった！！"))
+    surfaces_katte = [m.surface for m in m_katte]
+    assert "か" not in surfaces_katte
+    assert "って" not in surfaces_katte
+    assert any(s in surfaces_katte for s in ("かって", "かってもらった"))

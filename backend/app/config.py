@@ -175,9 +175,9 @@ def get_tokenizer_mode(env: dict[str, str] | None = None) -> str:
 def get_sudachi_dictionary_variant(env: dict[str, str] | None = None) -> str:
     """Resolve the selected Sudachi dictionary variant."""
     value = (os.environ if env is None else env).get(
-        "KIROKU_SUDACHI_DICTIONARY", "small"
+        "KIROKU_SUDACHI_DICTIONARY", "core"
     ).strip().lower()
-    return value if value in VALID_SUDACHI_DICTIONARIES else "small"
+    return value if value in VALID_SUDACHI_DICTIONARIES else "core"
 
 
 def get_llm_config_file_path(env: dict[str, str] | None = None) -> Path:
