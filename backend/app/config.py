@@ -162,7 +162,7 @@ DEFAULT_LLM_JLPT_LEVEL = "N3"
 VALID_JLPT_LEVELS = frozenset({"N1", "N2", "N3", "N4", "N5"})
 DEFAULT_LEARNER_JLPT_LEVEL = "N3"
 _JLPT_DIFFICULTY: dict[str, int] = {"N5": 1, "N4": 2, "N3": 3, "N2": 4, "N1": 5}
-VALID_TOKENIZER_MODES = frozenset({"auto", "sudachi", "legacy"})
+VALID_TOKENIZER_MODES = frozenset({"sudachi"})
 VALID_SUDACHI_DICTIONARIES = frozenset({"small", "core"})
 
 

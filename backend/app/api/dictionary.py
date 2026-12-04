@@ -16,11 +16,13 @@ except ImportError:
 
 from app.config import (
     get_dictionary_backend,
+    get_sudachi_dictionary_variant,
     is_yomitan_secondary_enabled,
     load_stored_app_config,
     save_stored_app_config,
 )
 from app.services.dictionary_provider import get_dictionary_db_info
+from app.services.tokenizers.sudachi import get_sudachi_tokenizer
 from app.services.yomitan import reset_dictionary_service
 from kiroku_dictionary.provision import get_provision_status, start_provisioning_in_background
 
@@ -28,18 +30,11 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["dictionary"])
 
-_sudachi_lock = Lock()
-_sudachi_dict = None
-
-
 def _get_sudachi_tokenizer():
-    global _sudachi_dict
-    if Dictionary is None:
+    try:
+        return get_sudachi_tokenizer(get_sudachi_dictionary_variant())._get_tokenizer()
+    except Exception:
         return None
-    with _sudachi_lock:
-        if _sudachi_dict is None:
-            _sudachi_dict = Dictionary()
-        return _sudachi_dict.tokenizer()
 
 
 class TokenInfo(BaseModel):

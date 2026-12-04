@@ -1503,7 +1503,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ text, mode: "C", merge: true }),
-            signal: AbortSignal.timeout(8000)
+            signal: AbortSignal.timeout(25000)
           });
           if (cloudResp.ok) {
             const tokData = await cloudResp.json();
@@ -2312,7 +2312,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify({ code, state }),
-                  signal: AbortSignal.timeout(8000)
+                  signal: AbortSignal.timeout(25000)
                 });
                 const exData = await exRes.json().catch(() => ({}));
                 if (exRes.ok && exData && exData.token) {

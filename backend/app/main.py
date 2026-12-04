@@ -348,6 +348,12 @@ async def lifespan(app: FastAPI):
     except Exception as exc:
         log.warning("Startup PDF cleanup notice: %s", exc)
 
+    # Pre-warm Sudachi dictionary so first /api/tokenize or /api/subtitle/annotate has no cold-load delay
+    try:
+        get_tokenizer_status()
+    except Exception as exc:
+        log.warning("Startup Sudachi pre-warm notice: %s", exc)
+
     # On Kiroku backend startup: if OCR addon is installed, trigger one non-blocking start attempt
     pm = OcrProcessManager.get_instance()
     if pm.is_installed():

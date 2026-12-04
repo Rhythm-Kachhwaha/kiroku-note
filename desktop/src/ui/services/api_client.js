@@ -843,7 +843,7 @@ export class ApiClient {
       const apiRes = await this.request('/api/tokenize', {
         method: 'POST',
         body: merge ? { text: trimmed, mode, merge: true } : { text: trimmed, mode },
-        timeoutMs: 8000
+        timeoutMs: 25000
       });
       if (apiRes && Array.isArray(apiRes.tokens) && apiRes.tokens.length > 0) {
         return apiRes;

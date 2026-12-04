@@ -4683,10 +4683,17 @@ export class MangaView {
 
     const hitBubble = e.target.closest('.manga-bubble-hitbox');
     this.pointerEventSupported = true;
+    // Prune stale pointers if we're idle or if this is a mouse pointer (mouse only has 1 pointer)
+    if (this.interactionState === 'idle' || e.pointerType === 'mouse') {
+      this.activePointers.clear();
+    }
     this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
     if (this.activePointers.size === 1) {
       this.interactionState = 'single-pointer';
+      try {
+        e.target.setPointerCapture?.(e.pointerId);
+      } catch (_) {}
       if (hitBubble) {
         this._pendingBubbleTap = {
           el: hitBubble,
@@ -4697,9 +4704,6 @@ export class MangaView {
         return;
       }
       this._pendingBubbleTap = null;
-      try {
-        e.target.setPointerCapture?.(e.pointerId);
-      } catch (_) {}
       this.handleMouseDown(e);
     } else if (this.activePointers.size >= 2) {
       if (this._pendingBubbleTap) {

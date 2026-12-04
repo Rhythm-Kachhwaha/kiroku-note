@@ -5022,7 +5022,7 @@ app.all('*', async (c) => {
 export async function handleScheduled(event, env, ctx) {
   const renderBase = (env?.RENDER_BACKEND_URL || 'https://kiroku-backend-h0lv.onrender.com').replace(/\/$/, '');
   try {
-    await fetch(`${renderBase}/api/health`, { signal: AbortSignal.timeout(6000) });
+    await fetch(`${renderBase}/api/health`, { signal: AbortSignal.timeout(20000) });
   } catch (err) {
     console.warn('[Cron] Render keepalive ping:', err.message);
   }
