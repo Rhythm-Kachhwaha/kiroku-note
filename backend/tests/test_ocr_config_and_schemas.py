@@ -80,3 +80,20 @@ def test_ocr_recognize_response_schema():
     assert resp.device == "cpu"
     assert resp.duration_ms == 250.5
     assert resp.error is None
+
+
+def test_resolve_ocr_exe_path_localappdata_onedir(tmp_path, monkeypatch):
+    from pathlib import Path
+    from app import config as app_config
+
+    monkeypatch.setattr(app_config.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(app_config.sys, "executable", str(tmp_path / "app" / "KirokuNote.exe"), raising=False)
+    monkeypatch.setattr(app_config, "_get_registry_install_paths", lambda: [])
+
+    local_appdata = tmp_path / "LocalAppData"
+    ocr_exe = local_appdata / app_config.APP_NAME / "ocr" / "KirokuOCR" / "KirokuOCR.exe"
+    ocr_exe.parent.mkdir(parents=True, exist_ok=True)
+    ocr_exe.write_text("stub", encoding="utf-8")
+
+    resolved = app_config.resolve_ocr_exe_path(env={"LOCALAPPDATA": str(local_appdata)})
+    assert resolved == Path(ocr_exe)

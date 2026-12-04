@@ -729,6 +729,7 @@ def resolve_ocr_exe_path(env: dict[str, str] | None = None) -> Path | None:
             base_local = Path.home() / "AppData" / "Local"
 
         candidates.append(base_local / APP_NAME / "ocr" / "KirokuOCR.exe")
+        candidates.append(base_local / APP_NAME / "ocr" / "KirokuOCR" / "KirokuOCR.exe")
         candidates.append(base_local / APP_NAME / "KirokuOCR.exe")
         candidates.append(base_local / APP_NAME / "KirokuOCR" / "KirokuOCR.exe")
         candidates.append(base_local / "Programs" / "Kiroku Note" / "KirokuOCR.exe")
