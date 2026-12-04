@@ -10,7 +10,7 @@
 import { apiClient } from '../services/api_client.js';
 import { escapeHtml } from '../utils/sanitizer.js';
 import * as wanakana from '../lib/wanakana.js';
-import { getUniversalJlptLevel, getCachedJlptLevel, getUniversalAnkiDeck, setUniversalAnkiDeck } from '../utils/learner.js';
+import { getUniversalJlptLevel, getCachedJlptLevel, getUniversalAnkiDeck, setUniversalAnkiDeck, normalizeDeckList } from '../utils/learner.js';
 import { VocabInventoryComponent } from './vocab/vocab_inventory.js';
 import './vocab_watch.js';
 
@@ -150,7 +150,8 @@ export class VocabMainView {
         if (cached) {
           const parsed = JSON.parse(cached);
           if (Array.isArray(parsed) && parsed.length > 0) {
-            this.ankiDecks = parsed;
+            const normalized = normalizeDeckList(parsed);
+            if (normalized.length > 0) this.ankiDecks = normalized;
           }
         }
       } catch (err) {
@@ -777,10 +778,9 @@ export class VocabMainView {
 
         const preferredDeck = await getUniversalAnkiDeck();
         if (metaSeq !== this._metadataSeq || this._isUnmounted) return;
-        const baseDecks = isConnected
-          ? Array.from(new Set(fetchedDecks))
-          : Array.from(new Set([...cachedDecks, ...fetchedDecks, ...(preferredDeck ? [preferredDeck] : [])]));
-        const combinedDecks = baseDecks.filter(Boolean);
+        const combinedDecks = isConnected
+          ? normalizeDeckList(fetchedDecks)
+          : normalizeDeckList([...cachedDecks, ...fetchedDecks, ...(preferredDeck ? [preferredDeck] : [])]);
         if (combinedDecks.length > 0) {
           this.ankiDecks = combinedDecks;
           if (isConnected && typeof localStorage !== 'undefined') {

@@ -789,22 +789,22 @@ async function loadDecks() {
         }
       } catch (_) {}
 
-      if (lastDeck && !decks.includes(lastDeck)) {
-        decks.push(lastDeck);
+      if (lastDeck && !deckList.includes(lastDeck)) {
+        deckList.push(lastDeck);
         const opt = document.createElement("option");
         opt.value = lastDeck;
         opt.textContent = lastDeck;
         fieldDeckSelect.append(opt);
       }
 
-      // Prioritize stored lastDeck if present in decks, otherwise currentSelected if present, then Default or first deck
+      // Prioritize stored lastDeck if present in deckList, otherwise currentSelected if present, then Default or first deck
       let targetDeck = "";
-      if (lastDeck && decks.includes(lastDeck)) {
+      if (lastDeck && deckList.includes(lastDeck)) {
         targetDeck = lastDeck;
-      } else if (currentSelected && decks.includes(currentSelected)) {
+      } else if (currentSelected && deckList.includes(currentSelected)) {
         targetDeck = currentSelected;
       } else {
-        targetDeck = decks[0] || "";
+        targetDeck = deckList[0] || "";
       }
 
       fieldDeckSelect.value = targetDeck;

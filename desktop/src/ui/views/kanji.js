@@ -6,7 +6,7 @@
 
 import { apiClient } from '../services/api_client.js';
 import { renderAssetSlot } from '../assets_map.js';
-import { getUniversalJlptLevel, getCachedJlptLevel, getUniversalAnkiDeck, setUniversalAnkiDeck } from '../utils/learner.js';
+import { getUniversalJlptLevel, getCachedJlptLevel, getUniversalAnkiDeck, setUniversalAnkiDeck, normalizeDeckList } from '../utils/learner.js';
 
 export class KanjiView {
   constructor(router) {
@@ -88,7 +88,7 @@ export class KanjiView {
         if (cached) {
           const parsed = JSON.parse(cached);
           if (Array.isArray(parsed)) {
-            parsed.forEach((d) => d && decks.add(d));
+            normalizeDeckList(parsed).forEach((d) => decks.add(d));
           }
         }
       } catch (err) {
@@ -106,7 +106,7 @@ export class KanjiView {
         decks.clear();
       }
       if (Array.isArray(fetched) && fetched.length > 0) {
-        fetched.forEach((d) => d && decks.add(d));
+        normalizeDeckList(fetched).forEach((d) => decks.add(d));
       }
     } catch (err) {
       console.debug('[Kanji] Failed to fetch live Anki decks (offline):', err);

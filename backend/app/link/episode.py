@@ -1575,7 +1575,10 @@ class EpisodeService:
         if hasattr(self, "_inspection_cache") and cache_key in self._inspection_cache:
             cached_res = copy.deepcopy(self._inspection_cache[cache_key])
             if live_known and isinstance(cached_res.get("missed_words"), list):
-                cached_res["missed_words"] = [w for w in cached_res["missed_words"] if w.get("word") not in live_known]
+                cached_res["missed_words"] = [
+                    w for w in cached_res["missed_words"]
+                    if w.get("word") not in live_known and (not w.get("surface") or w.get("surface") not in live_known)
+                ]
             return cached_res
 
         # 2. Fast persistent SQLite inspection cache (re-filtered against live known/mined words)
@@ -1586,7 +1589,10 @@ class EpisodeService:
             self._inspection_cache[cache_key] = cached_inspection
             cached_res = copy.deepcopy(cached_inspection)
             if live_known and isinstance(cached_res.get("missed_words"), list):
-                cached_res["missed_words"] = [w for w in cached_res["missed_words"] if w.get("word") not in live_known]
+                cached_res["missed_words"] = [
+                    w for w in cached_res["missed_words"]
+                    if w.get("word") not in live_known and (not w.get("surface") or w.get("surface") not in live_known)
+                ]
             return cached_res
 
         rec = get_episode_record(cue_hash)

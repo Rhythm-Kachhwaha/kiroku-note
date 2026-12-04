@@ -8,7 +8,7 @@
 import { apiClient } from '../services/api_client.js';
 import { studyClient } from '../services/study_client.js';
 import { renderAssetSlot } from '../assets_map.js';
-import { getUniversalJlptLevel, setUniversalJlptLevel, getUniversalAnkiDeck, setUniversalAnkiDeck } from '../utils/learner.js';
+import { getUniversalJlptLevel, setUniversalJlptLevel, getUniversalAnkiDeck, setUniversalAnkiDeck, normalizeDeckList } from '../utils/learner.js';
 import { escapeHtml } from '../utils/sanitizer.js';
 import { AuthModal } from '../components/auth_modal.js';
 import { isCloudWebMode } from '../utils/platform.js';
@@ -1927,8 +1927,8 @@ export class SettingsView {
       }
 
       const decks = isConnected
-        ? Array.from(new Set(rawDecks.map((d) => String(d).trim()).filter(Boolean)))
-        : Array.from(new Set([...cachedDecks, ...rawDecks].map((d) => String(d).trim()).filter(Boolean)));
+        ? normalizeDeckList(rawDecks)
+        : normalizeDeckList([...cachedDecks, ...rawDecks]);
 
       if (isConnected && typeof localStorage !== 'undefined') {
         try {

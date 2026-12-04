@@ -302,6 +302,26 @@ export async function setUniversalAnkiDeck(deckName) {
 }
 
 let _inFlightDeckRefresh = null;
+export function extractDeckName(d) {
+  if (!d) return '';
+  if (typeof d === 'string') {
+    const trimmed = d.trim();
+    return trimmed === '[object Object]' ? '' : trimmed;
+  }
+  if (typeof d === 'object') {
+    const name = d.name ?? d.deck_name ?? d.title ?? '';
+    if (typeof name !== 'string') return '';
+    const trimmed = name.trim();
+    return trimmed === '[object Object]' ? '' : trimmed;
+  }
+  return '';
+}
+
+export function normalizeDeckList(rawDecks) {
+  if (!Array.isArray(rawDecks)) return [];
+  return Array.from(new Set(rawDecks.map(extractDeckName).filter(Boolean)));
+}
+
 let _wasAnkiOffline = false;
 
 export async function refreshAnkiDecks() {
@@ -319,7 +339,7 @@ export async function refreshAnkiDecks() {
           apiClient.syncAllPendingCards().catch(() => {});
         }
         _wasAnkiOffline = false;
-        const liveDecks = Array.from(new Set(rawDecks.map((d) => String(d).trim()).filter(Boolean)));
+        const liveDecks = normalizeDeckList(rawDecks);
         if (typeof localStorage !== 'undefined') {
           try {
             localStorage.setItem('kiroku:cached-anki-decks', JSON.stringify(liveDecks));
