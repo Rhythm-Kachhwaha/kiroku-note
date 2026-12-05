@@ -56,6 +56,7 @@ export class VocabMainView {
     this._annotateSeq = 0;
     this._imageLookupSeq = 0;
     this._lastImageLookupTerm = null;
+    this._irasutoyaCache = new Map();
     this.quickAddImage = null;
     this.quickAddImagePreviewUrl = null;
     this.quickAddImageDismissed = false;
@@ -479,22 +480,22 @@ export class VocabMainView {
                         <span>Unsaved</span>
                       </span>
                     </div>
-                    <div class="anki-sync-status-pill font-mono" id="anki-sync-status" style="display: none;"></div>
+                    <div class="mining-header-right">
+                      <div class="quickadd-image-preview-wrap" id="quickadd-image-preview-wrap" style="display: none;">
+                        <img id="quickadd-image-preview" class="quickadd-image-preview" alt="Illustration preview" />
+                        <button type="button" class="quickadd-image-clear-btn" id="btn-quickadd-clear-image" title="Dismiss illustration" aria-label="Dismiss illustration">
+                          <svg viewBox="0 0 24 24" width="11" height="11" fill="currentColor">
+                            <path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/>
+                          </svg>
+                        </button>
+                      </div>
+                      <div class="anki-sync-status-pill font-mono" id="anki-sync-status" style="display: none;"></div>
+                    </div>
                   </div>
 
                   <!-- Hidden inputs for data contracts -->
                   <input type="hidden" id="input-expression" value="" />
                   <input type="hidden" id="input-reading" value="" />
-
-                  <!-- Illustration Preview (Irasutoya auto-fetch with dismiss) -->
-                  <div class="quickadd-image-preview-wrap" id="quickadd-image-preview-wrap" style="display: none;">
-                    <img id="quickadd-image-preview" class="quickadd-image-preview" alt="Illustration preview" />
-                    <button type="button" class="quickadd-image-clear-btn" id="btn-quickadd-clear-image" title="Dismiss illustration" aria-label="Dismiss illustration">
-                      <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
-                        <path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/>
-                      </svg>
-                    </button>
-                  </div>
 
                   <!-- Meaning Field -->
                   <div class="form-field">
@@ -1601,16 +1602,8 @@ export class VocabMainView {
         btn.disabled = true;
         btn.textContent = 'Sending...';
         try {
-          let quickAddImg = '';
-          if (isCloudWebMode()) {
-            const ira = await apiClient.request('/api/irasutoya/lookup', {
-              query: { term: rawExpr },
-              timeoutMs: 2500
-            }).catch(() => null);
-            if (ira?.found && (ira.url || ira.filename)) {
-              quickAddImg = ira.url || ira.filename;
-            }
-          }
+          const cachedIra = this._irasutoyaCache?.get(rawExpr);
+          const quickAddImg = (cachedIra?.found && isCloudWebMode()) ? (cachedIra.url || cachedIra.filename || '') : '';
           const payload = {
             expression: rawExpr,
             reading: item.reading || rawExpr,
@@ -2004,10 +1997,20 @@ export class VocabMainView {
     if (!clean) return;
     const seq = ++this._imageLookupSeq;
     try {
-      const data = await apiClient.request('/api/irasutoya/lookup', {
-        query: { term: clean },
-        timeoutMs: 4000
-      });
+      let data = this._irasutoyaCache.get(clean);
+      if (!data) {
+        data = await apiClient.request('/api/irasutoya/lookup', {
+          query: { term: clean },
+          timeoutMs: 3000
+        });
+        if (data) {
+          if (this._irasutoyaCache.size >= 100) {
+            const firstKey = this._irasutoyaCache.keys().next().value;
+            this._irasutoyaCache.delete(firstKey);
+          }
+          this._irasutoyaCache.set(clean, data);
+        }
+      }
       if (
         this._isUnmounted ||
         seq !== this._imageLookupSeq ||
