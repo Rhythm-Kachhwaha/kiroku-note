@@ -10,7 +10,7 @@
 import { apiClient } from '../services/api_client.js';
 import { escapeHtml } from '../utils/sanitizer.js';
 import * as wanakana from '../lib/wanakana.js';
-import { getUniversalJlptLevel, getCachedJlptLevel, getUniversalAnkiDeck, setUniversalAnkiDeck, refreshUniversalAnkiDeck, normalizeDeckList } from '../utils/learner.js';
+import { getUniversalJlptLevel, getCachedJlptLevel, getUniversalAnkiDeck, setUniversalAnkiDeck, refreshUniversalAnkiDeck, normalizeDeckList, isCloudWebMode } from '../utils/learner.js';
 import { VocabInventoryComponent } from './vocab/vocab_inventory.js';
 import './vocab_watch.js';
 
@@ -54,6 +54,11 @@ export class VocabMainView {
     this._metadataSeq = 0;
     this._searchSeq = 0;
     this._annotateSeq = 0;
+    this._imageLookupSeq = 0;
+    this._lastImageLookupTerm = null;
+    this.quickAddImage = null;
+    this.quickAddImagePreviewUrl = null;
+    this.quickAddImageDismissed = false;
   }
 
   async mount(container) {
@@ -481,6 +486,16 @@ export class VocabMainView {
                   <input type="hidden" id="input-expression" value="" />
                   <input type="hidden" id="input-reading" value="" />
 
+                  <!-- Illustration Preview (Irasutoya auto-fetch with dismiss) -->
+                  <div class="quickadd-image-preview-wrap" id="quickadd-image-preview-wrap" style="display: none;">
+                    <img id="quickadd-image-preview" class="quickadd-image-preview" alt="Illustration preview" />
+                    <button type="button" class="quickadd-image-clear-btn" id="btn-quickadd-clear-image" title="Dismiss illustration" aria-label="Dismiss illustration">
+                      <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
+                        <path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/>
+                      </svg>
+                    </button>
+                  </div>
+
                   <!-- Meaning Field -->
                   <div class="form-field">
                     <label for="input-meaning" class="font-sans">Meaning and gloss</label>
@@ -747,6 +762,11 @@ export class VocabMainView {
 
   clearDraft() {
     this.draftState = null;
+    this.quickAddImage = null;
+    this.quickAddImagePreviewUrl = null;
+    this.quickAddImageDismissed = false;
+    this._lastImageLookupTerm = null;
+    this._updateQuickAddImageUi();
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
         window.localStorage.removeItem(DRAFT_STORAGE_KEY);
@@ -898,6 +918,16 @@ export class VocabMainView {
     }
     if (btnCloseQuickAdd) {
       btnCloseQuickAdd.addEventListener('click', () => toggleQuickAdd(false));
+    }
+
+    const btnClearQuickAddImage = document.getElementById('btn-quickadd-clear-image');
+    if (btnClearQuickAddImage) {
+      btnClearQuickAddImage.addEventListener('click', () => {
+        this.quickAddImage = null;
+        this.quickAddImagePreviewUrl = null;
+        this.quickAddImageDismissed = true;
+        this._updateQuickAddImageUi();
+      });
     }
 
     // Collapsed "Annotate a passage" section
@@ -1571,12 +1601,23 @@ export class VocabMainView {
         btn.disabled = true;
         btn.textContent = 'Sending...';
         try {
+          let quickAddImg = '';
+          if (isCloudWebMode()) {
+            const ira = await apiClient.request('/api/irasutoya/lookup', {
+              query: { term: rawExpr },
+              timeoutMs: 2500
+            }).catch(() => null);
+            if (ira?.found && (ira.url || ira.filename)) {
+              quickAddImg = ira.url || ira.filename;
+            }
+          }
           const payload = {
             expression: rawExpr,
             reading: item.reading || rawExpr,
             meaning: item.meaning || item.gloss || (item.definitions && item.definitions.join('; ')) || '',
             example_sentence: item.example_sentence || item.sentence || '',
             example_translation: item.example_translation || item.sentence_translation || '',
+            image: quickAddImg,
             deck_name: selectedDeck,
             source_type: 'quick_add',
             tags: 'kiroku,quick_add'
@@ -1647,6 +1688,15 @@ export class VocabMainView {
 
     if (heroExpr) {
       heroExpr.innerHTML = `${escapeHtml(expr)}<rt id="hero-reading" class="font-japanese">${escapeHtml(reading)}</rt>`;
+    }
+
+    if (expr && expr !== this._lastImageLookupTerm) {
+      this._lastImageLookupTerm = expr;
+      this.quickAddImage = null;
+      this.quickAddImagePreviewUrl = null;
+      this.quickAddImageDismissed = false;
+      this._updateQuickAddImageUi();
+      this._fetchQuickAddImage(expr);
     }
 
     if (heroMeta) heroMeta.style.display = 'flex';
@@ -1850,6 +1900,8 @@ export class VocabMainView {
       example_sentence: document.getElementById('input-sentence')?.value?.trim() || '',
       example_translation: document.getElementById('input-translation')?.value?.trim() || '',
       notes: document.getElementById('input-notes')?.value?.trim() || '',
+      image: this.quickAddImage || '',
+      skip_auto_image: Boolean(this.quickAddImageDismissed),
       deck_name: selectedDeck,
       tags: document.getElementById('input-tags')?.value?.trim() || 'kiroku'
     };
@@ -1928,6 +1980,55 @@ export class VocabMainView {
         btn.classList.remove('is-stamping');
         if (!savedOrDup) btn.disabled = false;
       }
+    }
+  }
+
+  _updateQuickAddImageUi() {
+    const wrap = document.getElementById('quickadd-image-preview-wrap');
+    const img = document.getElementById('quickadd-image-preview');
+    if (!wrap || !img) return;
+    if (this.quickAddImagePreviewUrl && !this.quickAddImageDismissed) {
+      img.onerror = () => {
+        wrap.style.display = 'none';
+      };
+      img.src = this.quickAddImagePreviewUrl;
+      wrap.style.display = 'flex';
+    } else {
+      img.removeAttribute('src');
+      wrap.style.display = 'none';
+    }
+  }
+
+  async _fetchQuickAddImage(term) {
+    const clean = String(term || '').trim();
+    if (!clean) return;
+    const seq = ++this._imageLookupSeq;
+    try {
+      const data = await apiClient.request('/api/irasutoya/lookup', {
+        query: { term: clean },
+        timeoutMs: 4000
+      });
+      if (
+        this._isUnmounted ||
+        seq !== this._imageLookupSeq ||
+        this.quickAddImageDismissed ||
+        !data?.found ||
+        (!data.filename && !data.url)
+      ) {
+        return;
+      }
+      if (isCloudWebMode()) {
+        this.quickAddImage = data.url || data.filename || '';
+        this.quickAddImagePreviewUrl = data.url || data.media_url || '';
+      } else {
+        const info = await apiClient.getBackendInfo().catch(() => ({ host: '127.0.0.1', port: 21828 }));
+        const base = `http://${info?.host || '127.0.0.1'}:${info?.port || 21828}`;
+        this.quickAddImage = data.filename || data.url || '';
+        this.quickAddImagePreviewUrl = data.media_url ? `${base}${data.media_url}` : (data.url || '');
+      }
+      this._updateQuickAddImageUi();
+    } catch (_) {
+      // Non-critical preview lookup; card saving still works without image
     }
   }
 

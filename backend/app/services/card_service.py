@@ -278,6 +278,12 @@ class CardService:
                 image_val = storage.save_media(raw_image, media_type="image")
             except Exception as err:
                 logger.warning("Failed to save image media during card save: %s", err)
+        elif image_val.startswith("http://") or image_val.startswith("https://"):
+            try:
+                from app.services.irasutoya_service import IrasutoyaService
+                image_val = IrasutoyaService().ensure_local_image(image_val, media_dir=storage.media_dir)
+            except Exception as err:
+                logger.warning("Failed to cache remote image URL during card save: %s", err)
 
         if (
             not image_val
@@ -483,6 +489,13 @@ class CardService:
                     img_bytes = storage.get_media_bytes(clean_img)
                 except Exception as err:
                     logger.warning("Failed to save raw data URL image: %s", err)
+            elif not img_bytes and (card.image.startswith("http://") or card.image.startswith("https://")):
+                try:
+                    from app.services.irasutoya_service import IrasutoyaService
+                    clean_img = IrasutoyaService().ensure_local_image(card.image, media_dir=storage.media_dir)
+                    img_bytes = storage.get_media_bytes(clean_img)
+                except Exception as err:
+                    logger.warning("Failed to cache remote image URL for Anki: %s", err)
             if img_bytes:
                 clean_image_file = clean_img
                 try:

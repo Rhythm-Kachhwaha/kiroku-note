@@ -16,6 +16,7 @@ RUN pip install --no-cache-dir -r /app/requirements.txt
 
 COPY kiroku_dictionary /app/kiroku_dictionary
 COPY kiroku_cloud_queue /app/kiroku_cloud_queue
+COPY data/irasutoya /app/data/irasutoya
 COPY backend /app/backend
 
 WORKDIR /app/backend

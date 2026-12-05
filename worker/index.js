@@ -4959,6 +4959,7 @@ app.all('/api/*', async (c) => {
     url.pathname.startsWith('/api/vocab/coverage') ||
     url.pathname.startsWith('/api/vocab/daily-word') ||
     url.pathname.startsWith('/api/vocab-practice/categories') ||
+    url.pathname.startsWith('/api/irasutoya/lookup') ||
     url.pathname.startsWith('/api/kanji/strokes') ||
     url.pathname.startsWith('/api/kanji/browse') ||
     url.pathname.startsWith('/api/kanji/study-list') ||

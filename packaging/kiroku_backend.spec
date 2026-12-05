@@ -96,6 +96,10 @@ GRAMMAR_DB = DATA_DIR / "grammar_reference.sqlite"
 if GRAMMAR_DB.exists() and (str(GRAMMAR_DB), os.path.join("app", "data")) not in datas:
     datas.append((str(GRAMMAR_DB), os.path.join("app", "data")))
 
+IRASUTOYA_INDEX = PROJECT_ROOT / "data" / "irasutoya" / "index.json"
+if IRASUTOYA_INDEX.exists():
+    datas.append((str(IRASUTOYA_INDEX), os.path.join("data", "irasutoya")))
+
 # Standalone prebuilt local dictionary SQLite database (if present)
 DICT_DB = PROJECT_ROOT / "kiroku_dict.sqlite"
 if DICT_DB.exists() and (str(DICT_DB), ".") not in datas:
