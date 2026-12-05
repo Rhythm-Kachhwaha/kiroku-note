@@ -758,14 +758,24 @@ class CloudSyncService:
                                         (pid,),
                                     )
                                     continue
+                                if ml == 0 and dc == 0:
+                                    conn.execute(
+                                        """UPDATE grammar_points
+                                           SET mastery_score = 0.0,
+                                               drill_count = 0,
+                                               status = 'new'
+                                           WHERE pattern_key = ?""",
+                                        (pid,),
+                                    )
+                                    continue
                                 norm_score = ml / 100.0 if ml > 1.0 else ml
                                 conn.execute(
                                     """UPDATE grammar_points
-                                       SET mastery_score = MAX(mastery_score, ?),
+                                       SET mastery_score = ?,
                                            drill_count = MAX(drill_count, ?),
-                                           status = CASE WHEN ? >= 80 THEN 'mastered' WHEN status = 'new' THEN 'learning' ELSE status END
+                                           status = CASE WHEN ? >= 80 THEN 'known' WHEN ? > 0 OR ? > 0 THEN 'learning' ELSE status END
                                        WHERE pattern_key = ?""",
-                                    (norm_score, dc, ml, pid),
+                                    (norm_score, dc, ml, ml, dc, pid),
                                 )
             except Exception as e:
                 logger.debug("Progress pull notice: %s", e)

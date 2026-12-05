@@ -10,7 +10,7 @@
 import { apiClient } from '../services/api_client.js';
 import { escapeHtml } from '../utils/sanitizer.js';
 import * as wanakana from '../lib/wanakana.js';
-import { getUniversalJlptLevel, getCachedJlptLevel, getUniversalAnkiDeck, setUniversalAnkiDeck, normalizeDeckList } from '../utils/learner.js';
+import { getUniversalJlptLevel, getCachedJlptLevel, getUniversalAnkiDeck, setUniversalAnkiDeck, refreshUniversalAnkiDeck, normalizeDeckList } from '../utils/learner.js';
 import { VocabInventoryComponent } from './vocab/vocab_inventory.js';
 import './vocab_watch.js';
 
@@ -42,7 +42,7 @@ export class VocabMainView {
       shouldKnow: true,
       known: true
     };
-    this.quickAddOpen = true;
+    this.quickAddOpen = (typeof window !== 'undefined' && window.innerWidth <= 768) ? false : true;
     this._levelListener = null;
     this._authListener = null;
     this._deckListener = null;
@@ -296,7 +296,7 @@ export class VocabMainView {
 
           <!-- Workspace Toolbar (Quick Add toggle positioned above dock, below fixed search bar) -->
           <div class="vocab-workspace-toolbar">
-            <button type="button" class="vocab-quick-add-toggle-btn is-open" id="btn-toggle-quick-add" title="Toggle Quick Add side panel">
+            <button type="button" class="vocab-quick-add-toggle-btn ${this.quickAddOpen ? 'is-open' : ''}" id="btn-toggle-quick-add" title="Toggle Quick Add side panel">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
                 <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/>
               </svg>
@@ -451,7 +451,7 @@ export class VocabMainView {
             </div>
 
             <!-- Right Pane: Dedicated Quick Add Side Panel (matching extension UI) -->
-            <aside class="vocab-quick-add-dock" id="vocab-quick-add-dock" aria-label="Quick Add Side Panel">
+            <aside class="vocab-quick-add-dock ${this.quickAddOpen ? '' : 'is-collapsed'}" id="vocab-quick-add-dock" aria-label="Quick Add Side Panel">
               <div class="quick-add-dock-inner">
                 <div class="quick-add-dock-header">
                   <h2 class="dock-title">Quick Add</h2>
@@ -776,7 +776,11 @@ export class VocabMainView {
           }
         }
 
-        const preferredDeck = await getUniversalAnkiDeck();
+        let preferredDeck = await getUniversalAnkiDeck();
+        if (!isConnected && (!preferredDeck || preferredDeck === 'Default')) {
+          const refreshedDeck = await refreshUniversalAnkiDeck();
+          if (refreshedDeck) preferredDeck = refreshedDeck;
+        }
         if (metaSeq !== this._metadataSeq || this._isUnmounted) return;
         const combinedDecks = isConnected
           ? normalizeDeckList(fetchedDecks)

@@ -2841,7 +2841,10 @@ app.delete('/api/known-words/mark/:word', async (c, next) => {
   const userId = auth.user.sub;
   const word = decodeURIComponent(c.req.param('word') || '').trim();
   await initTursoSchema(c);
-  await queryTurso(c, `DELETE FROM user_known_words WHERE user_id = ? AND word = ?`, [userId, word]);
+  await executeTursoTransaction(c, [
+    { sql: `DELETE FROM user_known_words WHERE user_id = ? AND word = ?`, args: [userId, word] },
+    { sql: `DELETE FROM user_kanji_progress WHERE user_id = ? AND kanji_char = ?`, args: [userId, word] },
+  ]);
   return c.json({ ok: true, word, status: 'unknown' });
 });
 
@@ -3309,14 +3312,17 @@ app.post('/api/user/progress/sync', async (c, next) => {
   for (const gr of (Array.isArray(body?.grammar_reviews) ? body.grammar_reviews : [])) {
     const pid = String(gr?.point_id || gr?.pattern_key || '').trim();
     if (!pid) continue;
+    const ml = Number(gr?.mastery_level ?? 0);
+    const cc = Number(gr?.consecutive_correct ?? 0);
+    const ls = Number(gr?.last_studied_at || nowTs);
     stmts.push({
       sql: `INSERT INTO user_grammar_progress (user_id, point_id, mastery_level, consecutive_correct, last_studied_at)
             VALUES (?, ?, ?, ?, ?)
             ON CONFLICT (user_id, point_id) DO UPDATE SET
-              mastery_level = MAX(user_grammar_progress.mastery_level, excluded.mastery_level),
-              consecutive_correct = MAX(user_grammar_progress.consecutive_correct, excluded.consecutive_correct),
+              mastery_level = CASE WHEN excluded.last_studied_at >= COALESCE(user_grammar_progress.last_studied_at, 0) THEN excluded.mastery_level ELSE user_grammar_progress.mastery_level END,
+              consecutive_correct = CASE WHEN excluded.last_studied_at >= COALESCE(user_grammar_progress.last_studied_at, 0) THEN excluded.consecutive_correct ELSE user_grammar_progress.consecutive_correct END,
               last_studied_at = MAX(COALESCE(user_grammar_progress.last_studied_at, 0), excluded.last_studied_at)`,
-      args: [userId, pid, Number(gr?.mastery_level || 0), Number(gr?.consecutive_correct || 0), Number(gr?.last_studied_at || nowTs)],
+      args: [userId, pid, ml, cc, ls],
     });
   }
   if (eventId) {
@@ -3425,7 +3431,7 @@ app.get('/api/user/progress/pull', async (c, next) => {
     { sql: `SELECT kanji_char, mastery_flags, accuracy_percent, review_count, last_practiced_at FROM user_kanji_progress WHERE user_id = ?`, args: [userId] },
     { sql: `SELECT anki_deck, learner_level, prefs_json, updated_at FROM user_preferences WHERE user_id = ? LIMIT 1`, args: [userId] },
     { sql: `SELECT point_id, mastery_level, consecutive_correct, last_studied_at FROM user_grammar_progress WHERE user_id = ?`, args: [userId] },
-    { sql: `SELECT point_id, mastery_level, consecutive_correct, last_studied_at FROM grammar_reviews WHERE user_id = ? AND mastery_level >= 0`, args: [userId] },
+    { sql: `SELECT point_id, mastery_level, consecutive_correct, last_studied_at FROM grammar_reviews WHERE user_id = ?`, args: [userId] },
   ]);
 
   const knownWords = (txRes?.[0]?.rows || []).map(r => ({
@@ -3867,19 +3873,60 @@ function _overlayGrammarList(list, grMap) {
     const g = grMap.get(key);
     if (g.mastery_level < 0) {
       p.status = 'ignored';
+      p.pipeline_status = 'unseen';
+      p.mastery_score = 0;
+      p.drill_count = 0;
       continue;
     }
     p.mastery_score = g.mastery_level > 1 ? g.mastery_level / 100 : g.mastery_level;
-    p.drill_count = Math.max(Number(p.drill_count || 0), g.consecutive_correct);
-    p.status = g.mastery_level >= 80 ? 'mastered' : (g.mastery_level > 0 || g.consecutive_correct > 0) ? 'learning' : p.status;
+    p.drill_count = g.consecutive_correct;
+    if (g.mastery_level >= 80) {
+      p.status = 'known';
+      p.pipeline_status = 'mastered';
+    } else if (g.mastery_level > 0 || g.consecutive_correct > 0) {
+      p.status = 'learning';
+      p.pipeline_status = 'encountered';
+    } else {
+      p.status = 'new';
+      p.pipeline_status = 'unseen';
+    }
+  }
+}
+
+function _overlayGrammarRoadmap(data, grMap) {
+  if (!data || typeof data !== 'object' || grMap.size === 0) return;
+  const groups = Array.isArray(data.stages) ? data.stages : (Array.isArray(data.hubs) ? data.hubs : []);
+  for (const grp of groups) {
+    if (!Array.isArray(grp?.points)) continue;
+    _overlayGrammarList(grp.points, grMap);
+    let mastered = 0;
+    let encountered = 0;
+    let masterySum = 0;
+    for (const pt of grp.points) {
+      const st = pt?.pipeline_status;
+      if (st === 'mastered') {
+        mastered++;
+        encountered++;
+      } else if (st === 'encountered' || Number(pt?.seen_count || 0) > 0) {
+        encountered++;
+      }
+      const ms = Number(pt?.mastery_score || 0);
+      masterySum += ms <= 1 ? ms * 100 : ms;
+    }
+    const total = grp.points.length;
+    if (!grp.stats || typeof grp.stats !== 'object') grp.stats = {};
+    grp.stats.total_points = total;
+    grp.stats.mastered_points = mastered;
+    grp.stats.encountered_points = encountered;
+    grp.stats.avg_mastery_pct = total > 0 ? Math.round(masterySum / total) : 0;
   }
 }
 
 async function _getGrammarReviewMap(c, userId) {
   await initTursoSchema(c);
   const [grRes, ugpRes] = await Promise.all([
-    queryTurso(c, `SELECT point_id, mastery_level, consecutive_correct FROM grammar_reviews WHERE user_id = ?`, [userId]).catch(() => null),
-    queryTurso(c, `SELECT point_id, mastery_level, consecutive_correct FROM user_grammar_progress WHERE user_id = ?`, [userId]).catch(() => null),
+    queryTurso(c, `SELECT point_id, mastery_level, consecutive_correct, last_studied_at FROM grammar_reviews WHERE user_id = ?`, [userId]).catch(() => null),
+    queryTurso(c, `SELECT point_id, mastery_level, consecutive_correct, last_studied_at FROM user_grammar_progress WHERE user_id = ?`, [userId]).catch(() => null),
   ]);
   const map = new Map();
   for (const rows of [ugpRes?.rows || [], grRes?.rows || []]) {
@@ -3888,11 +3935,13 @@ async function _getGrammarReviewMap(c, userId) {
       if (!pid) continue;
       const ml = Number(_cellVal(r[1], 0) || 0);
       const cc = Number(_cellVal(r[2], 0) || 0);
+      const ls = Number(_cellVal(r[3], 0) || 0);
       const prev = map.get(pid);
-      if (!prev || ml < 0 || ml > prev.mastery_level || cc > prev.consecutive_correct) {
+      if (!prev || ls > prev.last_studied_at || (ls === prev.last_studied_at && (ml < 0 || ml > prev.mastery_level || cc > prev.consecutive_correct))) {
         map.set(pid, {
-          mastery_level: ml < 0 ? -1 : Math.max(prev?.mastery_level || 0, ml),
-          consecutive_correct: Math.max(prev?.consecutive_correct || 0, cc),
+          mastery_level: ml,
+          consecutive_correct: cc,
+          last_studied_at: ls,
         });
       }
     }
@@ -4000,6 +4049,23 @@ app.get('/api/grammar/stats', async (c, next) => {
   return c.json(data);
 });
 
+async function _handleGrammarRoadmapOverlay(c, next) {
+  if (!c.env?.TURSO_DATABASE_URL) return next();
+  const auth = await authenticateRequest(c);
+  if (!auth.authenticated || !auth.user?.sub) return next();
+  const [renderResp, grMap] = await Promise.all([
+    _fetchRenderJsonCached(c, 300),
+    _getGrammarReviewMap(c, auth.user.sub).catch(() => new Map()),
+  ]);
+  if (!renderResp.ok) return renderResp;
+  const data = await renderResp.json().catch(() => null);
+  if (!data) return next();
+  _overlayGrammarRoadmap(data, grMap);
+  return c.json(data);
+}
+app.get('/api/grammar/roadmap/flow', _handleGrammarRoadmapOverlay);
+app.get('/api/grammar/roadmap/hubs', _handleGrammarRoadmapOverlay);
+
 app.patch('/api/grammar/points/:patternKey', async (c, next) => {
   if (!c.env?.TURSO_DATABASE_URL) return next();
   const auth = await authenticateRequest(c);
@@ -4007,36 +4073,28 @@ app.patch('/api/grammar/points/:patternKey', async (c, next) => {
   const patternKey = decodeURIComponent(c.req.param('patternKey') || '').trim();
   const body = await c.req.json().catch(() => ({}));
   const status = String(body?.status || 'learning').trim().toLowerCase();
+  const isReset = status === 'new' || status === 'unseen';
   const rawScore = status === 'ignored'
     ? -1
-    : (status === 'new' || status === 'unseen')
+    : isReset
       ? Number(body?.mastery_score ?? 0)
       : Number(body?.mastery_score ?? (status === 'mastered' || status === 'known' ? 1.0 : 0.5));
   const masteryLevel = rawScore < 0 ? -1 : (rawScore <= 1.0 ? Math.round(rawScore * 100) : Math.round(rawScore));
-  const drillCount = Number(body?.drill_count || 1);
+  const drillCount = isReset ? Number(body?.drill_count ?? 0) : Number(body?.drill_count ?? 1);
   const nowTs = Date.now();
   await initTursoSchema(c);
-  const ops = [
-    queryTurso(c, `
-      INSERT INTO grammar_reviews (user_id, point_id, mastery_level, consecutive_correct, last_studied_at)
-      VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT (user_id, point_id) DO UPDATE SET
-        mastery_level = excluded.mastery_level,
-        consecutive_correct = MAX(grammar_reviews.consecutive_correct, excluded.consecutive_correct),
-        last_studied_at = excluded.last_studied_at
-    `, [auth.user.sub, patternKey, masteryLevel, drillCount, nowTs]),
-  ];
-  if (masteryLevel >= 0) {
-    ops.push(queryTurso(c, `
-      INSERT INTO user_grammar_progress (user_id, point_id, mastery_level, consecutive_correct, last_studied_at)
-      VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT (user_id, point_id) DO UPDATE SET
-        mastery_level = excluded.mastery_level,
-        consecutive_correct = MAX(user_grammar_progress.consecutive_correct, excluded.consecutive_correct),
-        last_studied_at = excluded.last_studied_at
-    `, [auth.user.sub, patternKey, masteryLevel, drillCount, nowTs]).catch(() => null));
-  }
-  await Promise.all(ops);
+  const upsertSql = (table) => `
+    INSERT INTO ${table} (user_id, point_id, mastery_level, consecutive_correct, last_studied_at)
+    VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT (user_id, point_id) DO UPDATE SET
+      mastery_level = excluded.mastery_level,
+      consecutive_correct = ${isReset || masteryLevel < 0 ? 'excluded.consecutive_correct' : `MAX(${table}.consecutive_correct, excluded.consecutive_correct)`},
+      last_studied_at = excluded.last_studied_at
+  `;
+  await Promise.all([
+    queryTurso(c, upsertSql('grammar_reviews'), [auth.user.sub, patternKey, masteryLevel, drillCount, nowTs]),
+    queryTurso(c, upsertSql('user_grammar_progress'), [auth.user.sub, patternKey, masteryLevel, drillCount, nowTs]).catch(() => null),
+  ]);
   return c.json({ ok: true, pattern_key: patternKey, status, mastery_score: masteryLevel < 0 ? 0 : masteryLevel / 100 });
 });
 
@@ -4901,7 +4959,6 @@ app.all('/api/*', async (c) => {
     url.pathname.startsWith('/api/vocab/coverage') ||
     url.pathname.startsWith('/api/vocab/daily-word') ||
     url.pathname.startsWith('/api/vocab-practice/categories') ||
-    url.pathname.startsWith('/api/grammar/roadmap/') ||
     url.pathname.startsWith('/api/kanji/strokes') ||
     url.pathname.startsWith('/api/kanji/browse') ||
     url.pathname.startsWith('/api/kanji/study-list') ||

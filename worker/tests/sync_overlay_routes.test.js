@@ -168,7 +168,8 @@ test('S22 & S23: Worker overlays Turso user_known_words on /api/vocab/inventory 
     assert.equal(gRes.status, 200);
     const gData = await gRes.json();
     const gp = gData.points.find(p => p.pattern_key === 'てみる');
-    assert.equal(gp.status, 'mastered');
+    assert.equal(gp.status, 'known');
+    assert.equal(gp.pipeline_status, 'mastered');
     assert.equal(gp.drill_count, 3);
 
     const patchRes = await workerApp.fetch(new Request('https://kiroku.example/api/grammar/points/%E3%81%AA%E3%81%8C%E3%82%89', {

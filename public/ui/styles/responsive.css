@@ -754,9 +754,13 @@
 
   .vocab-quick-add-toggle-btn {
     width: 100% !important;
-    min-height: 42px !important;
+    min-height: 44px !important;
     justify-content: center !important;
     margin-left: 0 !important;
+  }
+
+  .vocab-quick-add-toggle-btn.is-open {
+    display: none !important;
   }
 
   .vocab-search-section {
@@ -819,7 +823,30 @@
   }
 
   .vocab-quick-add-dock {
-    order: -1 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    flex: 1 1 auto !important;
+    padding: 1rem !important;
+    border-radius: 16px !important;
+    transition: transform 240ms cubic-bezier(0.32, 0.72, 0, 1), opacity 200ms ease !important;
+  }
+
+  .vocab-quick-add-dock.is-collapsed {
+    display: none !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    transform: translateY(16px) !important;
+  }
+
+  .vocab-quick-add-dock .form-row-pair {
+    grid-template-columns: 1fr !important;
+    gap: 0.75rem !important;
+  }
+
+  .vocab-quick-add-dock .form-actions-row .card-save-stamp-btn {
+    width: 100% !important;
+    min-height: 46px !important;
+    justify-content: center !important;
   }
 
   .cards-table-container,
