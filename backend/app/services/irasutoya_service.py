@@ -6,6 +6,7 @@ import json
 import logging
 import os
 from pathlib import Path
+import sys
 import tempfile
 import threading
 from typing import Any
@@ -16,7 +17,16 @@ from app.services.media_storage import get_media_dir
 
 logger = logging.getLogger(__name__)
 
-_DEFAULT_INDEX_PATH = Path(__file__).resolve().parent.parent.parent.parent / "data" / "irasutoya" / "index.json"
+def _resolve_default_index_path() -> Path:
+    """Resolve data/irasutoya/index.json across dev and PyInstaller frozen bundles."""
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        meipass_candidate = Path(sys._MEIPASS) / "data" / "irasutoya" / "index.json"
+        if meipass_candidate.is_file():
+            return meipass_candidate
+    return Path(__file__).resolve().parent.parent.parent.parent / "data" / "irasutoya" / "index.json"
+
+
+_DEFAULT_INDEX_PATH = _resolve_default_index_path()
 _ANIME_SOURCE_MARKERS = (
     "anime",
     "video",
