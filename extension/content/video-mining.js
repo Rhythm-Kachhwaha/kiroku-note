@@ -3447,7 +3447,9 @@
           bgResponse = await chrome.runtime.sendMessage({
             type: "CAPTURE_VIDEO_FRAME",
             format: options.format || "jpeg",
-            quality: options.quality || 95
+            quality: typeof options.quality === "number" && options.quality <= 1
+              ? Math.round(options.quality * 100)
+              : (options.quality || 95)
           });
         }
       } catch (err) {

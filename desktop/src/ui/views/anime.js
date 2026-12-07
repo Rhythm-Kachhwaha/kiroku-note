@@ -2308,10 +2308,7 @@ export class AnimeView {
         mineBtn.disabled = true;
 
         try {
-          const targetDeck = await getUniversalAnkiDeck();
-          if (!targetDeck) {
-            throw new Error('No Anki deck selected. Please choose a deck in Settings.');
-          }
+          const targetDeck = (await getUniversalAnkiDeck()) || 'Default';
           let res;
           if (this.linkMineService && typeof this.linkMineService.mineWord === 'function') {
             res = await this.linkMineService.mineWord({
@@ -2330,6 +2327,8 @@ export class AnimeView {
               expression: expr,
               reading: reading || expr,
               meaning,
+              example_sentence: sentence,
+              image_data: image || null,
               deck_name: targetDeck,
               source_text: `Mined from ${seriesName}`
             };
@@ -3145,14 +3144,11 @@ export class AnimeView {
       this._syncReviewResultToCache(session.epHash, item, 'known');
     } else if (action === 'mine') {
       const seriesName = this.selectedSeries?.series || 'Anime';
-      getUniversalAnkiDeck().then((targetDeck) => {
-        if (!targetDeck) {
-          console.warn('[AnimeView] No universal Anki deck selected.');
-          window.showToast?.('No universal Anki deck selected in Settings.', 'error');
-          return;
-        }
+      getUniversalAnkiDeck().then(async (deck) => {
+        const targetDeck = deck || 'Default';
+        let res;
         if (this.linkMineService && typeof this.linkMineService.mineWord === 'function') {
-          this.linkMineService.mineWord({
+          res = await this.linkMineService.mineWord({
             expression: item.word,
             reading: item.reading,
             meaning: item.meaning,
@@ -3162,32 +3158,36 @@ export class AnimeView {
             session: { title: seriesName, site: 'anime' },
             deckName: targetDeck,
             tags: ['kiroku', 'anime', seriesName.replace(/\s+/g, '_')]
-          }).catch(() => {});
+          });
         } else {
           const fallbackPayload = {
             expression: item.word,
             reading: item.reading || item.word,
             meaning: item.meaning,
-            sentence: item.context_sentence || '',
+            example_sentence: item.context_sentence || '',
+            image_data: item.image || null,
             deck_name: targetDeck,
             source_text: `Mined from ${seriesName} [${item.type}]`
           };
-          const savePromise = typeof this.apiClient.saveAndSyncCard === 'function'
-            ? this.apiClient.saveAndSyncCard(fallbackPayload)
-            : this.apiClient.request('/api/cards/save', { method: 'POST', body: fallbackPayload });
-          savePromise.then(() => {
-            if (typeof this.apiClient.markKnownWord === 'function') {
-              this.apiClient.markKnownWord(item.word).catch(() => {});
-            }
-          }).catch(() => {});
+          const saveRes = typeof this.apiClient.saveAndSyncCard === 'function'
+            ? await this.apiClient.saveAndSyncCard(fallbackPayload)
+            : await this.apiClient.request('/api/cards/save', { method: 'POST', body: fallbackPayload });
+          if (typeof this.apiClient.markKnownWord === 'function') {
+            this.apiClient.markKnownWord(item.word).catch(() => {});
+          }
+          res = { ok: true, isDuplicate: Boolean(saveRes?.is_duplicate || saveRes?.status === 'already_saved') };
         }
-      }).catch(() => {});
-      if (this.selectedSeries && Array.isArray(this.selectedSeries.episodes)) {
-        const ep = this.selectedSeries.episodes.find(e => e.hash === session.epHash);
-        if (ep) ep.mined = (ep.mined || 0) + 1;
-      }
-      session.minedCount++;
-      this._syncReviewResultToCache(session.epHash, item, 'mine');
+        if (res && res.ok && !res.isDuplicate) {
+          if (this.selectedSeries && Array.isArray(this.selectedSeries.episodes)) {
+            const ep = this.selectedSeries.episodes.find(e => e.hash === session.epHash);
+            if (ep) ep.mined = (ep.mined || 0) + 1;
+          }
+          session.minedCount++;
+          this._syncReviewResultToCache(session.epHash, item, 'mine');
+        }
+      }).catch((err) => {
+        window.showToast?.(err?.message || 'Failed to mine word', 'error');
+      });
     }
 
     session.currentIndex++;

@@ -84,10 +84,7 @@ export class LinkMineService {
       deckName = ''
     } = params;
 
-    const resolvedDeck = (deckName && String(deckName).trim()) || await getUniversalAnkiDeck();
-    if (!resolvedDeck) {
-      return { ok: false, error: 'No Anki deck selected. Please choose a deck in Settings.' };
-    }
+    const resolvedDeck = (deckName && String(deckName).trim()) || await getUniversalAnkiDeck() || 'Default';
 
     const term = (expression || cue?.text || '').trim();
     if (!term) {
@@ -113,10 +110,13 @@ export class LinkMineService {
       } catch (_) {}
     }
 
-    // 3. Attempt media capture
+    // 3. Attempt media capture (skip 0s..0s offline inspector/review cues)
     const s = typeof cue?.s === 'number' ? cue.s : 0;
     const e = typeof cue?.e === 'number' ? cue.e : s + 3;
-    const media = params.media || await this.requestMediaClip(s, e, want);
+    const hasValidRange = e > s && (s > 0 || e > 0);
+    const media = params.media || (hasValidRange
+      ? await this.requestMediaClip(s, e, want)
+      : { image_b64: null, audio_b64: null });
 
     // 4. Prepare card payload matching backend schema
     const cardData = {
@@ -125,7 +125,7 @@ export class LinkMineService {
       meaning: finalMeaning,
       example_sentence: cue?.text || params.sentence || '',
       source_title: session?.title || params.series || 'Anime',
-      source_url: session?.site || 'anime',
+      source_url: session?.url || session?.site || 'anime',
       timestamp: s,
       image_data: media.image_b64 || params.image || null,
       audio_data: media.audio_b64 || null,

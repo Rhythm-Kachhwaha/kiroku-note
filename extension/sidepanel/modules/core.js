@@ -105,7 +105,7 @@ async function saveCardWithCloudFallback(payload) {
             body: JSON.stringify({ ops: [cloudPayload] }),
             signal: AbortSignal.timeout(5000)
           });
-          if (!cResp.ok) {
+          if (!cResp.ok && cResp.status !== 401 && cResp.status !== 403) {
             await queueCardLocally({ ...cloudPayload, target: "cloud" });
           }
         } catch (_) {
@@ -113,6 +113,14 @@ async function saveCardWithCloudFallback(payload) {
         }
       }
       return { ok: true, source: "local", data };
+    }
+    if (response.status === 400 || response.status === 409 || response.status === 422) {
+      const errData = await response.json().catch(() => ({}));
+      return {
+        ok: false,
+        status: response.status,
+        error: errData?.detail || errData?.error || `HTTP ${response.status}`
+      };
     }
   } catch (_) {}
 

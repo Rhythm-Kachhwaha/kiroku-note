@@ -1438,21 +1438,28 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         };
         if (learnerLevel) reqPayload.learner_level = learnerLevel;
 
+        let localReachable = !(globalThis.__kirokuLocalOfflineUntil > Date.now());
+
         // 1. Try local backend /api/subtitle/annotate
-        try {
-          const resp = await fetch("http://127.0.0.1:21828/api/subtitle/annotate", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(reqPayload),
-            signal: AbortSignal.timeout(1500)
-          });
-          if (resp.ok) {
-            const data = await resp.json();
-            const tokens = data?.cues?.[0]?.tokens || [];
-            sendResponse({ ok: true, tokens });
-            return;
+        if (localReachable) {
+          try {
+            const resp = await fetch("http://127.0.0.1:21828/api/subtitle/annotate", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(reqPayload),
+              signal: AbortSignal.timeout(1500)
+            });
+            if (resp.ok) {
+              const data = await resp.json();
+              const tokens = data?.cues?.[0]?.tokens || [];
+              sendResponse({ ok: true, tokens });
+              return;
+            }
+          } catch (_) {
+            localReachable = false;
+            globalThis.__kirokuLocalOfflineUntil = Date.now() + 15000;
           }
-        } catch (_) {}
+        }
 
         // 2. Try Cloud Edge /api/subtitle/annotate (returns properly merged tokens + JLPT/readings)
         try {
@@ -1475,27 +1482,31 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           }
         } catch (_) {}
 
-        // 3. Fallback to local /api/tokenize
-        try {
-          const tokResp = await fetch("http://127.0.0.1:21828/api/tokenize", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ text, mode: "C", merge: true }),
-            signal: AbortSignal.timeout(1500)
-          });
-          if (tokResp.ok) {
-            const tokData = await tokResp.json();
-            const tokens = (tokData?.tokens || []).map(t => ({
-              surface: t.surface,
-              lemma: t.dictionary_form || t.normalized || t.surface,
-              reading: t.reading || "",
-              pos: Array.isArray(t.part_of_speech) ? t.part_of_speech[0] : "",
-              status: "unstyled"
-            }));
-            sendResponse({ ok: true, tokens });
-            return;
+        // 3. Fallback to local /api/tokenize (only if local backend was reachable)
+        if (localReachable) {
+          try {
+            const tokResp = await fetch("http://127.0.0.1:21828/api/tokenize", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ text, mode: "C", merge: true }),
+              signal: AbortSignal.timeout(1500)
+            });
+            if (tokResp.ok) {
+              const tokData = await tokResp.json();
+              const tokens = (tokData?.tokens || []).map(t => ({
+                surface: t.surface,
+                lemma: t.dictionary_form || t.normalized || t.surface,
+                reading: t.reading || "",
+                pos: Array.isArray(t.part_of_speech) ? t.part_of_speech[0] : "",
+                status: "unstyled"
+              }));
+              sendResponse({ ok: true, tokens });
+              return;
+            }
+          } catch (_) {
+            globalThis.__kirokuLocalOfflineUntil = Date.now() + 15000;
           }
-        } catch (_) {}
+        }
 
         // 4. Fallback to Cloud Edge /api/tokenize
         try {
@@ -1953,7 +1964,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                     body: JSON.stringify({ ops: [payload] }),
                     signal: AbortSignal.timeout(5000)
                   });
-                  if (!cResp.ok) {
+                  if (!cResp.ok && cResp.status !== 401 && cResp.status !== 403) {
                     await queueCardLocally(payload, "cloud");
                   }
                 } catch (_) {
@@ -1961,6 +1972,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                 }
               }
               sendResponse({ ok: true, data, card_id: payload.id, sync_destination: "local" });
+              return;
+            }
+            if (resp.status === 400 || resp.status === 409 || resp.status === 422) {
+              const errData = await resp.json().catch(() => ({}));
+              sendResponse({
+                ok: false,
+                status: resp.status,
+                error: errData?.detail || errData?.error || `HTTP ${resp.status}`
+              });
               return;
             }
           } catch (_) {

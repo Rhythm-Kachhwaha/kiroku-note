@@ -566,6 +566,13 @@ class CloudSyncService:
             op = dict(c)
             op.pop("local_id", None)
             sz = len(json.dumps(op))
+            # Prevent head-of-line blocking against worker's 512KB body limit
+            if sz > 450 * 1024:
+                op.pop("audio", None)
+                sz = len(json.dumps(op))
+            if sz > 450 * 1024:
+                op.pop("image", None)
+                sz = len(json.dumps(op))
             if current_batch and (len(current_batch) >= 15 or current_bytes + sz > 200 * 1024):
                 batches.append(current_batch)
                 current_batch = []

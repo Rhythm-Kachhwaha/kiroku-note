@@ -2893,10 +2893,11 @@ app.get('/api/cards', async (c, next) => {
     try { payload = JSON.parse(String(_cellVal(r[1], '{}') || '{}')); } catch (_) { }
     const expr = String(payload?.expression || '').trim();
     if (!expr || /^word_\d+$/i.test(expr) || /^(test_|mock_)/i.test(expr)) continue;
-    if (byExpr.has(expr)) continue;
     const cardDeck = String(payload?.deck_name || 'Default');
-    if (deckFilter && cardDeck !== deckFilter) continue;
     const reading = String(payload?.reading || '');
+    const dedupKey = `${expr}\0${reading}\0${cardDeck}`;
+    if (byExpr.has(dedupKey)) continue;
+    if (deckFilter && cardDeck !== deckFilter) continue;
     const meaning = String(payload?.meaning || '');
     if (searchFilter && !expr.toLowerCase().includes(searchFilter) && !reading.toLowerCase().includes(searchFilter) && !meaning.toLowerCase().includes(searchFilter)) {
       continue;
@@ -2944,6 +2945,7 @@ app.get('/api/cards/stats', async (c, next) => {
     SELECT payload
     FROM user_op_log
     WHERE user_id = ? AND op_type IN ('card_save', 'save_card', 'card')
+    ORDER BY created_at DESC
     LIMIT 10000
   `, [userId]);
 
@@ -2954,8 +2956,12 @@ app.get('/api/cards/stats', async (c, next) => {
     let payload = {};
     try { payload = JSON.parse(String(_cellVal(r[0], '{}') || '{}')); } catch (_) { }
     const expr = String(payload?.expression || '').trim();
-    if (!expr || /^word_\d+$/i.test(expr) || /^(test_|mock_)/i.test(expr) || seen.has(expr)) continue;
-    seen.add(expr);
+    if (!expr || /^word_\d+$/i.test(expr) || /^(test_|mock_)/i.test(expr)) continue;
+    const cardDeck = String(payload?.deck_name || 'Default');
+    const reading = String(payload?.reading || '');
+    const dedupKey = `${expr}\0${reading}\0${cardDeck}`;
+    if (seen.has(dedupKey)) continue;
+    seen.add(dedupKey);
     if (payload?.sync_status === 'pending') pending++;
     else synced++;
   }
