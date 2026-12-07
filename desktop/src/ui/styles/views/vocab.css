@@ -850,21 +850,23 @@
 
 .quickadd-image-preview-wrap {
   position: relative;
-  display: inline-flex;
+  display: flex;
   align-items: center;
   justify-content: center;
-  width: 42px;
-  height: 42px;
-  flex-shrink: 0;
+  width: 100%;
+  height: 96px;
   background-color: var(--ink-black);
   border: 1.5px solid var(--tactile-stroke);
-  border-radius: 8px;
-  padding: 2px;
+  border-radius: 10px;
+  padding: 6px;
+  overflow: hidden;
 }
 
 .quickadd-image-preview {
-  width: 100%;
-  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
   object-fit: contain;
   border-radius: 6px;
   display: block;
@@ -872,10 +874,10 @@
 
 .quickadd-image-clear-btn {
   position: absolute;
-  top: -6px;
-  right: -6px;
-  width: 18px;
-  height: 18px;
+  top: 6px;
+  right: 6px;
+  width: 22px;
+  height: 22px;
   border-radius: 9999px;
   border: 1.5px solid var(--tactile-stroke);
   background-color: var(--ink-surface);
@@ -885,6 +887,7 @@
   justify-content: center;
   cursor: pointer;
   padding: 0;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .quickadd-image-clear-btn:hover {

@@ -482,16 +482,17 @@ export class VocabMainView {
                       </span>
                     </div>
                     <div class="mining-header-right">
-                      <div class="quickadd-image-preview-wrap" id="quickadd-image-preview-wrap" style="display: none;">
-                        <img id="quickadd-image-preview" class="quickadd-image-preview" alt="Illustration preview" />
-                        <button type="button" class="quickadd-image-clear-btn" id="btn-quickadd-clear-image" title="Dismiss illustration" aria-label="Dismiss illustration">
-                          <svg viewBox="0 0 24 24" width="11" height="11" fill="currentColor">
-                            <path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/>
-                          </svg>
-                        </button>
-                      </div>
                       <div class="anki-sync-status-pill font-mono" id="anki-sync-status" style="display: none;"></div>
                     </div>
+                  </div>
+
+                  <div class="quickadd-image-preview-wrap" id="quickadd-image-preview-wrap" style="display: none;">
+                    <img id="quickadd-image-preview" class="quickadd-image-preview" alt="Illustration preview" />
+                    <button type="button" class="quickadd-image-clear-btn" id="btn-quickadd-clear-image" title="Dismiss illustration" aria-label="Dismiss illustration">
+                      <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor">
+                        <path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/>
+                      </svg>
+                    </button>
                   </div>
 
                   <!-- Hidden inputs for data contracts -->
