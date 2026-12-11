@@ -8,7 +8,7 @@
   box-sizing: border-box;
   padding: 1.25rem 1.75rem 5.5rem 1.75rem;
   color: var(--text-primary);
-  min-height: 100vh;
+  min-height: 100%;
 }
 
 /* --------------------------------------------------------------------------
@@ -741,4 +741,36 @@
 .stats-page-btn:not(:disabled):hover {
   transform: translate(-1px, -1px);
   box-shadow: 3px 3px 0 var(--tactile-stroke);
+}
+
+/* Mobile PWA Compliance Overrides */
+.stats-chart-svg {
+  height: auto;
+  aspect-ratio: 460 / 155;
+}
+
+@media (max-width: 768px) {
+  .stats-search-input,
+  .stats-select {
+    font-size: 1rem;
+    min-height: 44px;
+  }
+  .weak-word-expr-group {
+    flex-wrap: wrap;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .weak-word-meaning {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .stats-range-btn {
+    min-width: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .chart-text {
+    font-size: 11px;
+  }
 }

@@ -1218,4 +1218,104 @@
   text-align: center;
 }
 
+/* Mobile PWA Compliance Overrides (Unlocked drawers, popovers, inputs, review overlay) */
+@media (pointer: coarse), (max-width: 768px) {
+  .kanji-add-popover-close {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .kanji-inspector-close-btn,
+  .kanji-compound-add-btn {
+    min-width: 44px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .kanji-list-index {
+    min-width: 44px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .kanji-search-submit-btn {
+    width: 40px !important;
+    height: 40px !important;
+    min-width: 40px !important;
+    min-height: 40px !important;
+  }
+}
+
+@media (max-width: 768px) {
+  .kanji-inspector-backdrop,
+  .kanji-inspector-drawer {
+    top: calc(var(--chrome-top-height, 48px) + env(safe-area-inset-top, 0px)) !important;
+  }
+  .kanji-inspector-drawer {
+    height: calc(100dvh - var(--chrome-top-height, 48px) - env(safe-area-inset-top, 0px)) !important;
+    padding-bottom: 0 !important;
+  }
+  .kanji-inspector-body {
+    padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px)) !important;
+  }
+  .kanji-add-popover {
+    top: calc(var(--chrome-top-height, 48px) + env(safe-area-inset-top, 0px) + 0.75rem) !important;
+    left: 50% !important;
+    transform: translateX(-50%) !important;
+    max-height: calc(100dvh - var(--chrome-top-height, 48px) - env(safe-area-inset-top, 0px) - 1.5rem) !important;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch;
+  }
+  .kanji-search-input,
+  .kanji-list-search-input,
+  .kanji-inspector-drawer input,
+  .kanji-inspector-drawer textarea,
+  .kanji-inspector-drawer select,
+  .kanji-add-popover input,
+  .kanji-review-deck-select {
+    font-size: 1rem !important;
+  }
+  .kanji-list-search-input {
+    height: auto !important;
+    min-height: 44px !important;
+  }
+  .kanji-left-column,
+  .kanji-right-column,
+  .kanji-hero-meta,
+  .stroke-scrubber,
+  .kanji-compound-chip {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .kanji-meanings-list,
+  .readings-table td,
+  .kanji-chip-head,
+  .kanji-chip-gloss {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+  .readings-table th {
+    width: 84px;
+  }
+  .kanji-review-deck-row {
+    flex-wrap: wrap;
+    gap: 0.45rem;
+  }
+  .kanji-review-compound-pill {
+    flex-wrap: wrap;
+    gap: 0.35rem 0.5rem;
+  }
+  .kanji-review-comp-term,
+  .kanji-review-comp-meaning {
+    white-space: normal;
+    min-width: 0;
+  }
+  #kanji-review-overlay.shelf-review-overlay {
+    padding: calc(0.75rem + env(safe-area-inset-top, 0px)) 0.75rem calc(5.5rem + env(safe-area-inset-bottom, 0px)) !important;
+  }
+}
+
 

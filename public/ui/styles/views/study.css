@@ -1321,7 +1321,7 @@
 
 .study-report-drawer {
   position: fixed;
-  top: 0;
+  top: calc(var(--chrome-top-height, 48px) + env(safe-area-inset-top, 0px));
   right: 0;
   bottom: 0;
   width: min(440px, 100vw);
@@ -1332,7 +1332,7 @@
   transform: translateX(100%);
   transition: transform 220ms var(--spring-smooth),
     visibility 220ms var(--spring-smooth);
-  padding: 1.5rem;
+  padding: 1.5rem 1.5rem calc(5.5rem + env(safe-area-inset-bottom, 0px)) 1.5rem;
   overflow-y: auto;
 }
 
@@ -1345,5 +1345,50 @@
   .study-mode-card,
   .study-mode-drilldown {
     animation: none;
+  }
+}
+
+/* Mobile PWA Compliance Overrides */
+.study-passage-pane {
+  max-height: 70dvh;
+}
+
+.study-weak-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+}
+
+.rating-buttons-row {
+  flex-wrap: wrap;
+}
+
+.choukai-audio-box {
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+.choukai-audio-box > div {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.choukai-audio-box #btn-replay-audio {
+  margin-left: 0;
+}
+
+@media (max-width: 768px) {
+  .study-view-wrapper .tactile-input,
+  .study-report-drawer .tactile-input {
+    font-size: 1rem;
+  }
+  .study-passage-pane {
+    max-height: 45dvh;
+    padding: 1rem;
+  }
+  .study-progress-card,
+  .study-bank-card,
+  .study-mistakes-card,
+  .study-jlpt-setup-card,
+  .study-prompt-card {
+    padding: 1rem;
   }
 }

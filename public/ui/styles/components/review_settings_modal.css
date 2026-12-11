@@ -474,3 +474,55 @@
   box-shadow: 2px 2px 0 var(--tactile-stroke);
   border-radius: var(--radius-sm);
 }
+
+/* Mobile PWA Compliance Overrides */
+.kiroku-modal-scrim {
+  z-index: 10010;
+  padding: max(var(--space-md), env(safe-area-inset-top, 0px)) max(var(--space-md), env(safe-area-inset-right, 0px)) max(var(--space-md), env(safe-area-inset-bottom, 0px)) max(var(--space-md), env(safe-area-inset-left, 0px));
+}
+
+.review-settings-card {
+  max-height: 90dvh;
+}
+
+.setting-label-row,
+.deck-select-controls,
+.deck-quick-btn-group,
+.create-deck-inline-row {
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-sm);
+}
+
+.setting-select,
+.setting-input-text,
+.setting-range-wrap {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.setting-range {
+  flex: 1 1 120px;
+  min-width: 0;
+}
+
+@media (pointer: coarse), (max-width: 768px) {
+  .settings-close-btn {
+    min-width: 44px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .setting-checkbox {
+    width: 24px;
+    height: 24px;
+  }
+}
+
+@media (max-width: 768px) {
+  .setting-input,
+  .setting-select,
+  .setting-input-text {
+    font-size: 1rem;
+  }
+}

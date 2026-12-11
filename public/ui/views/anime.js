@@ -3358,14 +3358,20 @@ export class AnimeView {
 
     if (typeof anchorBtn.getBoundingClientRect === 'function') {
       const rect = anchorBtn.getBoundingClientRect();
-      const popoverWidth = 180;
-      let left = rect.right - popoverWidth;
-      if (left < 10) left = 10;
-      let top = rect.bottom + 6;
       popover.style.position = 'fixed';
+      popover.style.zIndex = '10002';
+      const pRect = typeof popover.getBoundingClientRect === 'function'
+        ? popover.getBoundingClientRect()
+        : { width: 180, height: 140 };
+      const popWidth = pRect.width || 180;
+      const popHeight = pRect.height || 140;
+      const left = Math.max(10, Math.min(rect.right - popWidth, window.innerWidth - popWidth - 10));
+      const bottomClearance = window.innerWidth <= 768 ? 84 : 16;
+      const top = (rect.bottom + 6 + popHeight > window.innerHeight - bottomClearance)
+        ? Math.max(10, rect.top - popHeight - 6)
+        : (rect.bottom + 6);
       popover.style.top = `${top}px`;
       popover.style.left = `${left}px`;
-      popover.style.zIndex = '9999';
     }
 
     const closePopover = () => {

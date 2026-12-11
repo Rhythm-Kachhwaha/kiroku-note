@@ -5,7 +5,7 @@
 
 .kanji-drawer-backdrop {
   position: fixed;
-  top: var(--chrome-top-height, 48px);
+  top: calc(var(--chrome-top-height, 48px) + env(safe-area-inset-top, 0px));
   left: 0;
   right: 0;
   bottom: 0;
@@ -222,5 +222,35 @@
   background-color: var(--pure-black);
   border: 1px solid var(--tactile-stroke);
   border-radius: 4px;
+}
+
+@media (pointer: coarse), (max-width: 768px) {
+  .kanji-drawer-close-btn {
+    min-width: 44px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+}
+
+@media (max-width: 768px) {
+  .kanji-drawer > .kanji-drawer-section:last-child {
+    margin-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px));
+  }
+  .kanji-drawer-title-group {
+    flex-wrap: wrap;
+    min-width: 0;
+    max-width: 100%;
+    gap: 0.45rem;
+  }
+  .kanji-drawer-compound-item {
+    flex-wrap: wrap;
+    gap: 0.35rem 0.5rem;
+  }
+  .kanji-drawer-compound-item > * {
+    min-width: 0;
+    max-width: 100%;
+  }
 }
 

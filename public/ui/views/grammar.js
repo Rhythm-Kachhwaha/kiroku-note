@@ -1613,6 +1613,9 @@ export class GrammarView {
           const found = points.find((p) => p.pattern_key === key);
           if (found) {
             this.displayGrammarDetail(found);
+            if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+              document.getElementById('grammar-col-side')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
           }
         };
         item.addEventListener('click', activate);
@@ -2116,13 +2119,16 @@ export class GrammarView {
     if (!breakdownView) return;
 
     const reqSeq = ++this.breakdownRequestSequence;
-    this.lastRoadmapScrollY = window.scrollY || document.documentElement.scrollTop;
+    const scroller = this.container?.closest('#view-container') || (typeof document !== 'undefined' ? document.getElementById('view-container') : null);
+    this.lastRoadmapScrollY = scroller ? scroller.scrollTop : (window.scrollY || document.documentElement.scrollTop);
     this.isBreakdownOpen = true;
 
     if (layoutGrid) layoutGrid.style.display = 'none';
     if (topControls) topControls.style.display = 'none';
     breakdownView.style.display = 'block';
-    if (typeof window.scrollTo === 'function') {
+    if (scroller && typeof scroller.scrollTo === 'function') {
+      scroller.scrollTo({ top: 0, behavior: 'instant' });
+    } else if (typeof window.scrollTo === 'function') {
       window.scrollTo({ top: 0, behavior: 'instant' });
     }
 
@@ -2165,8 +2171,13 @@ export class GrammarView {
     if (topControls) topControls.style.display = '';
     this.isBreakdownOpen = false;
 
-    if (typeof this.lastRoadmapScrollY === 'number' && typeof window.scrollTo === 'function') {
-      window.scrollTo({ top: this.lastRoadmapScrollY, behavior: 'instant' });
+    if (typeof this.lastRoadmapScrollY === 'number') {
+      const scroller = this.container?.closest('#view-container') || (typeof document !== 'undefined' ? document.getElementById('view-container') : null);
+      if (scroller && typeof scroller.scrollTo === 'function') {
+        scroller.scrollTo({ top: this.lastRoadmapScrollY, behavior: 'instant' });
+      } else if (typeof window.scrollTo === 'function') {
+        window.scrollTo({ top: this.lastRoadmapScrollY, behavior: 'instant' });
+      }
     }
   }
 

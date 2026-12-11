@@ -341,15 +341,15 @@
 
 /* Dictionary Popover */
 .watch-popover {
-  position: absolute;
-  z-index: 9999;
+  position: fixed;
+  z-index: 10002;
   background: var(--ink-surface);
   border: 1.5px solid var(--tactile-stroke);
   border-radius: var(--radius-md, 8px);
   box-shadow: 4px 4px 0 var(--tactile-stroke);
   padding: var(--space-3, 12px);
   width: 280px;
-  max-width: 90vw;
+  max-width: calc(100vw - 20px);
   display: flex;
   flex-direction: column;
   gap: var(--space-2, 8px);
@@ -388,4 +388,60 @@
   justify-content: flex-end;
   gap: var(--space-2, 8px);
   margin-top: 4px;
+}
+
+/* Mobile PWA Compliance Overrides */
+.watch-session-header {
+  flex-wrap: wrap;
+  gap: var(--space-2, 8px);
+}
+
+.watch-session-meta {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.watch-session-title {
+  max-width: 100%;
+}
+
+.watch-session-time {
+  flex-shrink: 0;
+}
+
+.watch-ctrl-group {
+  flex-wrap: wrap;
+}
+
+.watch-peek-box {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .watch-hover-pause-toggle {
+    display: none;
+  }
+}
+
+@media (pointer: coarse), (max-width: 768px) {
+  .watch-hover-pause-toggle input[type="checkbox"] {
+    min-width: 24px;
+    min-height: 24px;
+  }
+  .watch-ctrl-select {
+    min-height: 44px;
+  }
+  .watch-peek-box,
+  .watch-grammar-header {
+    min-height: 44px;
+    touch-action: manipulation;
+  }
+}
+
+@media (max-width: 768px) {
+  .watch-ctrl-select {
+    font-size: 1rem !important;
+  }
 }

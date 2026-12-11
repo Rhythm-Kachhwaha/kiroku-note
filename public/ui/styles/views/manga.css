@@ -399,6 +399,10 @@
   left: 0;
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
+  box-sizing: border-box;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   background-color: rgba(0, 0, 0, 0.75);
   backdrop-filter: blur(4px);
   z-index: 3000;
@@ -1142,6 +1146,7 @@ body.manga-fullscreen-active #manga-view {
   max-height: calc(100dvh - 130px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
   object-fit: contain;
   display: block;
+  background: var(--pure-white);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6);
 }
 
@@ -2914,5 +2919,114 @@ body.manga-fullscreen-active #manga-view {
   .manga-bake-spinner,
   .manga-ocr-pulse-dot {
     animation: none;
+  }
+}
+
+/* Mobile PWA Compliance Overrides */
+@media (pointer: coarse), (max-width: 768px) {
+  .manga-book-more-btn,
+  .manga-card-bookmark-btn,
+  .manga-sidebar-tool-btn,
+  .manga-popover-close-btn,
+  .manga-drawer-close-btn,
+  .manga-modal-close-btn,
+  .manga-folder-action-btn {
+    min-width: 44px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .manga-folder-pill {
+    min-height: 44px;
+    gap: 0.25rem;
+  }
+  .manga-annotation-toolbar {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .manga-annotation-toolbar .tactile-btn-sm,
+  .manga-annotation-toolbar .manga-icon-only-btn,
+  .manga-annotation-toolbar .manga-size-btn {
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .manga-annotation-toolbar .manga-color-swatch,
+  .manga-annotation-toolbar .manga-color-picker-label {
+    width: 36px;
+    height: 36px;
+  }
+}
+
+@media (max-width: 768px) {
+  .tactile-modal-backdrop {
+    align-items: flex-start;
+    padding: max(1rem, env(safe-area-inset-top, 0px)) 0.75rem max(1rem, env(safe-area-inset-bottom, 0px));
+  }
+  .tactile-modal-card {
+    margin: auto;
+    max-height: calc(100dvh - 2rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .modal-actions-row {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .tactile-input-text,
+  .tactile-select,
+  .manga-page-input {
+    font-size: 1rem !important;
+  }
+  .manga-loading-card {
+    max-width: calc(100vw - 2rem);
+    padding: 1.5rem 1.25rem;
+    box-sizing: border-box;
+  }
+  .manga-loading-pacman-wrap {
+    max-width: 100%;
+  }
+  .manga-bake-top-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.5rem;
+    padding: 0.65rem 0.75rem;
+  }
+  .manga-bake-controls-group {
+    width: 100%;
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+  .manga-bake-progress-track {
+    flex: 1 1 80px;
+    width: auto;
+  }
+  .manga-mobile-actions-group {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  #btn-reader-back-library.manga-back-icon-btn,
+  .manga-mobile-actions-group .manga-mobile-btn {
+    min-width: 40px;
+    min-height: 40px;
+    flex-shrink: 0;
+  }
+  .manga-bookmark-drawer {
+    top: calc(48px + env(safe-area-inset-top, 0px));
+    right: max(0.5rem, env(safe-area-inset-right, 0px));
+    width: min(290px, calc(100vw - 1rem));
+    max-height: calc(100dvh - 120px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  }
+  .manga-study-sidebar {
+    padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
+  }
+  .manga-hero-word-expression,
+  .manga-target-expression {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    word-break: break-word;
   }
 }

@@ -2939,4 +2939,140 @@ body.review-mode-active #bottom-dock-container {
   color: var(--text-primary);
 }
 
+/* Mobile PWA Compliance Overrides */
+.anime-sessions-list,
+.anime-mined-cards-grid,
+.primer-grammar-list,
+.primer-quiz-list {
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+}
+
+.inspector-title-with-btn {
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+.primer-source-badge {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.anime-confirm-modal-overlay {
+  z-index: 10002;
+  overflow-y: auto;
+  padding: max(1rem, env(safe-area-inset-top, 0px)) 1rem max(1rem, env(safe-area-inset-bottom, 0px));
+}
+
+.anime-confirm-modal-card {
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+}
+
+.anime-confirm-actions {
+  flex-wrap: wrap;
+}
+
+.brutalist-review-overlay {
+  padding: max(0.75rem, env(safe-area-inset-top, 0px)) 0.75rem max(0.75rem, env(safe-area-inset-bottom, 0px));
+}
+
+@media (pointer: coarse), (max-width: 768px) {
+  .anime-card-bookmark-btn,
+  .anime-poster-more-btn,
+  .anime-btn-bin,
+  .brutalist-card__close-btn,
+  .anime-continue-dismiss-btn,
+  .ep-delete-btn {
+    min-width: 44px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .inspector-grammar-dump-btn {
+    width: 40px !important;
+    height: 40px !important;
+    min-width: 40px !important;
+    min-height: 40px !important;
+  }
+}
+
+@media (max-width: 768px) {
+  .anime-continue-strip {
+    flex-wrap: wrap;
+    gap: var(--space-sm);
+  }
+  .continue-title {
+    flex: 1 1 120px;
+  }
+  .anime-continue-actions {
+    width: 100%;
+    justify-content: space-between;
+    margin-left: 0;
+  }
+  .anime-grid-continue-btn {
+    flex: 1 1 auto;
+  }
+  .anime-episode-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.65rem;
+    padding: 0.85rem;
+  }
+  .ep-left {
+    min-width: 0;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .ep-title {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .ep-right {
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    width: 100%;
+  }
+  .ep-inspect-toggle-btn,
+  .ep-primer-btn {
+    flex: 1 1 auto;
+    min-height: 44px;
+  }
+  .ep-delete-btn {
+    margin-left: auto;
+  }
+  .anime-detail-left-col {
+    width: 100%;
+    max-width: 100%;
+    align-items: center;
+  }
+  .detail-poster-wrap {
+    width: 180px;
+    max-width: 100%;
+  }
+  .anime-detail-left-title {
+    text-align: center;
+  }
+  .anime-detail-left-meta {
+    width: 100%;
+  }
+  .detail-stats-row {
+    justify-content: center;
+  }
+  .anime-poster-continue-btn {
+    position: static;
+    width: 100%;
+    margin-top: 0.65rem;
+  }
+  .anime-inline-inspector {
+    padding: 0.85rem;
+    gap: 1rem;
+  }
+  .anime-type-select,
+  .jlpt-filter-select {
+    font-size: 1rem;
+    min-height: 44px;
+  }
+}
+
 

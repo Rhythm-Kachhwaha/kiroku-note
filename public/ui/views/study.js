@@ -1036,7 +1036,10 @@ export class StudyView {
     const body = document.getElementById('study-report-drawer-body');
     if (!body) return;
     body.innerHTML = `
-      <p class="text-xs text-muted font-mono">Question ${escapeHtml(String(questionId))}</p>
+      <div class="flex items-center justify-between gap-2 mb-3">
+        <p class="text-xs text-muted font-mono m-0">Question ${escapeHtml(String(questionId))}</p>
+        <button type="button" class="study-error-close" id="btn-close-report-drawer" aria-label="Close report drawer">Close</button>
+      </div>
       <form id="question-report-form">
         <label class="text-xs font-mono text-muted uppercase block mb-1" for="report-issue-type">Issue type</label>
         <select class="tactile-input w-full mb-2" id="report-issue-type">
@@ -1052,6 +1055,7 @@ export class StudyView {
         <span class="text-sm text-secondary ml-2" id="report-status"></span>
       </form>
     `;
+    document.getElementById('btn-close-report-drawer')?.addEventListener('click', () => this.closeReportDrawer());
     document.getElementById('question-report-form')?.addEventListener('submit', async (event) => {
       event.preventDefault();
       const status = document.getElementById('report-status');

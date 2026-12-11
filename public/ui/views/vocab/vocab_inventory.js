@@ -1395,7 +1395,8 @@ export class VocabInventoryComponent {
 
     const rect = anchorEl.getBoundingClientRect();
     const menuRect = menu.getBoundingClientRect();
-    const top = Math.min(window.innerHeight - menuRect.height - 8, rect.bottom + 6);
+    const bottomClearance = typeof window !== 'undefined' && window.innerWidth <= 768 ? 88 : 16;
+    const top = Math.max(56, Math.min(window.innerHeight - menuRect.height - bottomClearance, rect.bottom + 6));
     const left = Math.max(8, Math.min(window.innerWidth - menuRect.width - 8, rect.right - menuRect.width));
     menu.style.top = `${top}px`;
     menu.style.left = `${left}px`;

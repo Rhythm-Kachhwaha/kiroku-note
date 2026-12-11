@@ -1232,18 +1232,6 @@ export class HomeView {
       clearTimeout(this.petHintTimer);
       this.petHintTimer = null;
     }
-    if (this._boostDismissHandler && typeof document !== 'undefined') {
-      document.removeEventListener('click', this._boostDismissHandler);
-      this._boostDismissHandler = null;
-    }
-    if (this._levelChangedHandler && typeof window !== 'undefined') {
-      window.removeEventListener('kiroku:learner-level-changed', this._levelChangedHandler);
-      this._levelChangedHandler = null;
-    }
-    if (this._mangaThumbObjectUrl) {
-      URL.revokeObjectURL(this._mangaThumbObjectUrl);
-      this._mangaThumbObjectUrl = null;
-    }
 
     const reducedMotion = typeof window !== 'undefined' &&
       window.matchMedia &&
@@ -1799,14 +1787,14 @@ export class HomeView {
 
       if (typeof document !== 'undefined') {
         if (this._boostDismissHandler) {
-          document.removeEventListener('click', this._boostDismissHandler);
+          document.removeEventListener('pointerdown', this._boostDismissHandler);
         }
         this._boostDismissHandler = (e) => {
           if (!boostPopup.contains(e.target) && e.target !== btnBoost) {
             boostPopup.style.display = 'none';
           }
         };
-        document.addEventListener('click', this._boostDismissHandler);
+        document.addEventListener('pointerdown', this._boostDismissHandler);
       }
     }
   }
@@ -2059,7 +2047,8 @@ export class HomeView {
       // Subtle mouse tracking
       if (typeof window !== 'undefined') {
         this.tiltStage = mascotStage;
-        this.mouseEnterHandler = () => {
+        this.mouseEnterHandler = (e) => {
+          if (e?.pointerType === 'touch') return;
           window.addEventListener('pointermove', this.mouseMoveHandler);
         };
         this.mouseMoveHandler = (e) => {
@@ -2308,7 +2297,7 @@ export class HomeView {
       this.petHintTimer = null;
     }
     if (this._boostDismissHandler && typeof document !== 'undefined') {
-      document.removeEventListener('click', this._boostDismissHandler);
+      document.removeEventListener('pointerdown', this._boostDismissHandler);
       this._boostDismissHandler = null;
     }
     if (this._levelChangedHandler && typeof window !== 'undefined') {
