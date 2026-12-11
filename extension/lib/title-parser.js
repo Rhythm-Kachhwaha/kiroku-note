@@ -72,6 +72,9 @@
     text = text.replace(/\s*\[(?:retimed|re-timed|synced|sync|resync)\]/gi, "");
     text = text.replace(/\s*\((?:retimed|re-timed|synced|sync|resync)\)/gi, "");
 
+    // Strip leading YouTube notification count like "(2) Video Title - YouTube"
+    text = text.replace(/^\(\d+\)\s+(?=.+)/, "");
+
     // 1. Strip common streaming site wrappers and prefixes/suffixes
     // Prefix patterns like "Watch Attack on Titan..."
     text = text.replace(/^Watch\s+/i, "");
@@ -133,21 +136,25 @@
             text = `${text} Season ${seasonNum}`;
           }
         } else {
-          // Pattern D: "Show Name - 03" or "Show Name - 138"
+          // Pattern D: "Show Name - 03" or "Show Name - 138" (guard against 4-digit years like 2024)
           const dashNumMatch = text.match(/\s*[-–—]\s*(\d{1,4})(?:\s*\(\d+\))?(?:\s*[-–—:]\s*(.*))?$/);
-          if (dashNumMatch) {
-            episode = parseInt(dashNumMatch[1], 10);
+          const dashParsedNum = dashNumMatch ? parseInt(dashNumMatch[1], 10) : null;
+          const isLikelyYear = dashParsedNum !== null && dashParsedNum >= 1900 && dashParsedNum <= 2099;
+          if (dashNumMatch && !isLikelyYear) {
+            episode = dashParsedNum;
             if (dashNumMatch[2]) {
               episodeTitle = dashNumMatch[2].trim();
             }
             text = text.substring(0, dashNumMatch.index).trim();
           } else {
             // Pattern E: Trailing episode number without dash e.g. "けいおん! 01"
-            // Guard against season/part/cour/vol/movie numbers like "K-ON! Season 2"
+            // Guard against season/part/cour/vol/movie numbers like "K-ON! Season 2" and 4-digit years like "2024"
             const spaceNumMatch = text.match(/\s+(\d{1,4})$/);
+            const spaceParsedNum = spaceNumMatch ? parseInt(spaceNumMatch[1], 10) : null;
+            const isSpaceYear = spaceParsedNum !== null && spaceParsedNum >= 1900 && spaceParsedNum <= 2099;
             const isSeasonOrPart = /\b(?:Season|Part|Cour|Vol\.?|Volume|Movie|Film|OVA|OAD|Special)\s+\d{1,4}$/i.test(text);
-            if (spaceNumMatch && !isSeasonOrPart) {
-              episode = parseInt(spaceNumMatch[1], 10);
+            if (spaceNumMatch && !isSeasonOrPart && !isSpaceYear) {
+              episode = spaceParsedNum;
               text = text.substring(0, spaceNumMatch.index).trim();
             } else if (url && typeof url === "string") {
               // Pattern F: URL fallback if episode wasn't found in title.

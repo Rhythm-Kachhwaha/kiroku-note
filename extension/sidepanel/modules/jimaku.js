@@ -261,16 +261,42 @@ async function loadJimakuFile(fileUrl, filename) {
           active_subtitle_filename: loadedSubtitlesFilename,
           active_subtitle_episode_key: episodeKey
         });
-        if (episodeKey && chrome.runtime?.sendMessage) {
+        if (chrome.runtime?.sendMessage) {
+          let activeTabUrl = "";
+          let activeTabTitle = "";
+          try {
+            const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+            activeTabUrl = tab?.url || "";
+            activeTabTitle = tab?.title || "";
+          } catch (_) {}
+          const titleParser = typeof TitleParser !== "undefined" ? TitleParser : (globalThis.TitleParser || null);
+          const subParser = typeof SubtitleParser !== "undefined" ? SubtitleParser : (globalThis.SubtitleParser || null);
+          const cleaned = titleParser?.cleanAnimeTitle ? titleParser.cleanAnimeTitle(filename || activeTabTitle, activeTabUrl) : { title: "", episode: null };
+          const tabCleaned = (!cleaned.title && activeTabTitle && titleParser?.cleanAnimeTitle)
+            ? titleParser.cleanAnimeTitle(activeTabTitle, activeTabUrl)
+            : cleaned;
+          const cleanSeries = tabCleaned.title || cleaned.title || "";
+          const epNum = cleaned.episode ?? tabCleaned.episode ?? 1;
+          const provider = episodeKey ? episodeKey.split("/")[0] : "generic";
+          const safeSeries = cleanSeries.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "");
+          const cueHash = (safeSeries ? `${safeSeries}_ep${epNum}` : "")
+            || (subParser?.computeHash ? subParser.computeHash(cues) : `jimaku_${cues.length}`);
+          const displayTitle = cleanSeries ? `${cleanSeries} Episode ${epNum}` : filename.replace(/\.[^/.]+$/, "");
           chrome.runtime.sendMessage({
             type: "EPISODE_SYNC_SUBTITLES",
             payload: {
-              episode_key: episodeKey,
-              title: loadedSubtitlesFilename,
-              source: "jimaku",
-              cues: cues.map(c => ({
-                start_ms: Math.round((c.startTime || 0) * 1000),
-                end_ms: Math.round((c.endTime || 0) * 1000),
+              hash: cueHash,
+              episode_key: episodeKey || undefined,
+              title: displayTitle,
+              series: cleanSeries || undefined,
+              episode_number: epNum,
+              site: provider || "generic",
+              media_type: provider === "youtube" ? "youtube" : (provider === "netflix" ? "tv" : "anime"),
+              source_url: activeTabUrl || undefined,
+              cues: cues.slice(0, 5000).map((c, idx) => ({
+                i: idx,
+                s: Number(c.startTime || 0),
+                e: Number(c.endTime || 0),
                 text: c.text || ""
               }))
             }

@@ -2986,43 +2986,49 @@
       this.renderer.ensureMounted();
       this.renderer.updatePosition();
 
-      // Ensure sessionLogger is active
-      if (!this.sessionLogger) {
-        this.initSessionLogger().catch(() => { });
-      }
-
-      // Enrich episode metadata if filename is a non-generic subtitle file
-      if (filename) {
-        this.enrichMetadataFromSubtitle(filename);
-      }
-
-      if (this.hudHost && typeof this.hudHost.setEpisodeKey === "function") {
-        this.hudHost.setEpisodeKey(this.episodeMeta?.episodeKey || (typeof location !== "undefined" ? location.href : ""));
-      }
-
-      try {
-        if (typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
-          chrome.runtime.sendMessage({
-            type: "SUBTITLE_FILE_LOADED",
-            filename: this.activeFilename,
-            meta: this.episodeMeta,
-            cuesCount: cues.length
-          }).catch(() => { });
+      // Ensure sessionLogger & episodeMeta are resolved before syncing subtitles
+      const ensureMetaAndIngest = async () => {
+        if (!this.sessionLogger) {
+          await this.initSessionLogger().catch(() => { });
+        } else if (!this.episodeMeta) {
+          await this.resolveEpisodeMetadata().catch(() => { });
+          if (this.episodeMeta) this.sessionLogger.setEpisodeInfo(this.episodeMeta);
         }
-      } catch (_) { }
 
-      // Ensure universal ingestion across all subtitle providers (Jimaku, YouTube CC, text tracks, file drop)
-      if (!this._inIngest && this.hud && typeof this.hud._ingestAndSyncSubtitles === "function") {
-        this._inIngest = true;
+        // Enrich episode metadata if filename is a non-generic subtitle file
+        if (filename) {
+          this.enrichMetadataFromSubtitle(filename);
+        }
+
+        if (this.hudHost && typeof this.hudHost.setEpisodeKey === "function") {
+          this.hudHost.setEpisodeKey(this.episodeMeta?.episodeKey || (typeof location !== "undefined" ? location.href : ""));
+        }
+
         try {
-          const src = filename && filename.includes("YouTube")
-            ? "youtube"
-            : (filename && (filename.includes("Netflix") || filename.includes("Track")) ? "embedded" : "file");
-          this.hud._ingestAndSyncSubtitles(cues, filename || this.activeFilename || "Track", src, /* skipCoord */ true).catch(() => { });
-        } finally {
-          this._inIngest = false;
+          if (typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
+            chrome.runtime.sendMessage({
+              type: "SUBTITLE_FILE_LOADED",
+              filename: this.activeFilename,
+              meta: this.episodeMeta,
+              cuesCount: cues.length
+            }).catch(() => { });
+          }
+        } catch (_) { }
+
+        // Ensure universal ingestion across all subtitle providers (Jimaku, YouTube CC, text tracks, file drop)
+        if (!this._inIngest && this.hud && typeof this.hud._ingestAndSyncSubtitles === "function") {
+          this._inIngest = true;
+          try {
+            const src = filename && filename.includes("YouTube")
+              ? "youtube"
+              : (filename && (filename.includes("Netflix") || filename.includes("Track")) ? "embedded" : "file");
+            await this.hud._ingestAndSyncSubtitles(cues, filename || this.activeFilename || "Track", src, /* skipCoord */ true).catch(() => { });
+          } finally {
+            this._inIngest = false;
+          }
         }
-      }
+      };
+      ensureMetaAndIngest().catch(() => { });
 
       // Batch-tokenize & cache entire subtitle file (IndexedDB + /api/subtitle/annotate in <=80-cue chunks)
       // Skip if cues already carry tokens (e.g. from sidepanel annotation)
@@ -3082,8 +3088,15 @@
       const cleaned = titleParser.cleanAnimeTitle(filename);
       if (!cleaned || !cleaned.title) return;
 
-      // Only refine if current metadata is missing or generic
-      const currentIsGeneric = !this.episodeMeta || !this.episodeMeta.series || this.episodeMeta.series === "Anime" || this.episodeMeta.site === "generic" || (this.episodeMeta.episodeKey && this.episodeMeta.episodeKey.includes("unknown"));
+      // Only refine if current metadata is missing or truly generic (preserve YouTube/Netflix identity even if episodeId is unknown)
+      const isYouTubeOrNetflix = this.episodeMeta?.site === "youtube" || this.episodeMeta?.site === "netflix";
+      const currentIsGeneric = !this.episodeMeta
+        || !this.episodeMeta.series
+        || this.episodeMeta.series === "Anime"
+        || this.episodeMeta.series === "YouTube Video"
+        || this.episodeMeta.series === "Netflix Series"
+        || this.episodeMeta.site === "generic"
+        || (!isYouTubeOrNetflix && this.episodeMeta.episodeKey && this.episodeMeta.episodeKey.includes("unknown"));
       if (currentIsGeneric) {
         const cleanSeries = cleaned.title;
         const epNum = cleaned.episode;
@@ -3097,9 +3110,9 @@
           title: fullTitle,
           series: cleanSeries,
           episodeNumber: (epNum !== null && epNum !== undefined) ? epNum : 1,
-          episodeKey: `generic/${safeSeries}/${epPart}`,
-          cueHash: episodeHash,
-          mediaType: "anime",
+          episodeKey: isYouTubeOrNetflix && this.episodeMeta?.episodeKey ? this.episodeMeta.episodeKey : `generic/${safeSeries}/${epPart}`,
+          cueHash: isYouTubeOrNetflix && this.episodeMeta?.cueHash ? this.episodeMeta.cueHash : episodeHash,
+          mediaType: this.episodeMeta?.mediaType || "anime",
           sourceUrl: this.episodeMeta?.sourceUrl || (typeof location !== "undefined" ? location.href : "")
         };
 
@@ -4096,7 +4109,17 @@
         : (typeof window !== "undefined" ? window.YouTubeAdapter : null);
       if (ytMod && typeof ytMod.YouTubeAdapter === "function" && ytMod.isYouTubePage()) {
         this.ytAdapter = new ytMod.YouTubeAdapter({
-          onCuesLoaded: (cues, track) => {
+          onVideoChanged: ({ title } = {}) => {
+            this._handleSpaNavigation(title || "");
+          },
+          onCuesLoaded: (cues, track, ytInfo) => {
+            if (ytInfo?.title) {
+              this._ytBridgeTitle = ytInfo.title;
+            }
+            const curUrl = typeof location !== "undefined" ? location.href : "";
+            if (this.episodeMeta && (this.episodeMeta.sourceUrl !== curUrl || this.episodeMeta.isGenericIdentity)) {
+              this.episodeMeta = null;
+            }
             const filename = `YouTube CC (${track.name || track.languageCode})`;
             this.handleCuesLoaded(cues, filename);
           }
@@ -4106,6 +4129,7 @@
       }
 
       // Check for Netflix adapter
+      this._netflixCollectedCues = [];
       const nfMod = typeof NetflixAdapter !== "undefined"
         ? NetflixAdapter
         : (typeof window !== "undefined" ? window.NetflixAdapter : null);
@@ -4113,11 +4137,17 @@
         this.netflixAdapter = new nfMod.NetflixAdapter({
           video: this.activeVideo,
           onCue: (cue) => {
+            const curUrl = typeof location !== "undefined" ? location.href : "";
+            if (curUrl && this.episodeMeta?.sourceUrl && this.episodeMeta.sourceUrl !== curUrl) {
+              this._handleSpaNavigation("");
+            }
             if (cue) {
               this.activeFilename = "Netflix Subtitles (Live)";
+              this._collectNetflixCue(cue);
               this.renderer.renderCue(cue);
               this.broadcastActiveCue(cue);
             } else {
+              this._finalizeLastNetflixCue();
               this.renderer.renderCue(null);
               this.broadcastActiveCue(null);
             }
@@ -4130,10 +4160,84 @@
       console.log("[AnkiMiner Video POC] Initialized in frame:", typeof window !== "undefined" ? window.location?.href : "");
     }
 
-    async resolveEpisodeMetadata() {
-      let rawTitle = (typeof document !== "undefined" ? document.title : "") || "";
+    _handleSpaNavigation(nextTitle = "") {
+      if (nextTitle) {
+        this._ytBridgeTitle = nextTitle;
+      } else {
+        this._ytBridgeTitle = "";
+      }
+      if (this.sessionLogger) {
+        this.sessionLogger.flushSession("spa_navigation").catch(() => {});
+        if (this.sessionLogger.cueHash && this.sessionLogger.lastPositionMs > 0) {
+          this.sessionLogger.saveEpisodePosition(this.sessionLogger.cueHash, this.sessionLogger.lastPositionMs).catch(() => {});
+        }
+        this.sessionLogger.destroy?.();
+        this.sessionLogger = null;
+      }
+      if (this._netflixCollectedCues?.length > 0) {
+        this._syncNetflixCollectedCues().catch(() => {});
+      }
+      this._netflixCollectedCues = [];
+      this.episodeMeta = null;
+      this.activeFilename = "";
+      this.recentCues = [];
+      this.syncEngine.setCues([]);
+      this.renderer.renderCue(null);
+      this.broadcastActiveCue(null);
+    }
+
+    _collectNetflixCue(cue) {
+      if (!cue || !cue.text) return;
+      const nowTime = typeof cue.startTime === "number" ? cue.startTime : (this.activeVideo?.currentTime || 0);
+      this._finalizeLastNetflixCue(nowTime);
+      const last = this._netflixCollectedCues[this._netflixCollectedCues.length - 1];
+      if (last && last.text === cue.text && Math.abs((last.startTime || 0) - nowTime) < 0.5) {
+        return;
+      }
+      this._netflixCollectedCues.push({
+        i: this._netflixCollectedCues.length,
+        s: nowTime,
+        e: typeof cue.endTime === "number" && cue.endTime > nowTime ? cue.endTime : nowTime + 4.0,
+        startTime: nowTime,
+        endTime: typeof cue.endTime === "number" && cue.endTime > nowTime ? cue.endTime : nowTime + 4.0,
+        text: cue.text
+      });
+      if (this._netflixCollectedCues.length % 10 === 0) {
+        this._syncNetflixCollectedCues().catch(() => {});
+      }
+    }
+
+    _finalizeLastNetflixCue(endSec = null) {
+      if (!Array.isArray(this._netflixCollectedCues) || this._netflixCollectedCues.length === 0) return;
+      const last = this._netflixCollectedCues[this._netflixCollectedCues.length - 1];
+      const t = typeof endSec === "number" ? endSec : (this.activeVideo?.currentTime || 0);
+      if (last && t > (last.startTime || 0) && t < (last.startTime || 0) + 15) {
+        last.e = t;
+        last.endTime = t;
+      }
+    }
+
+    async _syncNetflixCollectedCues() {
+      if (!Array.isArray(this._netflixCollectedCues) || this._netflixCollectedCues.length === 0) return;
+      if (!this.episodeMeta) {
+        await this.resolveEpisodeMetadata().catch(() => {});
+      }
+      const cuesSnapshot = this._netflixCollectedCues.map((c, idx) => ({ ...c, i: idx }));
+      if (this.hud && typeof this.hud._ingestAndSyncSubtitles === "function") {
+        await this.hud._ingestAndSyncSubtitles(cuesSnapshot, "Netflix Subtitles (Live)", "embedded", true).catch(() => {});
+      }
+    }
+
+    async resolveEpisodeMetadata(titleOverride = "") {
+      let rawTitle = (titleOverride && typeof titleOverride === "string" ? titleOverride : "") || (typeof document !== "undefined" ? document.title : "") || "";
       let rawUrl = (typeof location !== "undefined" ? location.href : "") || "";
       let domEpisode = null;
+
+      // On YouTube, prefer bridge-captured video title if document.title is generic or empty
+      const bridgeYtTitle = this._ytBridgeTitle || this.ytAdapter?.currentVideoTitle || "";
+      if (bridgeYtTitle && (!rawTitle || /^(?:YouTube|Watch)$/i.test(rawTitle.trim()))) {
+        rawTitle = bridgeYtTitle;
+      }
 
       // If in iframe, always prefer top-level tab URL/title + domEpisode from background
       if (typeof window !== "undefined" && window.self !== window.top) {
@@ -4151,7 +4255,7 @@
 
       // On Netflix, YouTube, or generic player pages, check for in-page title elements if document.title is generic
       if (typeof document !== "undefined" && (!rawTitle || /^(?:Netflix|YouTube|Player|Video|Watch)$/i.test(rawTitle.trim()))) {
-        const titleEl = document.querySelector?.('[data-uia="video-title"], .video-title, h1.title, .ellipsize-text');
+        const titleEl = document.querySelector?.('[data-uia="video-title"], ytd-watch-metadata h1 yt-formatted-string, #title h1 yt-formatted-string, #above-the-fold #title h1, .video-title, h1.title, .ellipsize-text');
         if (titleEl && titleEl.textContent && titleEl.textContent.trim()) {
           rawTitle = titleEl.textContent.trim();
         }
@@ -4215,7 +4319,7 @@
 
       const fullTitle = epNum !== null && epNum !== undefined
         ? `${cleanSeries} Episode ${epNum}`
-        : (rawTitle || cleanSeries);
+        : (cleanSeries || rawTitle);
 
       this.episodeMeta = {
         site: provider || "generic",
@@ -4224,7 +4328,7 @@
         episodeNumber: (epNum !== null && epNum !== undefined) ? epNum : 1,
         episodeKey: typeof epKey === "string" ? epKey : "generic/unknown/unknown",
         cueHash: episodeHash,
-        mediaType: provider === "youtube" ? "youtube" : "anime",
+        mediaType: provider === "youtube" ? "youtube" : (provider === "netflix" ? "tv" : "anime"),
         sourceUrl: rawUrl || "",
         isGenericIdentity
       };
@@ -4302,6 +4406,9 @@
     }
 
     handleVideoPause() {
+      if (this._netflixCollectedCues?.length > 0) {
+        this._syncNetflixCollectedCues().catch(() => {});
+      }
       if (this.sessionLogger) {
         this.sessionLogger.onPause();
       }
@@ -4324,6 +4431,9 @@
     }
 
     handleVideoEnded() {
+      if (this._netflixCollectedCues?.length > 0) {
+        this._syncNetflixCollectedCues().catch(() => {});
+      }
       if (this.sessionLogger) {
         this.sessionLogger.onEnded();
       }
@@ -4426,11 +4536,23 @@
                 : "";
               const urlKeyRaw = pageKey ? `kiroku_sub_url_${pageKey}` : null;
               const urlKeyEnc = pageKey ? `kiroku_sub_url_${encodeURIComponent(pageKey)}` : null;
-              const keys = ["active_subtitle_cues", "active_subtitle_filename"];
+              const keys = ["active_subtitle_cues", "active_subtitle_filename", "active_subtitle_episode_key"];
               if (urlKeyRaw) keys.push(urlKeyRaw);
               if (urlKeyEnc) keys.push(urlKeyEnc);
               chrome.storage.local.get(keys, (res) => {
-                const cached = (urlKeyEnc && res?.[urlKeyEnc]) || (urlKeyRaw && res?.[urlKeyRaw]) || (res?.active_subtitle_cues ? { cues: res.active_subtitle_cues, filename: res.active_subtitle_filename } : null);
+                let cached = (urlKeyEnc && res?.[urlKeyEnc]) || (urlKeyRaw && res?.[urlKeyRaw]) || null;
+                if (!cached && Array.isArray(res?.active_subtitle_cues) && res.active_subtitle_cues.length > 0) {
+                  const savedEpKey = String(res?.active_subtitle_episode_key || "");
+                  const parser = typeof TitleParser !== "undefined" ? TitleParser : (globalThis.TitleParser || null);
+                  let currentEpKey = String(this.episodeMeta?.episodeKey || "");
+                  if (!currentEpKey && parser?.parseEpisodeKey && typeof location !== "undefined") {
+                    const parsed = parser.parseEpisodeKey(location.href, document.title || "");
+                    currentEpKey = typeof parsed === "string" ? parsed : (parsed?.episodeKey || "");
+                  }
+                  if (savedEpKey && currentEpKey && savedEpKey === currentEpKey) {
+                    cached = { cues: res.active_subtitle_cues, filename: res.active_subtitle_filename };
+                  }
+                }
                 if (cached && Array.isArray(cached.cues) && cached.cues.length > 0) {
                   this.handleCuesLoaded(cached.cues, cached.filename || "subtitles");
                   this.setSubtitlesDisplay(true);

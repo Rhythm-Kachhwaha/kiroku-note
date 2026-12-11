@@ -2856,13 +2856,20 @@ app.post('/api/vocab/inventory/bulk-state', async (c, next) => {
   const body = await c.req.json().catch(() => ({}));
   const expressions = Array.isArray(body?.expressions) ? body.expressions.map(w => String(w || '').trim()).filter(Boolean) : [];
   const state = String(body?.state || 'known').trim().toLowerCase();
+  if (!['known', 'learning', 'unseen', 'ignored'].includes(state)) {
+    return c.json({ error: 'Bad Request', detail: `Invalid word state: ${state}` }, 400);
+  }
   await initTursoSchema(c);
   const nowTs = Date.now();
-  const stmts = expressions.slice(0, 200).map(w => ({
-    sql: `INSERT INTO user_known_words (user_id, word, status, updated_at) VALUES (?, ?, ?, ?)
-          ON CONFLICT (user_id, word) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at`,
-    args: [userId, w, state, nowTs],
-  }));
+  const stmts = expressions.slice(0, 200).map(w => (
+    state === 'unseen'
+      ? { sql: `DELETE FROM user_known_words WHERE user_id = ? AND word = ?`, args: [userId, w] }
+      : {
+          sql: `INSERT INTO user_known_words (user_id, word, status, updated_at) VALUES (?, ?, ?, ?)
+                ON CONFLICT (user_id, word) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at`,
+          args: [userId, w, state, nowTs],
+        }
+  ));
   if (stmts.length > 0) await executeTursoTransaction(c, stmts);
   return c.json({ ok: true, updated: stmts.length, state });
 });
@@ -2876,6 +2883,9 @@ app.get('/api/cards', async (c, next) => {
   const offset = Math.max(0, parseInt(c.req.query('offset') || '0', 10) || 0);
   const deckFilter = String(c.req.query('deck') || c.req.query('deck_name') || '').trim();
   const searchFilter = String(c.req.query('search') || '').trim().toLowerCase();
+  const syncStatusFilter = String(c.req.query('sync_status') || '').trim().toLowerCase();
+  const jlptFilter = String(c.req.query('jlpt_level') || '').trim().toUpperCase();
+  const sourceFilter = String(c.req.query('source_type') || '').trim().toLowerCase();
 
   await initTursoSchema(c);
   const res = await queryTurso(c, `
@@ -2898,6 +2908,12 @@ app.get('/api/cards', async (c, next) => {
     const dedupKey = `${expr}\0${reading}\0${cardDeck}`;
     if (byExpr.has(dedupKey)) continue;
     if (deckFilter && cardDeck !== deckFilter) continue;
+    const cardSyncStatus = String(payload?.sync_status || 'synced').toLowerCase();
+    if (syncStatusFilter && syncStatusFilter !== 'all' && cardSyncStatus !== syncStatusFilter) continue;
+    const cardJlpt = String(payload?.jlpt_level || '').toUpperCase();
+    if (jlptFilter && jlptFilter !== 'ALL' && cardJlpt !== jlptFilter) continue;
+    const cardSource = String(payload?.source_type || '').toLowerCase();
+    if (sourceFilter && sourceFilter !== 'all' && cardSource !== sourceFilter) continue;
     const meaning = String(payload?.meaning || '');
     if (searchFilter && !expr.toLowerCase().includes(searchFilter) && !reading.toLowerCase().includes(searchFilter) && !meaning.toLowerCase().includes(searchFilter)) {
       continue;
@@ -2906,7 +2922,7 @@ app.get('/api/cards', async (c, next) => {
     const imgVal = (rawImg.startsWith('data:') || rawImg.startsWith('http')) ? rawImg : '';
     const rawAudio = String(payload?.audio || '');
     const audioVal = (rawAudio.startsWith('data:') || rawAudio.startsWith('http')) ? rawAudio : '';
-    byExpr.set(expr, {
+    byExpr.set(dedupKey, {
       id: payload?.id || id,
       expression: expr,
       reading,
@@ -2942,7 +2958,7 @@ app.get('/api/cards/stats', async (c, next) => {
 
   await initTursoSchema(c);
   const res = await queryTurso(c, `
-    SELECT payload
+    SELECT payload, created_at
     FROM user_op_log
     WHERE user_id = ? AND op_type IN ('card_save', 'save_card', 'card')
     ORDER BY created_at DESC
@@ -2950,8 +2966,10 @@ app.get('/api/cards/stats', async (c, next) => {
   `, [userId]);
 
   const seen = new Set();
+  const todayIso = new Date().toISOString().slice(0, 10);
   let synced = 0;
   let pending = 0;
+  let today = 0;
   for (const r of (res?.rows || [])) {
     let payload = {};
     try { payload = JSON.parse(String(_cellVal(r[0], '{}') || '{}')); } catch (_) { }
@@ -2964,9 +2982,23 @@ app.get('/api/cards/stats', async (c, next) => {
     seen.add(dedupKey);
     if (payload?.sync_status === 'pending') pending++;
     else synced++;
+    const createdAt = String(payload?.created_at || _cellVal(r[1], '') || '');
+    if (createdAt.startsWith(todayIso)) today++;
   }
   const total = seen.size;
-  return c.json({ total, total_cards: total, synced, pending, failed: 0, sync_ratio: { synced, pending, failed: 0 } });
+  return c.json({
+    total,
+    total_cards: total,
+    synced,
+    synced_cards: synced,
+    pending,
+    pending_cards: pending,
+    failed: 0,
+    failed_cards: 0,
+    today_cards: today,
+    timeframe: { today },
+    sync_ratio: { synced, pending, failed: 0 },
+  });
 });
 
 function _normalizeCardExpr(val) {
@@ -3684,6 +3716,7 @@ app.get('/api/vocab/inventory', async (c, next) => {
 
   const { knownMap, minedSet } = overlay;
   if ((knownMap.size > 0 || minedSet.size > 0) && Array.isArray(data.items)) {
+    const counts = { total: data.items.length, known: 0, learning: 0, unseen: 0, ignored: 0 };
     for (const item of data.items) {
       const expr = String(item?.expression || item?.word || '').trim();
       const reading = String(item?.reading || '').trim();
@@ -3691,6 +3724,12 @@ app.get('/api/vocab/inventory', async (c, next) => {
       if ((expr && minedSet.has(expr)) || (reading && minedSet.has(reading))) {
         item.is_mined = true;
       }
+      const st = String(item.state || 'unseen').toLowerCase();
+      if (counts[st] !== undefined) counts[st] += 1;
+      else counts.unseen += 1;
+    }
+    if (data.counts_by_state && typeof data.counts_by_state === 'object' && data.items.length >= Number(data.counts_by_state.total || 0)) {
+      data.counts_by_state = counts;
     }
   }
   return c.json(data);
@@ -4116,15 +4155,22 @@ app.post('/api/grammar/drills/verify', async (c, next) => {
   const patternKey = String(reqBody?.pattern_key || reqBody?.point_id || data?.pattern_key || '').trim();
   if (renderResp.ok && patternKey) {
     const isCorrect = Boolean(data?.correct ?? data?.is_correct ?? true);
+    const nowTs = Date.now();
+    const masteryDelta = isCorrect ? 50 : 10;
+    const correctFlag = isCorrect ? 1 : 0;
     await initTursoSchema(c).catch(() => { });
-    await queryTurso(c, `
-      INSERT INTO grammar_reviews (user_id, point_id, mastery_level, consecutive_correct, last_studied_at)
+    const drillSql = (table) => `
+      INSERT INTO ${table} (user_id, point_id, mastery_level, consecutive_correct, last_studied_at)
       VALUES (?, ?, ?, ?, ?)
       ON CONFLICT (user_id, point_id) DO UPDATE SET
-        mastery_level = MIN(100, MAX(grammar_reviews.mastery_level, excluded.mastery_level)),
-        consecutive_correct = CASE WHEN ? = 1 THEN grammar_reviews.consecutive_correct + 1 ELSE 0 END,
+        mastery_level = MIN(100, MAX(${table}.mastery_level, excluded.mastery_level)),
+        consecutive_correct = CASE WHEN ? = 1 THEN ${table}.consecutive_correct + 1 ELSE 0 END,
         last_studied_at = excluded.last_studied_at
-    `, [auth.user.sub, patternKey, isCorrect ? 50 : 10, isCorrect ? 1 : 0, Date.now(), isCorrect ? 1 : 0]).catch(() => { });
+    `;
+    await Promise.all([
+      queryTurso(c, drillSql('grammar_reviews'), [auth.user.sub, patternKey, masteryDelta, correctFlag, nowTs, correctFlag]).catch(() => null),
+      queryTurso(c, drillSql('user_grammar_progress'), [auth.user.sub, patternKey, masteryDelta, correctFlag, nowTs, correctFlag]).catch(() => null),
+    ]);
   }
   return renderResp;
 });

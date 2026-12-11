@@ -486,7 +486,7 @@ class CloudSyncService:
             grammar_reviews = []
             try:
                 gp_rows = conn.execute(
-                    """SELECT pattern_key, mastery_score, drill_count, status
+                    """SELECT pattern_key, mastery_score, drill_count, status, last_drilled_at, last_seen_at
                        FROM grammar_points
                        WHERE mastery_score > 0 OR drill_count > 0 OR status != 'new'
                        LIMIT 500"""
@@ -501,11 +501,22 @@ class CloudSyncService:
                     else:
                         ms = float(gr[1] or 0.0)
                         ml = int(round(ms * 100)) if ms <= 1.0 else int(round(ms))
-                    grammar_reviews.append({
+                    ts_str = str(gr[4] or gr[5] or "").strip()
+                    last_studied_ms = None
+                    if ts_str:
+                        try:
+                            dt = datetime.fromisoformat(ts_str.replace("Z", "+00:00"))
+                            last_studied_ms = int(dt.timestamp() * 1000)
+                        except Exception:
+                            pass
+                    entry: dict[str, Any] = {
                         "point_id": pk,
                         "mastery_level": ml,
                         "consecutive_correct": int(gr[2] or 0),
-                    })
+                    }
+                    if last_studied_ms is not None:
+                        entry["last_studied_at"] = last_studied_ms
+                    grammar_reviews.append(entry)
             except Exception as e:
                 logger.debug("Grammar progress gather note: %s", e)
 
@@ -721,20 +732,30 @@ class CloudSyncService:
                     from app.services.word_state_service import WordStateService
                     ws_service = WordStateService(db_path=self.db_path)
 
-                    for kw in (pull_data.get("known_words") or []):
-                        w = str(kw.get("word") or "").strip()
-                        st = str(kw.get("status") or "known").strip().lower()
-                        if not w:
-                            continue
-                        cloud_known_map[w] = st
-                        try:
-                            prev = ws_service.get_word_state(expression=w)
-                            prev_st = str(getattr(prev, "state", "") or "").strip().lower() if prev else None
-                            ws_service.set_user_word_state(state=st, expression=w)
-                            if prev_st != st:
-                                synced_known_pulled += 1
-                        except Exception:
-                            pass
+                    with db_session(self.db_path) as kw_conn:
+                        now_kw = datetime.now(timezone.utc).isoformat()
+                        for kw in (pull_data.get("known_words") or []):
+                            w = str(kw.get("word") or "").strip()
+                            st = str(kw.get("status") or "known").strip().lower()
+                            if not w:
+                                continue
+                            cloud_known_map[w] = st
+                            try:
+                                prev = ws_service.get_word_state(expression=w)
+                                prev_st = str(getattr(prev, "state", "") or "").strip().lower() if prev else None
+                                ws_service.set_user_word_state(state=st, expression=w)
+                                if st == "known":
+                                    kw_conn.execute(
+                                        "INSERT INTO known_words (word, created_at) VALUES (?, ?) ON CONFLICT(word) DO NOTHING",
+                                        (w, now_kw),
+                                    )
+                                else:
+                                    kw_conn.execute("DELETE FROM known_words WHERE word = ?", (w,))
+                                if prev_st != st:
+                                    synced_known_pulled += 1
+                            except Exception:
+                                pass
+                        kw_conn.commit()
 
                     for kp in (pull_data.get("kanji_practices") or []):
                         ch = str(kp.get("kanji_char") or "").strip()
@@ -778,9 +799,9 @@ class CloudSyncService:
                                 norm_score = ml / 100.0 if ml > 1.0 else ml
                                 conn.execute(
                                     """UPDATE grammar_points
-                                       SET mastery_score = ?,
-                                           drill_count = MAX(drill_count, ?),
-                                           status = CASE WHEN ? >= 80 THEN 'known' WHEN ? > 0 OR ? > 0 THEN 'learning' ELSE status END
+                                       SET mastery_score = MAX(COALESCE(mastery_score, 0.0), ?),
+                                           drill_count = MAX(COALESCE(drill_count, 0), ?),
+                                           status = CASE WHEN ? >= 80 THEN 'known' WHEN (? > 0 OR ? > 0) AND status != 'known' THEN 'learning' ELSE status END
                                        WHERE pattern_key = ?""",
                                     (norm_score, dc, ml, ml, dc, pid),
                                 )
@@ -797,12 +818,12 @@ class CloudSyncService:
                             local_states[w] = "known"
                     try:
                         for r in conn.execute(
-                            "SELECT expression, reading, state FROM word_states WHERE state IN ('known', 'learning')"
+                            "SELECT expression, reading, state FROM word_states WHERE state IN ('known', 'learning', 'ignored')"
                         ).fetchall():
                             expr = str(r[0] or "").strip()
                             read = str(r[1] or "").strip()
                             st = str(r[2] or "").strip().lower()
-                            if st in ("known", "learning"):
+                            if st in ("known", "learning", "ignored"):
                                 if expr:
                                     local_states[expr] = st
                                 if read and read != expr:
@@ -810,7 +831,7 @@ class CloudSyncService:
                     except Exception:
                         pass
 
-                to_push_by_state: dict[str, list[str]] = {"known": [], "learning": []}
+                to_push_by_state: dict[str, list[str]] = {"known": [], "learning": [], "ignored": []}
                 for w, st in local_states.items():
                     if cloud_known_map.get(w) != st:
                         to_push_by_state[st].append(w)
@@ -887,6 +908,22 @@ class CloudSyncService:
                 )
             except Exception as e:
                 logger.debug("Progress sync notice: %s", e)
+
+            # 4b. Reconcile card_cloud_sync if local has cards but cloud has 0 cards
+            try:
+                if token:
+                    st = self.get_sync_status()
+                    if st.get("total_local", 0) > 0 and st.get("pending_push", 0) == 0:
+                        cs_resp = await client.get(f"{worker_url}/api/cards/stats", headers=headers)
+                        if cs_resp.is_success:
+                            cs_data = cs_resp.json()
+                            if ("total_cards" in cs_data or "total" in cs_data) and int(cs_data.get("total_cards") if "total_cards" in cs_data else cs_data.get("total", 0)) == 0:
+                                with db_session(self.db_path) as conn:
+                                    conn.execute("DELETE FROM card_cloud_sync")
+                                    conn.commit()
+                                logger.info("Requeued %d local cards for cloud sync (cloud had 0 cards)", st["total_local"])
+            except Exception as e:
+                logger.debug("Card sync reconciliation notice: %s", e)
 
             try:
                 sum_resp = await client.get(

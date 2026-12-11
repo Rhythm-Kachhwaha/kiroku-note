@@ -660,10 +660,12 @@ export class ApiClient {
   }
 
   async verifyGrammarDrill(body) {
-    return this.request('/api/grammar/drills/verify', {
+    const res = await this.request('/api/grammar/drills/verify', {
       method: 'POST',
       body
     });
+    this._syncKnownWordsToCloud('/api/grammar/drills/verify', 'POST', body);
+    return res;
   }
 
   // Kanji

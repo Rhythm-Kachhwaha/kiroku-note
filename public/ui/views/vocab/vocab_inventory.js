@@ -3061,6 +3061,55 @@ export class VocabInventoryComponent {
     }
   }
 
+  _enqueueReviewOutbox(entry) {
+    if (!entry || typeof localStorage === 'undefined') return;
+    try {
+      const key = 'kiroku:vocab_review_outbox';
+      const list = JSON.parse(localStorage.getItem(key) || '[]');
+      list.push({ ...entry, ts: Date.now() });
+      localStorage.setItem(key, JSON.stringify(list.slice(-200)));
+    } catch (_) {}
+  }
+
+  async flushReviewOutbox() {
+    if (typeof localStorage === 'undefined') return 0;
+    const key = 'kiroku:vocab_review_outbox';
+    let list = [];
+    try {
+      list = JSON.parse(localStorage.getItem(key) || '[]');
+    } catch (_) {
+      list = [];
+    }
+    if (!Array.isArray(list) || list.length === 0) return 0;
+    const remaining = [];
+    let flushed = 0;
+    for (const entry of list) {
+      try {
+        if (entry.type === 'state') {
+          await apiClient.bulkSetWordStates([entry.expression], entry.state);
+          flushed++;
+        } else if (entry.type === 'card') {
+          if (typeof apiClient.saveAndSyncCard === 'function') {
+            await apiClient.saveAndSyncCard(entry.payload);
+          } else {
+            await apiClient.saveCard(entry.payload);
+          }
+          flushed++;
+        }
+      } catch (_) {
+        remaining.push(entry);
+      }
+    }
+    try {
+      if (remaining.length > 0) {
+        localStorage.setItem(key, JSON.stringify(remaining));
+      } else {
+        localStorage.removeItem(key);
+      }
+    } catch (_) {}
+    return flushed;
+  }
+
   async handleShelfReviewAction(action) {
     const sess = this.shelfReviewSession;
     if (!sess || sess.busy) return;
@@ -3076,22 +3125,34 @@ export class VocabInventoryComponent {
       return;
     }
 
-    // Optimistic immediate advance for instant UI response on Cloud & Desktop
+    this.flushReviewOutbox().catch(() => {});
+
+    // Optimistic immediate advance with rollback + durable outbox on failure
     if (action === 'known') {
+      const prevState = item.state;
       item.state = 'known';
       sess.knownCount += 1;
       sess.index += 1;
       sess.revealed = false;
       this.renderShelfReviewModal();
       this.handleSingleStateChange(item.expression, 'known').catch((err) => {
-        this.showError(`Failed to mark known: ${err?.message || err}`);
+        if (err?.status >= 400 && err?.status < 500 && err?.status !== 408 && err?.status !== 429) {
+          item.state = prevState;
+          sess.knownCount = Math.max(0, sess.knownCount - 1);
+          this.showError(`Failed to mark known: ${err?.message || err}`);
+        } else {
+          this._enqueueReviewOutbox({ type: 'state', expression: item.expression, state: 'known' });
+          this.showError(`Saved "${item.expression}" offline — will sync when connected.`);
+        }
       });
       return;
     }
 
     if (action === 'anki') {
+      const prevState = item.state;
+      const prevMined = Boolean(item.is_mined);
       item.state = 'learning';
-      const needsSave = !item.is_mined;
+      const needsSave = !prevMined;
       if (needsSave) item.is_mined = true;
       sess.ankiCount += 1;
       sess.index += 1;
@@ -3099,10 +3160,21 @@ export class VocabInventoryComponent {
       this.renderShelfReviewModal();
 
       (async () => {
-        await this.handleSingleStateChange(item.expression, 'learning');
+        try {
+          await this.handleSingleStateChange(item.expression, 'learning');
+        } catch (stateErr) {
+          if (stateErr?.status >= 400 && stateErr?.status < 500 && stateErr?.status !== 408 && stateErr?.status !== 429) {
+            item.state = prevState;
+            throw stateErr;
+          }
+          this._enqueueReviewOutbox({ type: 'state', expression: item.expression, state: 'learning' });
+        }
         if (needsSave) {
           const targetDeck = await getUniversalAnkiDeck();
           if (!targetDeck) {
+            item.is_mined = prevMined;
+            item.state = prevState;
+            sess.ankiCount = Math.max(0, sess.ankiCount - 1);
             throw new Error('No Anki deck selected. Please choose a deck in Settings.');
           }
           const shelfPayload = {
@@ -3112,10 +3184,20 @@ export class VocabInventoryComponent {
             source_type: 'vocab_shelf_review',
             deck_name: targetDeck,
           };
-          if (typeof apiClient.saveAndSyncCard === 'function') {
-            await apiClient.saveAndSyncCard(shelfPayload);
-          } else {
-            await apiClient.saveCard(shelfPayload);
+          try {
+            if (typeof apiClient.saveAndSyncCard === 'function') {
+              await apiClient.saveAndSyncCard(shelfPayload);
+            } else {
+              await apiClient.saveCard(shelfPayload);
+            }
+          } catch (saveErr) {
+            if (saveErr?.status >= 400 && saveErr?.status < 500 && saveErr?.status !== 408 && saveErr?.status !== 429) {
+              item.is_mined = prevMined;
+              sess.ankiCount = Math.max(0, sess.ankiCount - 1);
+              throw saveErr;
+            }
+            this._enqueueReviewOutbox({ type: 'card', payload: shelfPayload });
+            this.showError(`Queued "${item.expression}" for Anki/cloud sync when connected.`);
           }
         }
       })().catch((err) => {

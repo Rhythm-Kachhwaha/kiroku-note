@@ -1958,9 +1958,13 @@
 
       // Asynchronously sync cues to backend and durable outbox in background
       try {
-        const cueHash = (typeof SubtitleParser !== "undefined" && typeof SubtitleParser.computeHash === "function")
-          ? SubtitleParser.computeHash(cues)
-          : (filename ? `sub_${filename}_${cues.length}` : `sub_${cues.length}_${Date.now()}`);
+        if (!this.coordinator?.episodeMeta && typeof this.coordinator?.resolveEpisodeMetadata === "function") {
+          await this.coordinator.resolveEpisodeMetadata().catch(() => {});
+        }
+        const cueHash = this.coordinator?.episodeMeta?.cueHash
+          || ((typeof SubtitleParser !== "undefined" && typeof SubtitleParser.computeHash === "function")
+            ? SubtitleParser.computeHash(cues)
+            : (filename ? `sub_${filename}_${cues.length}` : `sub_${cues.length}_${Date.now()}`));
 
         let series = this.coordinator?.episodeMeta?.series || "";
         let episodeNumber = this.coordinator?.episodeMeta?.episodeNumber ?? null;
@@ -1997,22 +2001,18 @@
           episode_key: episodeKey || undefined,
           site: site,
           media_type: mediaType,
-          source_url: (typeof location !== "undefined" ? location.href : ""),
+          source_url: this.coordinator?.episodeMeta?.sourceUrl || (typeof location !== "undefined" ? location.href : ""),
+          duration_ms: this.coordinator?.activeVideo?.duration > 0 ? Math.round(this.coordinator.activeVideo.duration * 1000) : 0,
           cues: cues.slice(0, 5000)
         };
-        const minedCount = this.coordinator?.sessionLogger?.wordsMined || 0;
-        if (minedCount >= 1) {
-          if (typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
-            chrome.runtime.sendMessage({
-              type: "EPISODE_SYNC_SUBTITLES",
-              payload: {
-                ...syncPayload,
-                mined_words: Array.from(this.coordinator?.sessionLogger?.minedWordsSet || [])
-              }
-            }).catch(() => {});
-          }
-        } else if (this.coordinator) {
-          this.coordinator._pendingSubtitleSync = syncPayload;
+        if (typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
+          chrome.runtime.sendMessage({
+            type: "EPISODE_SYNC_SUBTITLES",
+            payload: {
+              ...syncPayload,
+              mined_words: Array.from(this.coordinator?.sessionLogger?.minedWordsSet || [])
+            }
+          }).catch(() => {});
         }
       } catch (_) {}
     }

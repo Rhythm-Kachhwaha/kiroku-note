@@ -299,7 +299,8 @@ def post_episode_position(
             if turso.is_configured:
                 _ensure_turso_tables(turso)
                 from app.api.cloud import save_user_anime_progress, AnimeProgressRecord
-                s_name = request.series or request.title or "Anime"
+                from app.link.episode import extract_series_title
+                s_name = request.series or (extract_series_title(request.title) if request.title else "Anime")
                 now_ts = int(time.time() * 1000)
                 ep_num = _parse_episode_number(request.title or "", cue_hash, request.episode_number)
                 save_user_anime_progress(
@@ -392,7 +393,8 @@ def get_series(
                         COALESCE(NULLIF(p.cue_hash, ''), c.cue_hash, '') AS cue_hash,
                         CASE WHEN c.cue_hash IS NOT NULL THEN 1 ELSE 0 END AS has_cues,
                         COALESCE(c.known_pct, 0.0) AS known_pct,
-                        COALESCE(c.title, '') AS cue_title
+                        COALESCE(c.title, '') AS cue_title,
+                        COALESCE(c.site, 'generic') AS cue_site
                     FROM user_anime_progress p
                     LEFT JOIN user_episode_cues c
                         ON c.user_id = p.user_id 
@@ -429,7 +431,7 @@ def get_series(
                     series_map[s_name]["episodes"].append({
                         "hash": actual_hash,
                         "title": r.get("cue_title") or f"Episode {ep_num}",
-                        "site": "generic",
+                        "site": r.get("cue_site") or "generic",
                         "known_pct": float(r.get("known_pct") or 0.0),
                         "last_position_ms": r.get("last_position_ms", 0),
                         "duration_ms": r.get("duration_ms", 0),
@@ -860,7 +862,8 @@ def post_episode_sync(
                     ]
                 )
 
-                s_name = request.series or request.title or "Anime"
+                from app.link.episode import extract_series_title
+                s_name = request.series or (extract_series_title(request.title) if request.title else "Anime")
                 from app.api.cloud import save_user_anime_progress, AnimeProgressRecord
                 save_user_anime_progress(
                     AnimeProgressRecord(

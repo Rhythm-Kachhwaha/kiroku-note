@@ -2235,6 +2235,35 @@ export class KanjiView {
     });
   }
 
+  _enqueueKanjiProgressOutbox(kp) {
+    if (!kp || typeof localStorage === 'undefined') return;
+    try {
+      const key = 'kiroku:kanji_review_outbox';
+      const list = JSON.parse(localStorage.getItem(key) || '[]');
+      list.push(kp);
+      localStorage.setItem(key, JSON.stringify(list.slice(-200)));
+    } catch (_) {}
+  }
+
+  async _flushKanjiProgressOutbox() {
+    if (typeof localStorage === 'undefined' || !apiClient.syncUserProgress) return 0;
+    const key = 'kiroku:kanji_review_outbox';
+    let list = [];
+    try {
+      list = JSON.parse(localStorage.getItem(key) || '[]');
+    } catch (_) {
+      list = [];
+    }
+    if (!Array.isArray(list) || list.length === 0) return 0;
+    try {
+      await apiClient.syncUserProgress({ kanji_practices: list });
+      localStorage.removeItem(key);
+      return list.length;
+    } catch (_) {
+      return 0;
+    }
+  }
+
   async handleKanjiReviewAction(action, compoundPayload = null) {
     const sess = this.kanjiReviewSession;
     if (!sess || sess.busy) return;
@@ -2298,10 +2327,14 @@ export class KanjiView {
       sess.error = null;
       this.renderKanjiReviewModal();
       try {
+        this._flushKanjiProgressOutbox().catch(() => {});
         await apiClient.markKnownWord(item.character);
+        const kp = { kanji_char: item.character, mastery_flags: 1, accuracy_percent: 100 };
         apiClient.syncUserProgress?.({
-          kanji_practices: [{ kanji_char: item.character, mastery_flags: 1, accuracy_percent: 100 }]
-        }).catch(() => {});
+          kanji_practices: [kp]
+        }).catch(() => {
+          this._enqueueKanjiProgressOutbox(kp);
+        });
         this.knownWordsSet.add(item.character);
         this._syncKanjiKnownInDom(item.character, true);
         sess.knownCount += 1;
@@ -2354,9 +2387,12 @@ export class KanjiView {
           await apiClient.saveCard(kanjiCard);
         }
         await apiClient.markKnownWord(item.character).catch(() => {});
+        const kp = { kanji_char: item.character, mastery_flags: 3, accuracy_percent: 100 };
         apiClient.syncUserProgress?.({
-          kanji_practices: [{ kanji_char: item.character, mastery_flags: 3, accuracy_percent: 100 }]
-        }).catch(() => {});
+          kanji_practices: [kp]
+        }).catch(() => {
+          this._enqueueKanjiProgressOutbox(kp);
+        });
         this.knownWordsSet.add(item.character);
         this._syncKanjiKnownInDom(item.character, true);
         sess.minedCount += 1;

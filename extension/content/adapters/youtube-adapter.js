@@ -209,11 +209,13 @@
   }
 
   class YouTubeAdapter {
-    constructor({ onCuesLoaded } = {}) {
+    constructor({ onCuesLoaded, onVideoChanged } = {}) {
       this.onCuesLoaded = onCuesLoaded;
+      this.onVideoChanged = onVideoChanged;
       this.tracks = [];
       this.activeTrack = null;
       this.currentVideoId = null;
+      this.currentVideoTitle = "";
       this.displayEnabled = false;
       this._boundCheck = this.checkAndLoad.bind(this);
       this._boundBridgeMessage = this.handleBridgeMessage.bind(this);
@@ -255,6 +257,22 @@
     async checkAndLoad() {
       if (!isYouTubePage()) return;
 
+      // Detect SPA navigation to a different YouTube video
+      let urlVideoId = null;
+      try {
+        const u = new URL(location.href);
+        urlVideoId = u.searchParams.get("v") || (u.pathname.match(/\/(?:shorts|embed|live)\/([a-zA-Z0-9_-]+)/)?.[1] || null);
+      } catch (_) {}
+      if (urlVideoId && this.currentVideoId && urlVideoId !== this.currentVideoId) {
+        this.currentVideoId = urlVideoId;
+        this.currentVideoTitle = "";
+        this.tracks = [];
+        this.activeTrack = null;
+        if (typeof this.onVideoChanged === "function") {
+          this.onVideoChanged({ videoId: urlVideoId, title: "" });
+        }
+      }
+
       // Vector 1: Prompt main-world bridge
       if (typeof window !== "undefined" && typeof window.postMessage === "function") {
         try {
@@ -277,8 +295,17 @@
       if (!event || event.source !== window || !event.data) return;
       if (event.origin && window.location?.origin && window.location.origin !== "null" && event.origin !== window.location.origin) return;
       if (event.data.source === "ANKIMINER_YT_MAIN" && event.data.type === "YT_CAPTION_TRACKS") {
+        const nextVideoId = event.data.videoId || this.currentVideoId;
+        const nextTitle = typeof event.data.title === "string" ? event.data.title.trim() : "";
+        const videoChanged = Boolean(nextVideoId && this.currentVideoId && nextVideoId !== this.currentVideoId);
+        this.currentVideoId = nextVideoId;
+        if (nextTitle) {
+          this.currentVideoTitle = nextTitle;
+        }
+        if (videoChanged && typeof this.onVideoChanged === "function") {
+          this.onVideoChanged({ videoId: nextVideoId, title: this.currentVideoTitle });
+        }
         if (Array.isArray(event.data.tracks) && event.data.tracks.length > 0) {
-          this.currentVideoId = event.data.videoId || this.currentVideoId;
           await this.processRawTracks(event.data.tracks);
         }
       }
@@ -340,7 +367,7 @@
 
       if (cues && cues.length > 0 && typeof this.onCuesLoaded === "function") {
         if (this.displayEnabled) hideNativeYouTubeCaptions();
-        this.onCuesLoaded(cues, track);
+        this.onCuesLoaded(cues, track, { videoId: this.currentVideoId, title: this.currentVideoTitle });
       }
     }
 
