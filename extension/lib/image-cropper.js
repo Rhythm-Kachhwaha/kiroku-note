@@ -75,13 +75,13 @@
    * @param {number} maxHeight - maximum allowed height (e.g. 360)
    * @returns {Object} { width, height }
    */
-  function calculateTargetDimensions(sourceWidth, sourceHeight, maxWidth = 640, maxHeight = 360) {
+  function calculateTargetDimensions(sourceWidth, sourceHeight, maxWidth = 1280, maxHeight = 720) {
     if (!Number.isFinite(sourceWidth) || !Number.isFinite(sourceHeight) || sourceWidth <= 0 || sourceHeight <= 0) {
       return { width: 0, height: 0 };
     }
 
-    const maxW = Number.isFinite(maxWidth) && maxWidth > 0 ? maxWidth : 640;
-    const maxH = Number.isFinite(maxHeight) && maxHeight > 0 ? maxHeight : 360;
+    const maxW = Number.isFinite(maxWidth) && maxWidth > 0 ? maxWidth : 1280;
+    const maxH = Number.isFinite(maxHeight) && maxHeight > 0 ? maxHeight : 720;
 
     let scale = 1;
     if (sourceWidth > maxW) {
@@ -195,8 +195,8 @@
         return { ok: false, error: "INVALID_CROP_BOUNDS", message: "Video coordinates fall outside viewport image" };
       }
 
-      const maxWidth = typeof options.maxWidth === "number" ? options.maxWidth : 640;
-      const maxHeight = typeof options.maxHeight === "number" ? options.maxHeight : 360;
+      const maxWidth = typeof options.maxWidth === "number" ? options.maxWidth : 1280;
+      const maxHeight = typeof options.maxHeight === "number" ? options.maxHeight : 720;
       const target = calculateTargetDimensions(bounds.width, bounds.height, maxWidth, maxHeight);
 
       const canvas = options.createCanvas

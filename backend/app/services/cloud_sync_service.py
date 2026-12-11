@@ -70,19 +70,48 @@ class CloudSyncService:
 
     @staticmethod
     def _inline_card_image(raw_image: str) -> str:
-        """Inline local capture frame files (<= 250KB) as data URIs for cloud rendering."""
+        """Inline local capture frame files as data URIs for cloud rendering without dropping >260KB images."""
         if not raw_image or raw_image.startswith(("data:", "http://", "https://")):
             return raw_image or ""
         try:
             import base64
-            from app.services.media_storage import get_media_dir
+            from io import BytesIO
+            from app.services.media_storage import get_media_dir, MediaStorageService
             img_name = Path(raw_image.replace("/api/media/", "")).name
             img_path = get_media_dir() / img_name
-            if img_path.is_file() and img_path.stat().st_size <= 250 * 1024:
+            if not img_path.is_file():
+                resolved = MediaStorageService().get_media_path(img_name)
+                if resolved:
+                    img_path = resolved
+            if not img_path.is_file():
+                return raw_image
+
+            max_raw_bytes = 260 * 1024
+            if img_path.stat().st_size <= max_raw_bytes:
                 ext = img_path.suffix.lower().lstrip(".") or "jpeg"
                 mime = "image/jpeg" if ext in ("jpg", "jpeg") else f"image/{ext}"
                 b64 = base64.b64encode(img_path.read_bytes()).decode("ascii")
                 return f"data:{mime};base64,{b64}"
+
+            # Lossless/high-quality fit under 260KB raw (~347KB base64) so Worker 512KB limit never drops the image
+            from PIL import Image
+            with Image.open(img_path) as im:
+                if im.mode in ("RGBA", "LA", "P"):
+                    im = im.convert("RGB")
+                elif im.mode != "RGB":
+                    im = im.convert("RGB")
+                for target_max_dim in (None, 1280, 960):
+                    candidate = im
+                    if target_max_dim and max(im.size) > target_max_dim:
+                        candidate = im.copy()
+                        candidate.thumbnail((target_max_dim, target_max_dim), Image.Resampling.LANCZOS)
+                    for q in (92, 86, 80):
+                        buf = BytesIO()
+                        candidate.save(buf, format="WEBP", quality=q, method=4)
+                        data = buf.getvalue()
+                        if len(data) <= max_raw_bytes:
+                            b64 = base64.b64encode(data).decode("ascii")
+                            return f"data:image/webp;base64,{b64}"
         except Exception:
             pass
         return raw_image
@@ -1080,6 +1109,12 @@ class CloudSyncService:
             local_id = clean_op.pop("local_id", None)
             clean_op["_local_id"] = local_id
             sz = len(json.dumps(clean_op))
+            if sz > 450 * 1024:
+                clean_op.pop("audio", None)
+                sz = len(json.dumps(clean_op))
+            if sz > 450 * 1024:
+                clean_op.pop("image", None)
+                sz = len(json.dumps(clean_op))
             if batch and (len(batch) >= 20 or batch_bytes + sz > 350 * 1024):
                 batches.append(batch)
                 batch = []

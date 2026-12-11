@@ -229,6 +229,7 @@
     position: sticky;
     top: 0.75rem;
     max-height: calc(100vh - var(--chrome-top-height, 0px) - var(--content-padding-bottom, 0px) - 1.5rem);
+    max-height: calc(100dvh - var(--chrome-top-height, 0px) - var(--content-padding-bottom, 0px) - 1.5rem);
     overflow-y: auto;
     scrollbar-gutter: stable;
     padding: 0 0.35rem 0.5rem 0;
@@ -2758,5 +2759,94 @@
   .grammar-view-wrapper .seen-list-item {
     align-items: flex-start;
     flex-direction: column;
+  }
+}
+
+/* Mobile PWA Compliance Overrides */
+@media (pointer: coarse), (max-width: 768px) {
+  .grammar-view-wrapper .roadmap-chip-dot {
+    position: relative;
+    touch-action: manipulation;
+  }
+  .grammar-view-wrapper .roadmap-chip-dot::after {
+    content: "";
+    position: absolute;
+    inset: -16px;
+  }
+  .grammar-view-wrapper .btn-dismiss-error,
+  .grammar-view-wrapper .btn-clear-text {
+    min-width: 44px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .grammar-view-wrapper .grammar-error-banner {
+    gap: 0.75rem;
+  }
+}
+
+@media (max-width: 768px) {
+  .grammar-view-wrapper .syllabus-search-input {
+    font-size: 1rem !important;
+  }
+  .grammar-view-wrapper .syllabus-list {
+    max-height: min(58dvh, 520px);
+  }
+  .grammar-view-wrapper .grammar-col-side {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .grammar-view-wrapper .grammar-point-card {
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: hidden;
+    padding: 0.95rem 0.9rem !important;
+  }
+  .grammar-view-wrapper .point-title-group {
+    min-width: 0;
+  }
+  .grammar-view-wrapper .point-title {
+    overflow-wrap: anywhere;
+  }
+  .grammar-view-wrapper .contrast-header-row,
+  .grammar-view-wrapper .contrast-header-row > div,
+  .grammar-view-wrapper .formation-structure-row {
+    flex-wrap: wrap;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .grammar-view-wrapper .contrast-badge-this,
+  .grammar-view-wrapper .contrast-badge-target,
+  .grammar-view-wrapper .formation-text {
+    max-width: 100%;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+  .grammar-view-wrapper .grammar-span {
+    white-space: normal !important;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  .grammar-view-wrapper .breakdown-nav-bar {
+    position: static;
+  }
+  .grammar-view-wrapper .breakdown-reader-container {
+    min-width: 0;
+  }
+  .grammar-view-wrapper .breakdown-sheet {
+    padding: 1rem 0.95rem;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+  .grammar-view-wrapper .seen-list-item > div {
+    flex-wrap: wrap;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .grammar-view-wrapper .seen-list-item .font-display {
+    overflow-wrap: anywhere;
   }
 }

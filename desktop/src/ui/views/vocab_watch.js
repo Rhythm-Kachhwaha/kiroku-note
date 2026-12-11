@@ -772,10 +772,20 @@ export class VocabWatchView {
     document.body.appendChild(popover);
     this.popoverEl = popover;
 
-    // Position near chip
+    // Position near chip (fixed viewport coordinates so #view-container scrolling & Bottom Dock are respected)
     const rect = chipEl.getBoundingClientRect();
-    popover.style.top = `${Math.max(10, rect.bottom + window.scrollY + 6)}px`;
-    popover.style.left = `${Math.max(10, Math.min(window.innerWidth - 300, rect.left + window.scrollX))}px`;
+    const popRect = typeof popover.getBoundingClientRect === 'function'
+      ? popover.getBoundingClientRect()
+      : { width: 280, height: 180 };
+    const popW = popRect.width || 280;
+    const popH = popRect.height || 180;
+    const bottomClearance = typeof window !== 'undefined' && window.innerWidth <= 768 ? 90 : 16;
+    const top = (rect.bottom + popH + bottomClearance > window.innerHeight)
+      ? Math.max(56, rect.top - popH - 6)
+      : Math.max(56, rect.bottom + 6);
+    const left = Math.max(10, Math.min(window.innerWidth - popW - 10, rect.left));
+    popover.style.top = `${top}px`;
+    popover.style.left = `${left}px`;
 
     // Fetch dictionary details
     let glossText = '';

@@ -253,8 +253,8 @@ captureOrRetakeScreenshot();
 assert.equal(mockCardEditor.hidden, false, "Card editor unhidden on capture trigger");
 assert.equal(broadcastMessages.length, 1);
 assert.equal(broadcastMessages[0].type, "TRIGGER_VIDEO_SCREENSHOT");
-assert.equal(broadcastMessages[0].options?.maxWidth, 640);
-assert.equal(broadcastMessages[0].options?.maxHeight, 360);
+assert.equal(broadcastMessages[0].options?.maxWidth, 1280);
+assert.equal(broadcastMessages[0].options?.maxHeight, 720);
 
 assert.equal(broadcastMessages.length, 1);
 

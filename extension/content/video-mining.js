@@ -3405,7 +3405,7 @@
             ? this.activeVideo.videoHeight
             : (Number.isFinite(this.activeVideo.clientHeight) ? this.activeVideo.clientHeight : 0);
           if (vw > 0 && vh > 0) {
-            const targetDim = cropper.calculateTargetDimensions(vw, vh, options.maxWidth || 640, options.maxHeight || 360);
+            const targetDim = cropper.calculateTargetDimensions(vw, vh, options.maxWidth || 1280, options.maxHeight || 720);
             const canvas = typeof options.createCanvas === "function"
               ? options.createCanvas(targetDim.width, targetDim.height)
               : document.createElement("canvas");
@@ -3499,8 +3499,8 @@
 
       const cropResult = await cropper.cropVideoFrame(bgResponse.dataUrl, rect, {
         devicePixelRatio: dpr,
-        maxWidth: options.maxWidth || 640,
-        maxHeight: options.maxHeight || 360,
+        maxWidth: options.maxWidth || 1280,
+        maxHeight: options.maxHeight || 720,
         quality: options.quality || 0.92,
         checkDrm: options.checkDrm !== false,
         loadImage: options.loadImage,

@@ -777,3 +777,63 @@
     min-height: 46px;
   }
 }
+
+/* Mobile PWA Compliance Overrides */
+.deck-stats-table-wrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.completed-actions-row {
+  flex-wrap: wrap;
+}
+
+.card-content-area {
+  width: 100%;
+  min-width: 0;
+}
+
+.card-expression,
+.card-meaning,
+.card-sentence-wrap {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 859px) {
+  .review-overview-card,
+  .review-finished-card {
+    max-height: 100%;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
+@media (pointer: coarse), (max-width: 768px) {
+  .review-close-btn {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .kanji-chip {
+    min-height: 44px;
+    touch-action: manipulation;
+  }
+}
+
+@media (max-width: 540px) {
+  .deck-overview-table th,
+  .deck-overview-table td {
+    padding: var(--space-xs) var(--space-sm);
+    font-size: 0.95rem;
+  }
+  .deck-overview-table .cell-deck {
+    overflow-wrap: anywhere;
+  }
+  .review-deck-badge {
+    max-width: 150px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}

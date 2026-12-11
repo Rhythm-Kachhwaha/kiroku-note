@@ -2143,8 +2143,8 @@ function retakeScreenshot(captureId = null, targetTime = null) {
     options: {
       captureId: capId,
       targetTime: (typeof targetTime === "number" && Number.isFinite(targetTime)) ? targetTime : null,
-      maxWidth: 640,
-      maxHeight: 360,
+      maxWidth: 1280,
+      maxHeight: 720,
       quality: 0.92
     }
   });

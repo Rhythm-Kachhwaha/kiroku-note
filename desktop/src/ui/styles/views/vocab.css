@@ -3821,5 +3821,178 @@
   box-shadow: 1px 1px 0 var(--tactile-stroke);
 }
 
+/* Mobile PWA Compliance Overrides */
+.jmdict-kanji-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+}
+
+.adverbs-shelf-grid,
+.onomatopoeia-shelf-grid,
+.adjectives-shelf-grid,
+.verbs-shelf-grid,
+.loanwords-shelf-grid,
+.gaps-shelf-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(265px, 100%), 1fr));
+}
+
+.candidate-head {
+  flex-wrap: wrap;
+  gap: 0.4rem 0.65rem;
+}
+
+.candidate-expression,
+.candidate-reading {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.hero-expression-row {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
+.headword-kanji {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.mining-form-header,
+.vocab-annotate-toggle,
+.inv-pagination-row,
+.inv-bulk-bar,
+.bulk-actions-buttons,
+.pair-card-header,
+.keigo-trio-header,
+.adverb-card-header,
+.adj-card-header,
+.gap-card-top,
+.adverb-card-footer,
+.adj-card-footer,
+.gap-card-actions {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.adverb-ruby,
+.adj-ruby,
+.gap-ruby,
+.pair-card-title-group {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.inspector-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.inspector-actions .tactile-btn {
+  flex: 1 1 auto;
+}
+
+.card-inspector-drawer {
+  top: calc(var(--chrome-top-height, 48px) + env(safe-area-inset-top, 0px));
+  height: calc(100vh - var(--chrome-top-height, 48px) - env(safe-area-inset-top, 0px));
+  height: calc(100dvh - var(--chrome-top-height, 48px) - env(safe-area-inset-top, 0px));
+}
+
+.tactile-modal-backdrop {
+  top: calc(var(--chrome-top-height, 48px) + env(safe-area-inset-top, 0px));
+  height: calc(100vh - var(--chrome-top-height, 48px) - env(safe-area-inset-top, 0px));
+  height: calc(100dvh - var(--chrome-top-height, 48px) - env(safe-area-inset-top, 0px));
+  overflow-y: auto;
+}
+
+.shelf-review-overlay,
+#shelf-review-overlay {
+  z-index: 10002;
+}
+
+.inline-state-popover {
+  z-index: 10002;
+}
+
+.candidate-dropdown {
+  max-height: min(280px, 42dvh);
+}
+
+@media (pointer: coarse), (max-width: 768px) {
+  .dock-close-btn,
+  .drawer-close-btn,
+  #btn-drawer-clear-image {
+    min-width: 44px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .quickadd-image-clear-btn {
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .history-table input[type="checkbox"],
+  .inv-table input[type="checkbox"] {
+    min-width: 24px;
+    min-height: 24px;
+  }
+  .inv-filter-select {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 768px) {
+  .vocab-search-input,
+  .vocab-main-wrapper .tactile-input,
+  .history-view-wrapper .tactile-input,
+  .inv-filter-select {
+    font-size: 1rem !important;
+  }
+  .inv-toolbar-top {
+    flex-wrap: wrap;
+  }
+  .inv-search-wrap {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .inv-toolbar-actions {
+    width: 100%;
+  }
+  .inv-filter-group {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    width: 100%;
+  }
+  .inv-filter-group .filter-pill {
+    flex-shrink: 0;
+  }
+  .inv-bulk-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .inv-pagination-row {
+    justify-content: center;
+  }
+  .tactile-modal-backdrop {
+    padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px));
+  }
+  .tactile-modal-card {
+    max-height: 100%;
+    overflow-y: auto;
+  }
+  #shelf-review-overlay.shelf-review-overlay {
+    padding: max(0.75rem, env(safe-area-inset-top, 0px)) 0.75rem calc(5.5rem + env(safe-area-inset-bottom, 0px)) !important;
+  }
+  .inv-table-container {
+    -webkit-overflow-scrolling: touch;
+  }
+  .inv-table {
+    min-width: 640px;
+  }
+}
+
 
 

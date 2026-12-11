@@ -404,8 +404,15 @@ export class MangaView {
     this.boundPointerCancelHandler = (e) => this.handlePointerCancel(e);
     this.boundOnlineHandler = () => this.flushSyncOutbox();
     this.boundVisibilityHandler = () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+      if (typeof document === 'undefined') return;
+      if (document.visibilityState === 'hidden') {
+        if (this.activeMode === 'reader') this._readerWasHidden = true;
+      } else if (document.visibilityState === 'visible') {
         this.flushSyncOutbox();
+        if (this._readerWasHidden && this.activeMode === 'reader' && this.currentBook) {
+          this._readerWasHidden = false;
+          this.renderCurrentPage();
+        }
       }
     };
     this.boundCardsSyncedHandler = () => {
@@ -473,16 +480,22 @@ export class MangaView {
     });
   }
 
-  _clampCanvasDimensions(width, height, maxArea = 12000000, maxDim = 4096) {
+  _clampCanvasDimensions(width, height, maxArea = null, maxDim = null) {
+    const isMobileEnv = typeof window !== 'undefined' && (
+      window.innerWidth <= 1024 ||
+      (typeof navigator !== 'undefined' && /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || ''))
+    );
+    const effectiveMaxArea = Number.isFinite(maxArea) && maxArea > 0 ? maxArea : (isMobileEnv ? 4000000 : 12000000);
+    const effectiveMaxDim = Number.isFinite(maxDim) && maxDim > 0 ? maxDim : (isMobileEnv ? 2560 : 4096);
     const w = Math.max(1, Number(width) || 1);
     const h = Math.max(1, Number(height) || 1);
     let scale = 1;
-    if (w > maxDim || h > maxDim) {
-      scale = Math.min(scale, maxDim / w, maxDim / h);
+    if (w > effectiveMaxDim || h > effectiveMaxDim) {
+      scale = Math.min(scale, effectiveMaxDim / w, effectiveMaxDim / h);
     }
     const area = (w * scale) * (h * scale);
-    if (area > maxArea) {
-      scale *= Math.sqrt(maxArea / area);
+    if (area > effectiveMaxArea) {
+      scale *= Math.sqrt(effectiveMaxArea / area);
     }
     return {
       width: Math.max(1, Math.floor(w * scale)),
@@ -3517,7 +3530,6 @@ export class MangaView {
         a.style.display = 'none';
         a.href = url;
         a.download = filename;
-        a.target = '_blank';
         document.body.appendChild(a);
         a.click();
         setTimeout(() => {
@@ -3525,7 +3537,7 @@ export class MangaView {
             document.body.removeChild(a);
             URL.revokeObjectURL(url);
           } catch (_) {}
-        }, 1500);
+        }, 60000);
         return true;
       }
     } catch (err) {
@@ -4164,7 +4176,8 @@ export class MangaView {
         canvas.height = Math.max(1, Math.round(viewport.height));
         const ctx = canvas.getContext('2d');
         if (!ctx) throw new Error('Canvas 2D context unavailable');
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
         const renderTask = page.render({ canvasContext: ctx, viewport });
         if (isMainCanvas) this._activePdfRenderTasks.push(renderTask);
         await renderTask.promise;
@@ -4199,6 +4212,8 @@ export class MangaView {
         offCanvasL.height = Math.max(1, Math.round(vpL.height));
         const offCtxL = offCanvasL.getContext('2d');
         if (!offCtxL) throw new Error('Canvas 2D context unavailable');
+        offCtxL.fillStyle = '#ffffff';
+        offCtxL.fillRect(0, 0, offCanvasL.width, offCanvasL.height);
         const taskL = leftPage.render({ canvasContext: offCtxL, viewport: vpL });
         if (isMainCanvas) this._activePdfRenderTasks.push(taskL);
 
@@ -4207,6 +4222,8 @@ export class MangaView {
         offCanvasR.height = Math.max(1, Math.round(vpR.height));
         const offCtxR = offCanvasR.getContext('2d');
         if (!offCtxR) throw new Error('Canvas 2D context unavailable');
+        offCtxR.fillStyle = '#ffffff';
+        offCtxR.fillRect(0, 0, offCanvasR.width, offCanvasR.height);
         const taskR = rightPage.render({ canvasContext: offCtxR, viewport: vpR });
         if (isMainCanvas) this._activePdfRenderTasks.push(taskR);
 
@@ -4225,7 +4242,8 @@ export class MangaView {
         canvas.height = maxHeight;
         const ctx = canvas.getContext('2d');
         if (!ctx) throw new Error('Canvas 2D context unavailable');
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(offCanvasL, 0, 0);
         ctx.drawImage(offCanvasR, leftW, 0);
 
@@ -5776,10 +5794,10 @@ export class MangaView {
         const popAlreadySaved = Boolean(this.knownWordsSet?.has(targetWord) || this.lastMinedWord === targetWord);
         popoverLookup.innerHTML = `
           <div class="manga-dict-entry">
-            <div class="flex items-center justify-between">
-              <div class="flex flex-col">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex flex-col min-w-0">
                 ${showPopReading ? `<span class="text-xs text-gold font-japanese">${escapeHtml(reading)}</span>` : ''}
-                <span class="font-bold text-accent text-base font-japanese">${escapeHtml(targetWord)}</span>
+                <span class="font-bold text-accent text-base font-japanese" style="overflow-wrap: anywhere;">${escapeHtml(targetWord)}</span>
               </div>
               <button type="button" 
                 class="tactile-btn tactile-btn-gold tactile-btn-sm btn-manga-mine-word${popAlreadySaved ? ' is-mined' : ''}" 
@@ -6449,7 +6467,7 @@ export class MangaView {
       popover.style.left = `${Math.max(8, Math.round((vw - popWidth) / 2))}px`;
       popover.style.top = 'auto';
       popover.style.right = 'auto';
-      popover.style.bottom = '84px';
+      popover.style.bottom = 'calc(5.25rem + env(safe-area-inset-bottom, 0px))';
     } else {
       const posX = Math.max(12, Math.min(vw - popWidth - 12, anchor ? anchor.x : 50));
       const posY = Math.max(50, Math.min(vh - popHeight - 60, anchor ? anchor.y : 100));
@@ -6499,11 +6517,13 @@ export class MangaView {
         const dx = ev.clientX - startX;
         const dy = ev.clientY - startY;
 
+        const topBarEl = document.getElementById('top-chrome-container') || this.container?.querySelector('.manga-reader-topbar');
+        const minTop = Math.max(48, Math.round(topBarEl?.getBoundingClientRect?.().bottom || 48));
         const maxLeft = Math.max(8, window.innerWidth - popover.offsetWidth - 8);
-        const maxTop = Math.max(48, window.innerHeight - popover.offsetHeight - 8);
+        const maxTop = Math.max(minTop, window.innerHeight - popover.offsetHeight - 8);
 
         const newLeft = Math.max(8, Math.min(maxLeft, initialLeft + dx));
-        const newTop = Math.max(48, Math.min(maxTop, initialTop + dy));
+        const newTop = Math.max(minTop, Math.min(maxTop, initialTop + dy));
 
         popover.style.left = `${newLeft}px`;
         popover.style.top = `${newTop}px`;
@@ -7316,7 +7336,10 @@ export class MangaView {
       this.showToast('Speech bubbles: HIDDEN');
     } else if (next === 'detect') {
       this.clearBubbleOverlays();
-      this.showToast('Speech bubbles: DETECT ONLY');
+      this.showToast('Speech bubbles: DETECTING...');
+      if (typeof this.detectBubblesOnCurrentPage === 'function') {
+        this.detectBubblesOnCurrentPage();
+      }
     }
     this.triggerHaptic('light');
   }
